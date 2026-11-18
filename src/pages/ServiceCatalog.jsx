@@ -1,9 +1,11 @@
 import React, { useState, useMemo } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { createPageUrl } from "@/utils";
 import { Search, SlidersHorizontal } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import ServiceCard from "../components/catalog/ServiceCard";
 
@@ -19,7 +21,7 @@ export default function ServiceCatalog() {
     queryFn: () => base44.entities.ServiceCategory.list("order", 20),
   });
 
-  const { data: services = [], isLoading } = useQuery({
+  const { data: services = [], isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["all-services"],
     queryFn: () => base44.entities.Service.filter({ active: true }, "name", 100),
   });
@@ -47,6 +49,7 @@ export default function ServiceCatalog() {
       <div className="relative mb-6">
         <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
         <Input
+          aria-label="Buscar servicio"
           placeholder="Buscar servicio..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
@@ -82,22 +85,45 @@ export default function ServiceCatalog() {
       </div>
 
       {/* Results Count */}
-      <div className="mb-4 flex items-center justify-between">
+      {!isLoading && !isError && services.length > 0 && <div className="mb-4 flex items-center justify-between">
         <p className="text-sm text-gray-500">{filtered.length} servicios encontrados</p>
-      </div>
+      </div>}
 
       {/* Grid */}
       {isLoading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div role="status" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <span className="sr-only">Cargando servicios</span>
           {Array(6).fill(0).map((_, i) => (
             <Skeleton key={i} className="h-48 rounded-2xl" />
           ))}
+        </div>
+      ) : isError ? (
+        <div role="alert" className="rounded-2xl border border-amber-200 bg-amber-50 px-6 py-10 text-center">
+          <h2 className="text-lg font-semibold text-[#0A1628] mb-2">No pudimos cargar los servicios</h2>
+          <p className="text-gray-600 mb-5">Revisa tu conexión y vuelve a intentarlo.</p>
+          <Button onClick={() => refetch()} disabled={isFetching} className="bg-[#013144] hover:bg-[#02465e]">
+            {isFetching ? "Cargando..." : "Reintentar"}
+          </Button>
+        </div>
+      ) : services.length === 0 ? (
+        <div className="rounded-2xl border border-gray-200 bg-white px-6 py-10 text-center">
+          <h2 className="text-lg font-semibold text-[#0A1628] mb-2">Aún no hay servicios disponibles</h2>
+          <p className="text-gray-600 mb-5">El catálogo no tiene servicios para elegir en este momento. Puedes volver a cargarlo o regresar al inicio.</p>
+          <div className="flex flex-wrap justify-center items-center gap-4">
+            <Button onClick={() => refetch()} disabled={isFetching} className="bg-[#013144] hover:bg-[#02465e]">
+              {isFetching ? "Cargando..." : "Volver a cargar"}
+            </Button>
+            <Link to={createPageUrl("Home")} className="text-[#013144] font-semibold underline underline-offset-4">Volver al inicio</Link>
+          </div>
         </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-16">
           <SlidersHorizontal className="w-12 h-12 text-gray-300 mx-auto mb-4" />
           <h3 className="text-lg font-semibold text-gray-700 mb-1">No se encontraron servicios</h3>
           <p className="text-gray-500">Intenta con otra búsqueda o categoría</p>
+          <Button variant="outline" className="mt-5" onClick={() => { setSearchQuery(""); setSelectedCategory("Todos"); }}>
+            Ver todos los servicios
+          </Button>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

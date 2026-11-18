@@ -6,11 +6,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import BookService from "@/pages/BookService";
 import StripePaymentForm from "@/components/StripePaymentForm";
 
-const api = vi.hoisted(() => ({ createOrder: vi.fn(), createPayment: vi.fn() }));
+const api = vi.hoisted(() => ({ createOrder: vi.fn(), createPayment: vi.fn(), me: vi.fn() }));
 vi.mock("@/api/base44Client", () => ({
   base44: {
     auth: {
-      me: async () => ({ id: "client-1", email: "client@example.test", phone: "4421234567", whatsapp: "4421234567" }),
+      me: () => api.me(),
       updateMe: async () => ({}),
     },
     entities: Object.fromEntries(["Service", "ServiceCategory", "Property", "Paquete"].map(name => [name, { filter: async () => [] }])),
@@ -42,7 +42,7 @@ const payButton = () => screen.queryByRole("button", { name: /^Pagar \$/ });
 const goBack = () => fireEvent.click(screen.getByRole("button", { name: /^(Atrás|Editar datos)$/ }));
 const continueBooking = () => fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
 
-async function openCheckout() {
+async function openBooking() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   let view;
   await act(async () => {
@@ -50,6 +50,11 @@ async function openCheckout() {
       <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><BookService /></MemoryRouter>
     </QueryClientProvider></StrictMode>);
   });
+  return view;
+}
+
+async function openCheckout() {
+  const view = await openBooking();
   continueBooking();
   fireEvent.change(document.querySelector('input[type="date"]'), { target: { value: "2099-12-20" } });
   fireEvent.click(screen.getByRole("button", { name: "10:00" }));
@@ -60,6 +65,7 @@ async function openCheckout() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  api.me.mockReset().mockResolvedValue({ id: "client-1", email: "client@example.test", phone: "4421234567", whatsapp: "4421234567" });
   api.createOrder.mockReset().mockResolvedValue(orderResult("order-1"));
   api.createPayment.mockReset().mockResolvedValue(paymentResult);
   window.history.replaceState({}, "", "/BookService?homescan=1");
@@ -71,6 +77,22 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("booking → payment", () => {
+  it.each([true, false])("requires a service before advancing, authenticated=%s", async authenticated => {
+    window.history.replaceState({}, "", "/BookService");
+    sessionStorage.clear();
+    if (!authenticated) api.me.mockRejectedValue(new Error("Not authenticated"));
+    await openBooking();
+    const next = screen.getByRole("button", { name: "Continuar" });
+    expect(next.disabled).toBe(true);
+    fireEvent.click(next);
+    expect(screen.getByRole("link", { name: "Elegir un servicio" }).getAttribute("href")).toBe("/ServiceCatalog");
+    expect(screen.queryByText("Total a pagar")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Fecha y dirección" })).toBeNull();
+    expect(sessionStorage.getItem("booking_cart")).toBeNull();
+    expect(api.createOrder).not.toHaveBeenCalled();
+    expect(api.createPayment).not.toHaveBeenCalled();
+  });
+
   it("waits for the order before requesting a payment, including in Strict Mode", async () => {
     const order = deferred();
     api.createOrder.mockReturnValue(order.promise);

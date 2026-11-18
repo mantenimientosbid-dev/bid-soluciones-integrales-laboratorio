@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { base44 } from "@/api/base44Client";
 import DiscountBanner from "../components/DiscountBanner";
@@ -41,6 +41,7 @@ export default function BookService() {
 
   const [step, setStep] = useState(1);
   const [selectedServices, setSelectedServices] = useState([]);
+  const hasServices = selectedServices.length > 0;
   const [selectedPackage, setSelectedPackage] = useState(null);
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
@@ -211,7 +212,7 @@ export default function BookService() {
   const orderError = orderState?.key === bookingKey ? orderState.error : null;
 
   useEffect(() => {
-    if (step !== 3 || !user) return;
+    if (step !== 3 || !user || !hasServices) return;
     let active = true;
     setOrderState({ key: bookingKey });
 
@@ -242,7 +243,7 @@ export default function BookService() {
     });
     // An old response must never enable payment for an edited booking or an unmounted page.
     return () => { active = false; };
-  }, [step, user, bookingKey, orderAttempt]);
+  }, [step, user, bookingKey, orderAttempt, hasServices]);
 
   const handlePaymentSuccess = async (paymentIntentId, discountInfo) => {
     // La orden ya fue creada (VÍA A). El webhook confirma el Pago y deriva el estado.
@@ -301,6 +302,16 @@ export default function BookService() {
 
             <h2 className="text-xl font-bold text-[#0A1628] mb-1">Tus servicios</h2>
             <p className="text-sm text-gray-500 mb-6">Revisa y agrega servicios adicionales</p>
+
+            {!hasServices && (
+              <div role="status" className="rounded-2xl border border-gray-200 bg-white p-6 mb-6">
+                <h3 className="font-semibold text-[#013144] mb-2">Primero, elige qué necesitas resolver</h3>
+                <p className="text-sm text-gray-600 mb-4">Selecciona al menos un servicio para ver el precio y después elegir fecha y dirección.</p>
+                <Link to={createPageUrl("ServiceCatalog")} className="inline-flex items-center justify-center rounded-xl bg-[#013144] px-5 py-3 font-semibold text-white hover:bg-[#02465e]">
+                  Elegir un servicio
+                </Link>
+              </div>
+            )}
 
             <div className="space-y-3 mb-8">
               {selectedServices.map(svc => {
@@ -437,7 +448,7 @@ export default function BookService() {
             />
 
             {/* Total */}
-            <div className="bg-gradient-to-r from-[#0A1628] to-[#162544] rounded-2xl p-5 mb-6">
+            {hasServices && <div className="bg-gradient-to-r from-[#0A1628] to-[#162544] rounded-2xl p-5 mb-6">
               <div className="flex items-center justify-between text-white">
                 <div>
                   <p className="text-white/60 text-sm">Total a pagar</p>
@@ -457,15 +468,16 @@ export default function BookService() {
                   <p>~{totalMinutes} min</p>
                 </div>
               </div>
-            </div>
+            </div>}
 
-            {!user && (
+            {hasServices && !user && (
               <div className="mb-4 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800 flex items-center gap-2">
                 <span>🔒</span>
                 <span>Necesitas iniciar sesión para agendar tu servicio.</span>
               </div>
             )}
-            <Button onClick={() => {
+            <Button disabled={!hasServices} onClick={() => {
+              if (!hasServices) return;
               if (!user) {
                 sessionStorage.setItem("booking_cart", JSON.stringify(selectedServices));
                 const returnUrl = window.location.pathname + window.location.search;
@@ -599,7 +611,7 @@ export default function BookService() {
               </Button>
               <Button
                 onClick={() => setStep(3)}
-                disabled={!date || !time || !address || !clientPhone || !clientWhatsapp}
+                disabled={!hasServices || !date || !time || !address || !clientPhone || !clientWhatsapp}
                 className="h-13 bg-[#2563EB] hover:bg-[#1D4ED8] text-white rounded-2xl font-semibold flex-[2]"
               >
                 Continuar <ChevronRight className="w-5 h-5 ml-1" />
