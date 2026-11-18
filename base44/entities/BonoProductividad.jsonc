@@ -1,0 +1,76 @@
+{
+  "name": "BonoProductividad",
+  "type": "object",
+  "properties": {
+    "technician_id": {
+      "type": "string",
+      "description": "Referencia a Technician.id"
+    },
+    "technician_name": {
+      "type": "string"
+    },
+    "stage_id": {
+      "type": "string",
+      "description": "Referencia a OpStage.id adelantada"
+    },
+    "stage_name": {
+      "type": "string"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "Referencia a OpProject.id"
+    },
+    "project_title": {
+      "type": "string"
+    },
+    "amount": {
+      "type": "number",
+      "description": "Monto del bono extra (MXN), configurable por el admin"
+    },
+    "points": {
+      "type": "number",
+      "default": 2,
+      "description": "Puntos de productividad otorgados por adelantar"
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "adelantada": {
+      "type": "boolean",
+      "default": true
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "technician_id",
+    "stage_id",
+    "amount",
+    "date"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

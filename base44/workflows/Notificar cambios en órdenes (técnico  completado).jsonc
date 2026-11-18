@@ -1,0 +1,37 @@
+{
+  "name": "Notificar cambios en \u00f3rdenes (t\u00e9cnico / completado)",
+  "description": "Cuando se asigna t\u00e9cnico o se completa una orden, notifica por email al t\u00e9cnico y al admin.",
+  "trigger": {
+    "condition": "${ ((.trigger.changed_fields | index(\"technician_id\") != null) or (.trigger.changed_fields | index(\"status\") != null)) }",
+    "config": {
+      "trigger_type": "entity",
+      "events": [
+        "update"
+      ],
+      "entity_name": "ServiceOrder"
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "notificar_cambios_en_rdenes_t_cnico_completado",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "notifyOrderStatus",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  },
+  "x-base44-migrated-from-automation": {
+    "legacy_payload_function": "notifyOrderStatus"
+  }
+}

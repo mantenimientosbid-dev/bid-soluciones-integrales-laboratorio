@@ -1,0 +1,75 @@
+{
+  "name": "CondoAviso",
+  "type": "object",
+  "properties": {
+    "condo_id": {
+      "type": "string",
+      "description": "ID del Condo al que pertenece el aviso"
+    },
+    "condo_code": {
+      "type": "string",
+      "description": "Snapshot del condo_code (para redundancia)"
+    },
+    "title": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "info",
+        "mantenimiento",
+        "urgente"
+      ],
+      "default": "info"
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    },
+    "author_name": {
+      "type": "string",
+      "description": "Nombre del admin que publica el aviso"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "condo_id",
+    "title",
+    "message"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "data.condo_id": "{{user.data.condo_id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

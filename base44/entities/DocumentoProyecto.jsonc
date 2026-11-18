@@ -1,0 +1,685 @@
+{
+  "name": "DocumentoProyecto",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string",
+      "description": "ID del OpProject al que est\u00e1 ligado el documento"
+    },
+    "order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder vinculada (si aplica)"
+    },
+    "doc_type": {
+      "type": "string",
+      "enum": [
+        "recibo",
+        "cronograma",
+        "orden_trabajo",
+        "reporte_avance",
+        "reporte_tecnico",
+        "bitacora",
+        "checklist",
+        "administracion"
+      ],
+      "description": "Tipo de documento"
+    },
+    "folio": {
+      "type": "string",
+      "description": "Folio auto REC-/CRG-/OT-/RA-/RT-/BIT-/CHK-/AP-YYMM-NN seg\u00fan tipo"
+    },
+    "token": {
+      "type": "string",
+      "description": "Token \u00fanico para acceso p\u00fablico del cliente (link/WhatsApp)"
+    },
+    "file_name": {
+      "type": "string"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "client_phone": {
+      "type": "string"
+    },
+    "project_title": {
+      "type": "string",
+      "description": "Snapshot del t\u00edtulo del proyecto"
+    },
+    "amount": {
+      "type": "number",
+      "default": 0,
+      "description": "Monto del pago (recibo)"
+    },
+    "payment_concept": {
+      "type": "string",
+      "description": "Concepto: Anticipo 50% / Saldo final / Abono"
+    },
+    "iva_rate": {
+      "type": "number",
+      "default": 0,
+      "description": "Tasa de IVA aplicada (0 o 16)"
+    },
+    "iva_amount": {
+      "type": "number",
+      "default": 0
+    },
+    "total": {
+      "type": "number",
+      "default": 0
+    },
+    "payment_method": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pagado",
+        "parcial"
+      ],
+      "default": "pagado"
+    },
+    "saldo_pendiente": {
+      "type": "number",
+      "default": 0
+    },
+    "notes": {
+      "type": "string"
+    },
+    "generated_by_name": {
+      "type": "string",
+      "description": "Nombre del usuario que gener\u00f3 el documento"
+    },
+    "client_visible": {
+      "type": "boolean",
+      "default": true
+    },
+    "stages_snapshot": {
+      "type": "array",
+      "description": "Snapshot de etapas (cronograma / orden de trabajo / reporte de avance / administraci\u00f3n)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "start_date": {
+            "type": "string"
+          },
+          "end_date": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "progress": {
+            "type": "number"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "technician_name": {
+      "type": "string",
+      "description": "Nombre del t\u00e9cnico asignado"
+    },
+    "technician_specialty": {
+      "type": "string"
+    },
+    "shift_label": {
+      "type": "string"
+    },
+    "service_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "service_time": {
+      "type": "string"
+    },
+    "priority": {
+      "type": "string"
+    },
+    "service_address": {
+      "type": "string",
+      "description": "Direcci\u00f3n del sitio"
+    },
+    "access_notes": {
+      "type": "string"
+    },
+    "materials_snapshot": {
+      "type": "array",
+      "description": "Materiales del proyecto SIN costos (orden de trabajo \u2014 doble ciego)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "material": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "corte_fecha": {
+      "type": "string",
+      "format": "date",
+      "description": "Fecha de corte del reporte"
+    },
+    "semana_label": {
+      "type": "string"
+    },
+    "report_number": {
+      "type": "number",
+      "default": 1
+    },
+    "avance_fisico_pct": {
+      "type": "number",
+      "default": 0,
+      "description": "% de avance f\u00edsico"
+    },
+    "pagado_pct": {
+      "type": "number",
+      "default": 0,
+      "description": "% pagado del contratado"
+    },
+    "contratado": {
+      "type": "number",
+      "default": 0,
+      "description": "Monto contratado total"
+    },
+    "pagado": {
+      "type": "number",
+      "default": 0,
+      "description": "Monto pagado acumulado"
+    },
+    "dias_restantes": {
+      "type": "number",
+      "description": "D\u00edas restantes a la fecha estimada de t\u00e9rmino"
+    },
+    "evidence_snapshot": {
+      "type": "array",
+      "description": "Fotos del periodo (reporte de avance / reporte t\u00e9cnico)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "photo_type": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "team_snapshot": {
+      "type": "array",
+      "description": "Equipo en obra (reporte de avance)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "next_milestone_label": {
+      "type": "string"
+    },
+    "next_milestone_date": {
+      "type": "string"
+    },
+    "nota_ejecutiva": {
+      "type": "string",
+      "description": "Nota ejecutiva generada por IA o escrita"
+    },
+    "visita_id": {
+      "type": "string"
+    },
+    "arrival_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "inspector_name": {
+      "type": "string"
+    },
+    "diagnostico": {
+      "type": "string"
+    },
+    "hallazgos_snapshot": {
+      "type": "array",
+      "description": "Hallazgos reportados por el RO en su recorrido (reporte t\u00e9cnico)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "danger",
+              "warn",
+              "info"
+            ],
+            "default": "info"
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "recomendaciones_snapshot": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "conclusion": {
+      "type": "string"
+    },
+    "periodo_start": {
+      "type": "string",
+      "format": "date"
+    },
+    "periodo_end": {
+      "type": "string",
+      "format": "date"
+    },
+    "entries_snapshot": {
+      "type": "array",
+      "description": "Entradas de bit\u00e1cora del t\u00e9cnico \u2014 registro fiel",
+      "items": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "technician_name": {
+            "type": "string"
+          },
+          "audio_url": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "incidencias_snapshot": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "technician_name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "materials_log_snapshot": {
+      "type": "array",
+      "description": "Materiales utilizados SIN costos (bit\u00e1cora)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "material": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      }
+    },
+    "checklist_mode": {
+      "type": "string",
+      "enum": [
+        "blank",
+        "filled"
+      ],
+      "default": "filled"
+    },
+    "checklist_items_snapshot": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "section": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "done": {
+            "type": "boolean",
+            "default": false
+          },
+          "answer": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "checklist_progress_pct": {
+      "type": "number",
+      "default": 0
+    },
+    "checklist_context": {
+      "type": "string"
+    },
+    "admin_alcance_snapshot": {
+      "type": "array",
+      "description": "Alcance: lo contratado + extras autorizados (administraci\u00f3n \u2014 interno)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "concepto": {
+            "type": "string"
+          },
+          "cantidad": {
+            "type": "number"
+          },
+          "importe": {
+            "type": "number"
+          },
+          "es_extra": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      }
+    },
+    "admin_economia_snapshot": {
+      "type": "object",
+      "description": "Econom\u00eda interna del proyecto (administraci\u00f3n \u2014 interno, con costos y utilidad)",
+      "properties": {
+        "ingreso": {
+          "type": "number"
+        },
+        "extras": {
+          "type": "number"
+        },
+        "costo_materiales": {
+          "type": "number"
+        },
+        "costo_mano_obra": {
+          "type": "number"
+        },
+        "otros_gastos": {
+          "type": "number"
+        },
+        "utilidad": {
+          "type": "number"
+        },
+        "margen_pct": {
+          "type": "number"
+        },
+        "estimado_total": {
+          "type": "number"
+        },
+        "real_total": {
+          "type": "number"
+        },
+        "desviacion_pct": {
+          "type": "number"
+        }
+      }
+    },
+    "admin_riesgos_snapshot": {
+      "type": "array",
+      "description": "Riesgos y decisiones (administraci\u00f3n \u2014 interno)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "tipo": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ],
+            "default": "info"
+          },
+          "descripcion": {
+            "type": "string"
+          },
+          "fecha": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "admin_equipo_snapshot": {
+      "type": "array",
+      "description": "Equipo con jornadas consumidas (administraci\u00f3n \u2014 interno)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          },
+          "jornadas": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "admin_proximos_pasos": {
+      "type": "string",
+      "description": "Pr\u00f3ximos pasos (administraci\u00f3n \u2014 interno)"
+    },
+    "admin_utilidad": {
+      "type": "number",
+      "default": 0,
+      "description": "Utilidad estimada (administraci\u00f3n \u2014 interno)"
+    },
+    "admin_margen_pct": {
+      "type": "number",
+      "default": 0,
+      "description": "Margen % (administraci\u00f3n \u2014 interno)"
+    },
+    "admin_dias_transcurridos": {
+      "type": "number",
+      "default": 0,
+      "description": "D\u00edas transcurridos (administraci\u00f3n \u2014 interno)"
+    },
+    "admin_salud": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "warn",
+        "danger"
+      ],
+      "default": "ok",
+      "description": "Salud del proyecto (administraci\u00f3n \u2014 interno)"
+    },
+    "cronograma_status": {
+      "type": "string",
+      "enum": [
+        "borrador",
+        "firmado_bid",
+        "vigente",
+        "reemplazado"
+      ],
+      "default": "borrador",
+      "description": "Estado del cronograma: borrador, firmado por BID, vigente (ambas firmas) o reemplazado por nueva versi\u00f3n"
+    },
+    "cronograma_version": {
+      "type": "number",
+      "default": 1,
+      "description": "Versi\u00f3n del cronograma (v1, v2, v3... al reemplazar)"
+    },
+    "cronograma_parent_id": {
+      "type": "string",
+      "description": "ID del cronograma anterior al que reemplaza esta versi\u00f3n"
+    },
+    "bid_signed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora en que el responsable de obra firm\u00f3 el cronograma"
+    },
+    "bid_signed_by": {
+      "type": "string",
+      "description": "Nombre del responsable de obra que firm\u00f3 por BID"
+    },
+    "bid_signed_by_user_id": {
+      "type": "string",
+      "description": "ID del User que firm\u00f3 por BID"
+    },
+    "bid_signature_url": {
+      "type": "string",
+      "description": "URL de la imagen de la firma del responsable de obra"
+    },
+    "client_signed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora en que el cliente firm\u00f3 el cronograma"
+    },
+    "client_signed_by": {
+      "type": "string",
+      "description": "Nombre del cliente que firm\u00f3 de conformidad"
+    },
+    "client_signed_by_user_id": {
+      "type": "string",
+      "description": "ID del User ligado si el cliente firm\u00f3 estando logueado"
+    },
+    "client_signature_url": {
+      "type": "string",
+      "description": "URL de la imagen de la firma del cliente"
+    },
+    "skip_sundays": {
+      "type": "boolean",
+      "default": true,
+      "description": "Si el c\u00e1lculo autom\u00e1tico de fechas salta domingos"
+    },
+    "client_sign_due_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Fecha l\u00edmite para que el cliente firme el cronograma (recordatorio autom\u00e1tico)"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "project_id",
+    "doc_type",
+    "folio",
+    "token"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

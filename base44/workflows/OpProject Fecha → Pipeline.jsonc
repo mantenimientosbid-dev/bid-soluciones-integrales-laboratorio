@@ -1,0 +1,37 @@
+{
+  "name": "OpProject Fecha \u2192 Pipeline",
+  "description": "Cuando start_date o end_date cambia en un OpProject con order_id, sincroniza la fecha al PipelineLead correspondiente y registra auditor\u00eda.",
+  "trigger": {
+    "condition": "${ (.trigger.changed_fields | index(\"service_date\") != null) }",
+    "config": {
+      "trigger_type": "entity",
+      "events": [
+        "update"
+      ],
+      "entity_name": "PipelineLead"
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "opproject_fecha_pipeline",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "opProjectDateToPipeline",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  },
+  "x-base44-migrated-from-automation": {
+    "legacy_payload_function": "opProjectDateToPipeline"
+  }
+}

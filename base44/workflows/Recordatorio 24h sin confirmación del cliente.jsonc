@@ -1,0 +1,44 @@
+{
+  "name": "Recordatorio 24h sin confirmaci\u00f3n del cliente",
+  "description": "Cada hora busca \u00f3rdenes en 'esperando_confirmacion' con m\u00e1s de 24h sin firma del cliente y sin recordatorio previo, y les env\u00eda un correo de recordatorio para que confirmen su servicio.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "interval",
+      "cron_expression": null,
+      "one_time_date": null,
+      "timezone": "UTC",
+      "interval_value": 1,
+      "interval_unit": "hours",
+      "interval_anchor": "2026-09-01T16:25:18.021000",
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "recordatorio_24h_sin_confirmaci_n_del_cliente",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "recordarConfirmacionCliente",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  },
+  "x-base44-migrated-from-automation": {
+    "legacy_payload_function": "recordarConfirmacionCliente"
+  }
+}

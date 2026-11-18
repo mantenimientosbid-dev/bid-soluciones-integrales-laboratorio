@@ -1,0 +1,37 @@
+{
+  "name": "Pipeline Lead Agendado \u2192 OpProject",
+  "description": "Cuando un PipelineLead cambia su stage a \"programados\", crea o actualiza un OpProject idempotente con order_id = _id del lead.",
+  "trigger": {
+    "condition": "${ ((.trigger.changed_fields | index(\"stage\") != null) and (.trigger.data.stage == \"programados\")) }",
+    "config": {
+      "trigger_type": "entity",
+      "events": [
+        "update"
+      ],
+      "entity_name": "PipelineLead"
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "pipeline_lead_agendado_opproject",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "pipelineToOpProject",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  },
+  "x-base44-migrated-from-automation": {
+    "legacy_payload_function": "pipelineToOpProject"
+  }
+}

@@ -1,0 +1,191 @@
+{
+  "name": "PipelineLead",
+  "type": "object",
+  "properties": {
+    "folio": {
+      "type": "string",
+      "description": "Folio automatico formato BID-YYMM-NN"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_phone": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string",
+      "description": "Correo electronico del cliente"
+    },
+    "address": {
+      "type": "string",
+      "description": "Direccion exacta seleccionada desde Google Maps"
+    },
+    "address_interior": {
+      "type": "string",
+      "description": "Interior / numero de departamento (complemento de la direccion)"
+    },
+    "lat": {
+      "type": "number",
+      "description": "Latitud geocodificada de la direccion (Google Maps)"
+    },
+    "lng": {
+      "type": "number",
+      "description": "Longitud geocodificada de la direccion (Google Maps)"
+    },
+    "service_type": {
+      "type": "string",
+      "enum": [
+        "plomeria",
+        "electricidad",
+        "pintura",
+        "impermeabilizacion",
+        "carpinteria",
+        "cerrajeria",
+        "mantenimiento_general"
+      ]
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "instagram",
+        "facebook",
+        "referido",
+        "web",
+        "llamada",
+        "otro"
+      ]
+    },
+    "segmento": {
+      "type": "string",
+      "enum": [
+        "condominio",
+        "poliza_mantenimiento",
+        "negocio",
+        "individual",
+        "airbnb_anfitrion"
+      ],
+      "description": "Segmento de cliente para CRM y fichas informativas"
+    },
+    "estimated_amount": {
+      "type": "number",
+      "description": "Monto estimado en MXN"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "assigned_bider": {
+      "type": "string",
+      "description": "Nombre del Bider asignado (opcional)"
+    },
+    "technician_id": {
+      "type": "string",
+      "description": "ID del Technician asignado (opcional). Se setea al agendar desde el Pipeline."
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "leads",
+        "cotizados",
+        "programados",
+        "en_ejecucion",
+        "completados",
+        "perdidos"
+      ],
+      "default": "leads"
+    },
+    "stage_entered_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha y hora en que el lead entro a la etapa actual"
+    },
+    "service_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Fecha programada del servicio"
+    },
+    "service_time": {
+      "type": "string",
+      "description": "Hora programada del servicio"
+    },
+    "linked_order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder creada automaticamente al programar"
+    },
+    "cotizacion_aceptada": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando el cliente firmo/acepto la cotizacion pero AUN NO agenda. Se usa para mostrar la tarjeta en 'Cotizado' como Aprobada \u2014 falta agendar (arriba y en verde). Se limpia al agendar."
+    },
+    "ficha_enviada_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora de la \u00faltima ficha informativa enviada al lead"
+    },
+    "ficha_enviada_segmento": {
+      "type": "string",
+      "description": "Segmento de la \u00faltima ficha enviada"
+    },
+    "ficha_enviada_folio": {
+      "type": "string",
+      "description": "Folio (FI-) de la \u00faltima ficha enviada"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "client_name",
+    "service_type",
+    "source"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

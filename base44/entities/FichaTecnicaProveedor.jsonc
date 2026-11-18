@@ -1,0 +1,113 @@
+{
+  "name": "FichaTecnicaProveedor",
+  "type": "object",
+  "properties": {
+    "supplier_id": {
+      "type": "string",
+      "description": "Referencia a Supplier.id"
+    },
+    "supplier_name": {
+      "type": "string"
+    },
+    "file_url": {
+      "type": "string",
+      "description": "URL del archivo original (cat\u00e1logo sin precios) guardado como referencia"
+    },
+    "file_name": {
+      "type": "string"
+    },
+    "categorias": {
+      "type": "array",
+      "description": "Categor\u00edas y modelos extra\u00eddos del cat\u00e1logo (especificaciones, sin precios)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "nombre": {
+            "type": "string"
+          },
+          "modelos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "codigo": {
+                  "type": "string"
+                },
+                "medidas": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "specs_text": {
+      "type": "string",
+      "description": "Resumen de texto extra\u00eddo (especificaciones, medidas) para consulta r\u00e1pida"
+    },
+    "notas": {
+      "type": "string"
+    },
+    "saved_by_name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "supplier_id",
+    "file_url"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

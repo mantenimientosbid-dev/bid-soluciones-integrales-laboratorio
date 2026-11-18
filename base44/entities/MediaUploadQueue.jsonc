@@ -1,0 +1,76 @@
+{
+  "name": "MediaUploadQueue",
+  "type": "object",
+  "properties": {
+    "work_proof_id": {
+      "type": "string",
+      "description": "ID del WorkProof"
+    },
+    "media_type": {
+      "type": "string",
+      "enum": [
+        "PHOTO",
+        "VOICE",
+        "SIGNATURE"
+      ]
+    },
+    "local_ref": {
+      "type": "string",
+      "description": "Referencia local del archivo antes de subir"
+    },
+    "remote_url": {
+      "type": "string",
+      "description": "URL remota tras subida exitosa"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "Pending",
+        "Uploading",
+        "Uploaded",
+        "Failed",
+        "Retrying"
+      ],
+      "default": "Pending"
+    },
+    "attempts": {
+      "type": "number",
+      "default": 0
+    },
+    "last_attempt_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "work_proof_id",
+    "media_type",
+    "local_ref"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

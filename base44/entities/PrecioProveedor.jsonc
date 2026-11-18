@@ -1,0 +1,124 @@
+{
+  "name": "PrecioProveedor",
+  "type": "object",
+  "properties": {
+    "material_id": {
+      "type": "string",
+      "description": "Referencia a MaterialItem.id (match). Vacio si no se matcho a ningun material del catalogo."
+    },
+    "material_name": {
+      "type": "string",
+      "description": "Nombre/descripcion del material (snapshot para historial y match)"
+    },
+    "supplier_id": {
+      "type": "string",
+      "description": "Referencia a Supplier.id"
+    },
+    "supplier_name": {
+      "type": "string"
+    },
+    "sku": {
+      "type": "string",
+      "description": "Codigo/SKU del proveedor en la lista"
+    },
+    "descripcion": {
+      "type": "string",
+      "description": "Descripcion completa de la linea en la lista"
+    },
+    "unit": {
+      "type": "string"
+    },
+    "price": {
+      "type": "number",
+      "description": "Costo unitario MXN. Es COSTO (no precio de venta); el margen se calcula aparte."
+    },
+    "marca": {
+      "type": "string"
+    },
+    "presentacion": {
+      "type": "string"
+    },
+    "fecha_vigencia": {
+      "type": "string",
+      "format": "date",
+      "description": "Fecha de vigencia del precio (la que elige el admin al importar)"
+    },
+    "is_vigente": {
+      "type": "boolean",
+      "default": true,
+      "description": "True si es el precio vigente actual para este material+proveedor. Al importar uno nuevo, el anterior queda is_vigente=false (no se borra: se conserva el historial)."
+    },
+    "import_batch_id": {
+      "type": "string",
+      "description": "ID del lote de importacion (agrupa los registros de una misma carga)"
+    },
+    "file_name": {
+      "type": "string"
+    },
+    "imported_by_name": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripcion opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "material_name",
+    "supplier_id",
+    "price",
+    "fecha_vigencia"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

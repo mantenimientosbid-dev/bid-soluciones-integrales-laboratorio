@@ -1,0 +1,127 @@
+{
+  "name": "OpMaterial",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string"
+    },
+    "stage_id": {
+      "type": "string"
+    },
+    "material": {
+      "type": "string"
+    },
+    "supplier": {
+      "type": "string"
+    },
+    "quantity": {
+      "type": "number"
+    },
+    "cost_estimated": {
+      "type": "number"
+    },
+    "cost_real": {
+      "type": "number"
+    },
+    "purchase_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "required_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "delivery_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "por_pedir",
+        "pedido",
+        "en_transito",
+        "entregado",
+        "retrasado",
+        "cancelado"
+      ],
+      "default": "por_pedir"
+    },
+    "invoice_url": {
+      "type": "string"
+    },
+    "blocks_next_stage": {
+      "type": "boolean",
+      "default": false
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "project_id",
+    "material"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    }
+  }
+}

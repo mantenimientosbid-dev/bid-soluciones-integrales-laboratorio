@@ -1,0 +1,151 @@
+{
+  "name": "CondoReport",
+  "type": "object",
+  "properties": {
+    "condo_id": {
+      "type": "string",
+      "description": "ID del Condo al que pertenece el reporte. Se setea al crear para que el admin del condominio lo vea (RLS por condo_id)."
+    },
+    "reporter_email": {
+      "type": "string"
+    },
+    "reporter_name": {
+      "type": "string"
+    },
+    "image_url": {
+      "type": "string",
+      "description": "Foto principal (compat). Preferir el arreglo photos."
+    },
+    "photos": {
+      "type": "array",
+      "description": "Fotos del problema (tomar o subir). Opcional.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "issue_title": {
+      "type": "string"
+    },
+    "issue_description": {
+      "type": "string",
+      "description": "Descripci\u00f3n del problema en texto libre (campo principal del reporte)"
+    },
+    "area": {
+      "type": "string",
+      "enum": [
+        "jardin",
+        "pasillo",
+        "alberca",
+        "estacionamiento",
+        "seguridad",
+        "otro"
+      ]
+    },
+    "building": {
+      "type": "string",
+      "description": "Edificio / torre dentro del condominio (opcional)"
+    },
+    "unit": {
+      "type": "string",
+      "description": "Depto / n\u00famero de unidad dentro del condominio (opcional)"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "aprobado",
+        "rechazado",
+        "en_proceso",
+        "resuelto"
+      ],
+      "default": "pendiente"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "baja",
+        "media",
+        "alta",
+        "urgente"
+      ],
+      "default": "media"
+    },
+    "ai_category": {
+      "type": "string"
+    },
+    "ai_severity": {
+      "type": "string"
+    },
+    "admin_notes": {
+      "type": "string"
+    },
+    "scheduled_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Fecha programada por el admin para atender el reporte (\u00e1rea com\u00fan)"
+    },
+    "is_common_area": {
+      "type": "boolean",
+      "default": true,
+      "description": "True = \u00e1rea com\u00fan (lo atiende el admin del condominio). False = reporte de unidad particular."
+    },
+    "estimated_price_min": {
+      "type": "number"
+    },
+    "estimated_price_max": {
+      "type": "number"
+    },
+    "service_name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "reporter_email",
+    "area"
+  ],
+  "rls": {
+    "create": {
+      "data.reporter_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.reporter_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.reporter_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.reporter_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

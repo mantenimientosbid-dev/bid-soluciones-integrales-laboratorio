@@ -1,0 +1,53 @@
+{
+  "name": "PlanningChecklistItem",
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "done": {
+      "type": "boolean",
+      "default": false
+    },
+    "done_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "done_by": {
+      "type": "string"
+    },
+    "order_index": {
+      "type": "number",
+      "default": 0
+    }
+  },
+  "required": [
+    "task_id",
+    "text"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

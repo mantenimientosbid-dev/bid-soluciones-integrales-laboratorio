@@ -1,0 +1,13 @@
+# robots.txt — BID Soluciones Integrales
+# Permitimos el rastreo de TODO el sitio para que Google pueda leer las meta tags
+# noindex de las rutas no comerciales (admin, ops, arquitecto, bidos, dashboards,
+# páginas personales y páginas por token). NO se bloquean esas rutas aquí:
+# si se bloquean, Google no puede leer el noindex y las páginas se quedan indexadas.
+# Solo se excluyen rutas técnicas que nunca deben rastrearse.
+
+User-agent: *
+Allow: /
+Disallow: /functions/
+Disallow: /api/
+
+Sitemap: https://solucionesintegralesbid.com.mx/sitemap.xml

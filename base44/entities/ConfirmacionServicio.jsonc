@@ -1,0 +1,159 @@
+{
+  "name": "ConfirmacionServicio",
+  "type": "object",
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder agendada"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "ID del OpProject (si ya existe)"
+    },
+    "lead_id": {
+      "type": "string",
+      "description": "ID del PipelineLead (si aplica)"
+    },
+    "folio": {
+      "type": "string",
+      "description": "Folio auto CS-YYMM-NN"
+    },
+    "token": {
+      "type": "string",
+      "description": "Token \u00fanico para acceso p\u00fablico del cliente"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "client_phone": {
+      "type": "string"
+    },
+    "service_name": {
+      "type": "string",
+      "description": "Nombre del servicio contratado (snapshot)"
+    },
+    "service_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "service_time": {
+      "type": "string"
+    },
+    "service_address": {
+      "type": "string"
+    },
+    "technician_name": {
+      "type": "string",
+      "description": "SOLO nombre del t\u00e9cnico asignado (doble ciego: sin pago ni datos internos)"
+    },
+    "amount": {
+      "type": "number",
+      "default": 0,
+      "description": "Monto total del servicio (lo que paga el cliente)"
+    },
+    "iva_rate": {
+      "type": "number",
+      "default": 0,
+      "description": "Tasa de IVA (0 o 16). Se muestra solo si amount > 0."
+    },
+    "iva_amount": {
+      "type": "number",
+      "default": 0
+    },
+    "total": {
+      "type": "number",
+      "default": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "activa",
+        "reagendada",
+        "cancelada"
+      ],
+      "default": "activa"
+    },
+    "current_stage": {
+      "type": "number",
+      "default": 1,
+      "description": "Etapa actual en el process strip (0-indexed). 1 = 'Te avisamos cuando el t\u00e9cnico va en camino'."
+    },
+    "reschedule_count": {
+      "type": "number",
+      "default": 0
+    },
+    "generated_by_name": {
+      "type": "string"
+    },
+    "client_visible": {
+      "type": "boolean",
+      "default": true
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "folio",
+    "token"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

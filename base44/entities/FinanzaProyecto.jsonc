@@ -1,0 +1,72 @@
+{
+  "name": "FinanzaProyecto",
+  "type": "object",
+  "properties": {
+    "nombre": {
+      "type": "string"
+    },
+    "cliente": {
+      "type": "string"
+    },
+    "estado": {
+      "type": "string",
+      "enum": [
+        "Activo",
+        "Pendiente",
+        "Cerrado"
+      ],
+      "default": "Activo"
+    },
+    "servicio": {
+      "type": "string"
+    },
+    "fecha_inicio": {
+      "type": "string",
+      "format": "date"
+    },
+    "direccion": {
+      "type": "string"
+    },
+    "presupuesto": {
+      "type": "number"
+    },
+    "notas": {
+      "type": "string"
+    },
+    "leadId": {
+      "type": "string"
+    },
+    "pedidoId": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "nombre"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

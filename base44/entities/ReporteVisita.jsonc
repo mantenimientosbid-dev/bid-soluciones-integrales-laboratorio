@@ -1,0 +1,126 @@
+{
+  "name": "ReporteVisita",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string",
+      "description": "ID del OpProject visitado"
+    },
+    "work_label": {
+      "type": "string",
+      "description": "T\u00edtulo del proyecto / cliente (snapshot)"
+    },
+    "ro_user_id": {
+      "type": "string",
+      "description": "ID del User responsable de obra autor del reporte"
+    },
+    "ro_name": {
+      "type": "string"
+    },
+    "arrival_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora de llegada (bot\u00f3n YA LLEGU\u00c9)"
+    },
+    "arrival_lat": {
+      "type": "number",
+      "description": "Latitud en llegada (si est\u00e1 disponible)"
+    },
+    "arrival_lng": {
+      "type": "number",
+      "description": "Longitud en llegada (si est\u00e1 disponible)"
+    },
+    "concepts": {
+      "type": "array",
+      "description": "Hallazgos/problemas reportados por el RO en campo",
+      "items": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "audio_url": {
+            "type": "string"
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "bidai_reporte_id": {
+      "type": "string",
+      "description": "Reporte BIDAI generado al analizar los conceptos"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "en_curso",
+        "finalizado"
+      ],
+      "default": "en_curso"
+    },
+    "finished_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "project_id",
+    "ro_user_id"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "data.ro_user_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "data.ro_user_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.ro_user_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "name": "ArquitectoNota",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string",
+      "description": "ID del OpProject"
+    },
+    "action_type": {
+      "type": "string",
+      "enum": [
+        "etapa",
+        "bider",
+        "material"
+      ],
+      "description": "Acci\u00f3n a la que se liga la nota"
+    },
+    "ref_id": {
+      "type": "string",
+      "description": "ID del OpStage / OpAssignment / OpMaterial creado"
+    },
+    "ref_label": {
+      "type": "string",
+      "description": "Etiqueta humana (nombre de etapa / t\u00e9cnico / material)"
+    },
+    "audio_url": {
+      "type": "string",
+      "description": "URL del audio grabado"
+    },
+    "text": {
+      "type": "string",
+      "description": "Transcripci\u00f3n autom\u00e1tica o texto opcional del responsable"
+    },
+    "created_by_name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "project_id",
+    "action_type"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

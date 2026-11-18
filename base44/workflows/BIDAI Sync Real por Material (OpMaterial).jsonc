@@ -1,0 +1,38 @@
+{
+  "name": "BIDAI Sync Real por Material (OpMaterial)",
+  "description": "Cuando se crea/actualiza un material del proyecto con costo real, sincroniza el BidaiKnowledge correspondiente (costo real del material + desviaci\u00f3n) autom\u00e1ticamente.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "entity",
+      "events": [
+        "create",
+        "update"
+      ],
+      "entity_name": "OpMaterial"
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "bidai_sync_real_por_material_opmaterial",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "bidaiSyncReal",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  },
+  "x-base44-migrated-from-automation": {
+    "legacy_payload_function": "bidaiSyncReal"
+  }
+}

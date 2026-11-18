@@ -1,0 +1,110 @@
+{
+  "name": "ProveedorMaterial",
+  "type": "object",
+  "properties": {
+    "supplier_id": {
+      "type": "string",
+      "description": "Referencia a Supplier.id"
+    },
+    "supplier_name": {
+      "type": "string"
+    },
+    "material_id": {
+      "type": "string",
+      "description": "Referencia a MaterialItem.id"
+    },
+    "material_name": {
+      "type": "string",
+      "description": "Snapshot del nombre del material (para match en el cotizador)"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "catalogo",
+        "lista_precios",
+        "manual"
+      ],
+      "default": "catalogo",
+      "description": "Origen del v\u00ednculo: catalogo (ficha t\u00e9cnica sin precios), lista_precios (importaci\u00f3n con precios), manual."
+    },
+    "ficha_id": {
+      "type": "string",
+      "description": "Referencia a FichaTecnicaProveedor.id (si source=catalogo)"
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "alta",
+        "media",
+        "baja"
+      ],
+      "default": "media",
+      "description": "Confianza de la extracci\u00f3n por IA. baja = requiere revisi\u00f3n humana."
+    },
+    "categoria_sugerida": {
+      "type": "string",
+      "description": "Categor\u00eda BID sugerida para este material (plomeria, electricidad, etc.)"
+    },
+    "notas": {
+      "type": "string",
+      "description": "Especificaciones t\u00e9cnicas del producto (medidas, presentaci\u00f3n)"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "supplier_id",
+    "material_name"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "name": "MaterialItem",
+  "type": "object",
+  "properties": {
+    "sku": {
+      "type": "string",
+      "description": "C\u00f3digo interno o SKU"
+    },
+    "name": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string",
+      "description": "Categor\u00eda del material"
+    },
+    "unit": {
+      "type": "string",
+      "description": "Unidad: pie, metro, kg, litro, bolsa, etc."
+    },
+    "cost_unit": {
+      "type": "number",
+      "description": "Costo unitario MXN"
+    },
+    "supplier_id": {
+      "type": "string",
+      "description": "Referencia a Supplier.id (proveedor preferido)"
+    },
+    "supplier_name": {
+      "type": "string"
+    },
+    "min_stock": {
+      "type": "number",
+      "default": 0
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

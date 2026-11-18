@@ -1,0 +1,106 @@
+{
+  "name": "LedgerEntry",
+  "type": "object",
+  "properties": {
+    "order_id": {
+      "type": "string"
+    },
+    "order_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "services": {
+      "type": "string",
+      "description": "Nombres de servicios separados por coma"
+    },
+    "subtotal": {
+      "type": "number"
+    },
+    "discount": {
+      "type": "number",
+      "default": 0
+    },
+    "total": {
+      "type": "number"
+    },
+    "monto_recibido": {
+      "type": "number",
+      "default": 0,
+      "description": "Dinero que S\u00cd entr\u00f3 (no cup\u00f3n/cortes\u00eda). Es el ingreso real. El ledger solo debe registrar este monto."
+    },
+    "es_prueba": {
+      "type": "boolean",
+      "default": false,
+      "description": "True si la orden fue de prueba (cup\u00f3n TEST/PRUEBA). Los movimientos de prueba NO cuentan para ingresos/reportes."
+    },
+    "payment_method": {
+      "type": "string"
+    },
+    "technician_name": {
+      "type": "string"
+    },
+    "city": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "ingreso",
+        "egreso"
+      ],
+      "default": "ingreso"
+    },
+    "category": {
+      "type": "string",
+      "default": "Servicio"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "sheet_row": {
+      "type": "number",
+      "description": "Fila en Google Sheets"
+    },
+    "sheet_id": {
+      "type": "string",
+      "description": "ID del Google Sheet"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "order_id",
+    "total",
+    "type"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

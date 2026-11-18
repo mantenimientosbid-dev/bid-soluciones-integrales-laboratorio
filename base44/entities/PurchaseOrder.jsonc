@@ -1,0 +1,114 @@
+{
+  "name": "PurchaseOrder",
+  "type": "object",
+  "properties": {
+    "folio": {
+      "type": "string",
+      "description": "Folio autom\u00e1tico OC-YYMM-NN"
+    },
+    "supplier_id": {
+      "type": "string",
+      "description": "Referencia a Supplier.id"
+    },
+    "supplier_name": {
+      "type": "string"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "Referencia a OpProject.id (opcional)"
+    },
+    "project_name": {
+      "type": "string"
+    },
+    "city_id": {
+      "type": "string",
+      "description": "Referencia a City.id"
+    },
+    "city_name": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "borrador",
+        "enviada",
+        "recibida_parcial",
+        "recibida",
+        "cancelada"
+      ],
+      "default": "borrador"
+    },
+    "items": {
+      "type": "array",
+      "description": "L\u00edneas de la orden de compra",
+      "items": {
+        "type": "object",
+        "properties": {
+          "material_id": {
+            "type": "string"
+          },
+          "material_name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit_cost": {
+            "type": "number"
+          },
+          "subtotal": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "total": {
+      "type": "number",
+      "default": 0
+    },
+    "order_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "expected_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "received_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "supplier_name"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

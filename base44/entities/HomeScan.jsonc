@@ -1,0 +1,91 @@
+{
+  "name": "HomeScan",
+  "type": "object",
+  "properties": {
+    "owner_email": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "capturing",
+        "validating",
+        "completed"
+      ],
+      "default": "capturing"
+    },
+    "steps_data": {
+      "type": "string",
+      "description": "JSON stringified steps with photo URLs"
+    },
+    "validated_issues": {
+      "type": "string",
+      "description": "JSON stringified validated issues array"
+    },
+    "selected_plan": {
+      "type": "string",
+      "enum": [
+        "inmediato",
+        "3meses",
+        "6meses"
+      ]
+    },
+    "scheduled_date": {
+      "type": "string"
+    },
+    "scheduled_time": {
+      "type": "string"
+    },
+    "total_price": {
+      "type": "number"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "owner_email"
+  ],
+  "rls": {
+    "create": {
+      "data.owner_email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.owner_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

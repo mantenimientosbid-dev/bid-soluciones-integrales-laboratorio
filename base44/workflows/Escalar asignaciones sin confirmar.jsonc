@@ -1,0 +1,44 @@
+{
+  "name": "Escalar asignaciones sin confirmar",
+  "description": "Reenv\u00eda aviso al bider y alerta al admin/arquitecto cuando un trabajo asignado no se ve/confirm\u00f3 en el umbral configurado (OpSettings.escalation_minutes, default 45). Anti-spam: una vez por ventana.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "interval",
+      "cron_expression": null,
+      "one_time_date": null,
+      "timezone": "UTC",
+      "interval_value": 15,
+      "interval_unit": "minutes",
+      "interval_anchor": "2026-07-21T02:57:43.161000",
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "escalar_asignaciones_sin_confirmar",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "escalateUnconfirmedAssignments",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  },
+  "x-base44-migrated-from-automation": {
+    "legacy_payload_function": "escalateUnconfirmedAssignments"
+  }
+}

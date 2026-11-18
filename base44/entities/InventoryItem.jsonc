@@ -1,0 +1,71 @@
+{
+  "name": "InventoryItem",
+  "type": "object",
+  "properties": {
+    "material_id": {
+      "type": "string",
+      "description": "Referencia a MaterialItem.id"
+    },
+    "material_name": {
+      "type": "string"
+    },
+    "sku": {
+      "type": "string"
+    },
+    "city_id": {
+      "type": "string",
+      "description": "Referencia a City.id"
+    },
+    "city_name": {
+      "type": "string"
+    },
+    "warehouse": {
+      "type": "string",
+      "description": "Almac\u00e9n o bodega"
+    },
+    "quantity_on_hand": {
+      "type": "number",
+      "default": 0
+    },
+    "unit": {
+      "type": "string"
+    },
+    "min_stock": {
+      "type": "number",
+      "default": 0
+    },
+    "last_updated": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "material_name"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

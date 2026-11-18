@@ -1,0 +1,343 @@
+{
+  "name": "BidaiKnowledge",
+  "type": "object",
+  "properties": {
+    "service_type": {
+      "type": "string",
+      "description": "Tipo de servicio/trabajo (snapshot del work)"
+    },
+    "service_description": {
+      "type": "string",
+      "description": "Descripci\u00f3n del trabajo extra\u00edda de la transcripci\u00f3n"
+    },
+    "especialidad": {
+      "type": "string",
+      "enum": [
+        "Plomer\u00eda",
+        "Electricidad",
+        "Pintura",
+        "Carpinter\u00eda",
+        "Cerrajer\u00eda",
+        "Impermeabilizaci\u00f3n",
+        "Alba\u00f1iler\u00eda",
+        "Limpieza",
+        "Jard\u00edn",
+        "Mantenimiento general"
+      ],
+      "description": "Especialidad deducida por la IA del contenido del an\u00e1lisis"
+    },
+    "segmento": {
+      "type": "string",
+      "enum": [
+        "condominio",
+        "poliza_mantenimiento",
+        "negocio",
+        "individual",
+        "airbnb_anfitrion"
+      ],
+      "description": "Segmento del cliente (tomado del lead al generar el an\u00e1lisis)"
+    },
+    "rango_costo": {
+      "type": "string",
+      "enum": [
+        "menos_5k",
+        "5k_15k",
+        "15k_50k",
+        "50k_mas"
+      ],
+      "description": "Rango de costo estimado: <5k, 5k-15k, 15k-50k, >50k MXN"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "Referencia al OpProject (si aplica)"
+    },
+    "lead_id": {
+      "type": "string",
+      "description": "Referencia al PipelineLead (si aplica)"
+    },
+    "order_id": {
+      "type": "string",
+      "description": "Referencia a la ServiceOrder (si aplica)"
+    },
+    "work_label": {
+      "type": "string"
+    },
+    "report_id": {
+      "type": "string",
+      "description": "Referencia al BidaiReporte que gener\u00f3 este registro"
+    },
+    "cotizacion_id": {
+      "type": "string",
+      "description": "Cotizacion generada desde este an\u00e1lisis (si aplica)"
+    },
+    "architect_user_id": {
+      "type": "string",
+      "description": "ID del User (arquitecto/admin) que gener\u00f3 el an\u00e1lisis"
+    },
+    "architect_name": {
+      "type": "string"
+    },
+    "transcription": {
+      "type": "string"
+    },
+    "stages": {
+      "type": "array",
+      "description": "Etapas estimadas con horas y detalle",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "duration_days": {
+            "type": "number"
+          },
+          "hours_estimated": {
+            "type": "number"
+          },
+          "priority": {
+            "type": "string"
+          },
+          "cost_estimated": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "materials": {
+      "type": "array",
+      "description": "Materiales propuestos con costo unitario y origen",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "cost": {
+            "type": "number"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "historico",
+              "inventario",
+              "estimado_ia"
+            ]
+          },
+          "inventory_item_id": {
+            "type": "string"
+          },
+          "last_date": {
+            "type": "string"
+          },
+          "supplier": {
+            "type": "string"
+          },
+          "real_cost": {
+            "type": "number",
+            "description": "Costo real (al cerrar ciclo)"
+          }
+        }
+      }
+    },
+    "crew": {
+      "type": "array",
+      "description": "Personal propuesto",
+      "items": {
+        "type": "object",
+        "properties": {
+          "specialty": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          },
+          "profile_label": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "suggested_labor_cost": {
+      "type": "number",
+      "default": 0,
+      "description": "Mano de obra estimada (MXN)"
+    },
+    "estimated_hours_total": {
+      "type": "number",
+      "default": 0,
+      "description": "Horas totales estimadas"
+    },
+    "estimated_materials_total": {
+      "type": "number",
+      "default": 0,
+      "description": "Costo total estimado de materiales"
+    },
+    "estimated_total_cost": {
+      "type": "number",
+      "default": 0,
+      "description": "Costo total estimado (materiales + mano de obra)"
+    },
+    "analysis_date": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "estimado",
+        "en_ejecucion",
+        "finalizado",
+        "sin_datos"
+      ],
+      "default": "estimado"
+    },
+    "real_materials_total": {
+      "type": "number",
+      "default": 0,
+      "description": "Costo REAL de materiales (de OpMaterial del proyecto)"
+    },
+    "real_labor_total": {
+      "type": "number",
+      "default": 0,
+      "description": "Costo REAL de mano de obra (de OpAssignment)"
+    },
+    "real_total_cost": {
+      "type": "number",
+      "default": 0,
+      "description": "Costo REAL total"
+    },
+    "real_hours_total": {
+      "type": "number",
+      "default": 0,
+      "description": "Horas reales (de OpStage/completed_at - start)"
+    },
+    "real_crew_count": {
+      "type": "number",
+      "default": 0,
+      "description": "Personal real asignado (OpAssignment)"
+    },
+    "deviation_cost_pct": {
+      "type": "number",
+      "description": "Desviaci\u00f3n de costo: (real-estimado)/estimado * 100"
+    },
+    "deviation_time_pct": {
+      "type": "number",
+      "description": "Desviaci\u00f3n de tiempo: (real-estimado)/estimado * 100"
+    },
+    "accuracy_cost_pct": {
+      "type": "number",
+      "description": "Precisi\u00f3n de costo: 100 - |desviaci\u00f3n|, acotado 0-100"
+    },
+    "accuracy_time_pct": {
+      "type": "number",
+      "description": "Precisi\u00f3n de tiempo: 100 - |desviaci\u00f3n|, acotado 0-100"
+    },
+    "closed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora en que se cerr\u00f3 el ciclo (estimado vs real)"
+    },
+    "closed_by": {
+      "type": "string",
+      "description": "Nombre del usuario que cerr\u00f3 el ciclo"
+    },
+    "close_notes": {
+      "type": "string"
+    },
+    "excluded": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando el admin excluy\u00f3 este registro (no se usa para estimar costos ni tiempos). Reversible: el admin puede re-incluirlo."
+    },
+    "excluded_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora en que se excluy\u00f3"
+    },
+    "excluded_by": {
+      "type": "string",
+      "description": "Nombre del admin que excluy\u00f3/reincluy\u00f3"
+    },
+    "auto_flag": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando el sistema marc\u00f3 este registro como POSIBLE PRUEBA por nombre (cliente/proyecto contiene prueba/test/demo/ejemplo/ficticio/dummy). No se borra; el admin revisa y excluye si corresponde."
+    },
+    "unlinked": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando el registro no tiene lead ni orden ligada (cotizaci\u00f3n por voz sin lead). NO es prueba: es un dato que perdi\u00f3 (o nunca tuvo) su v\u00ednculo. Sigue contando para estimaciones hasta que el admin decida excluirlo."
+    },
+    "flag_reason": {
+      "type": "string",
+      "description": "Motivo del marcaje (auto_flag o unlinked)"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "service_type",
+    "work_label"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

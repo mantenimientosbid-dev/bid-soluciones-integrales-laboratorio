@@ -1,0 +1,217 @@
+{
+  "name": "Technician",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "phone": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "whatsapp": {
+      "type": "string",
+      "description": "N\u00famero de WhatsApp del t\u00e9cnico"
+    },
+    "user_id": {
+      "type": "string",
+      "description": "ID de la cuenta User ligada (mismo email). Se liga al iniciar sesi\u00f3n."
+    },
+    "photo_url": {
+      "type": "string"
+    },
+    "certifications": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "certification_history": {
+      "type": "array",
+      "description": "Historial de cursos/certificaciones con fecha",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "notes": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "specialties": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "city": {
+      "type": "string"
+    },
+    "work_zone": {
+      "type": "string"
+    },
+    "average_rating": {
+      "type": "number",
+      "default": 5
+    },
+    "total_jobs": {
+      "type": "number",
+      "default": 0
+    },
+    "identity_verified": {
+      "type": "boolean",
+      "default": false
+    },
+    "background_checked": {
+      "type": "boolean",
+      "default": false
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    },
+    "accepting_orders": {
+      "type": "boolean",
+      "default": true,
+      "description": "Si el t\u00e9cnico acepta nuevas \u00f3rdenes"
+    },
+    "bio": {
+      "type": "string"
+    },
+    "years_experience": {
+      "type": "number"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "disponible",
+        "en_servicio",
+        "no_disponible"
+      ],
+      "default": "disponible"
+    },
+    "lat": {
+      "type": "number",
+      "description": "Latitud actual del t\u00e9cnico"
+    },
+    "lng": {
+      "type": "number",
+      "description": "Longitud actual del t\u00e9cnico"
+    },
+    "location_updated_at": {
+      "type": "string",
+      "description": "\u00daltima actualizaci\u00f3n de ubicaci\u00f3n"
+    },
+    "base_rate": {
+      "type": "number",
+      "description": "Tarifa/comisi\u00f3n base general (modelo subcontrataci\u00f3n)"
+    },
+    "tarifa_dia_completo": {
+      "type": "number",
+      "description": "Costo de jornada completa (MXN), guardado directo en el t\u00e9cnico"
+    },
+    "tarifa_medio_dia": {
+      "type": "number",
+      "description": "Costo de media jornada (MXN), guardado directo en el t\u00e9cnico"
+    },
+    "specialty_rates": {
+      "type": "array",
+      "description": "Overrides de tarifa por especialidad/servicio",
+      "items": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "rate": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "application_id": {
+      "type": "string",
+      "description": "Referencia a la BiderApplication de origen"
+    },
+    "puntos_productividad": {
+      "type": "number",
+      "default": 0,
+      "description": "Puntos acumulados de productividad (gamificaci\u00f3n)"
+    },
+    "actividades_completadas": {
+      "type": "number",
+      "default": 0,
+      "description": "Total de actividades/etapas completadas por el t\u00e9cnico"
+    },
+    "actividades_adelantadas": {
+      "type": "number",
+      "default": 0,
+      "description": "Total de actividades adelantadas (hechas antes de su fecha)"
+    }
+  },
+  "required": [
+    "name",
+    "email"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "data.email": "{{user.email}}"
+        },
+        {
+          "data.user_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.email": "{{user.email}}"
+        },
+        {
+          "data.user_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

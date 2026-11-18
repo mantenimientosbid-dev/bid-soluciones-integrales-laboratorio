@@ -1,0 +1,256 @@
+{
+  "name": "BidaiReporte",
+  "type": "object",
+  "properties": {
+    "lead_id": {
+      "type": "string",
+      "description": "Referencia al PipelineLead (si el an\u00e1lisis fue sobre un lead)"
+    },
+    "order_id": {
+      "type": "string",
+      "description": "Referencia a la ServiceOrder (si fue sobre una orden del Pipeline)"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "Referencia al OpProject (si fue sobre un proyecto de Operaciones)"
+    },
+    "work_label": {
+      "type": "string",
+      "description": "Etiqueta humana del trabajo (cliente / folio / t\u00edtulo)"
+    },
+    "audio_url": {
+      "type": "string",
+      "description": "URL del audio grabado"
+    },
+    "transcription": {
+      "type": "string",
+      "description": "Transcripci\u00f3n de la nota de voz"
+    },
+    "stages": {
+      "type": "array",
+      "description": "Etapas propuestas por la IA (mergeado de todos los trabajos)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "duration_days": {
+            "type": "number"
+          },
+          "hours_estimated": {
+            "type": "number"
+          },
+          "priority": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "materials": {
+      "type": "array",
+      "description": "Materiales con costo (hist\u00f3rico real de compras, inventario real o estimado por IA) \u2014 mergeado de todos los trabajos",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "cost": {
+            "type": "number"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "historico",
+              "inventario",
+              "estimado_ia"
+            ]
+          },
+          "inventory_item_id": {
+            "type": "string"
+          },
+          "last_date": {
+            "type": "string",
+            "description": "Fecha de la \u00faltima compra real (si source=historico)"
+          },
+          "supplier": {
+            "type": "string",
+            "description": "Proveedor de la \u00faltima compra real"
+          }
+        }
+      }
+    },
+    "crew": {
+      "type": "array",
+      "description": "Perfiles de personal sugeridos (especialidad + cantidad; sin t\u00e9cnico espec\u00edfico) \u2014 mergeado de todos los trabajos",
+      "items": {
+        "type": "object",
+        "properties": {
+          "specialty": {
+            "type": "string"
+          },
+          "count": {
+            "type": "number"
+          },
+          "profile_label": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "suggested_labor_cost": {
+      "type": "number",
+      "default": 0,
+      "description": "Mano de obra estimada total (MXN) \u2014 suma de todos los trabajos"
+    },
+    "estimated_hours_total": {
+      "type": "number",
+      "default": 0,
+      "description": "Horas totales estimadas \u2014 suma de todos los trabajos"
+    },
+    "total_cost": {
+      "type": "number",
+      "default": 0,
+      "description": "Costo total = materiales + mano de obra"
+    },
+    "trabajos": {
+      "type": "array",
+      "description": "Trabajos detectados por la IA (multi-concepto). Cada trabajo con title, especialidad, stages, materials, crew, estimated_hours_total, suggested_labor_cost.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "especialidad": {
+            "type": "string"
+          },
+          "stages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "duration_days": {
+                  "type": "number"
+                },
+                "hours_estimated": {
+                  "type": "number"
+                },
+                "priority": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "materials": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "cost": {
+                  "type": "number"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "inventory_item_id": {
+                  "type": "string"
+                },
+                "last_date": {
+                  "type": "string"
+                },
+                "supplier": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "crew": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "specialty": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "number"
+                },
+                "profile_label": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "estimated_hours_total": {
+            "type": "number"
+          },
+          "suggested_labor_cost": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "cotizacion_id": {
+      "type": "string",
+      "description": "Cotizacion generada desde este reporte (si aplica)"
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "work_label"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

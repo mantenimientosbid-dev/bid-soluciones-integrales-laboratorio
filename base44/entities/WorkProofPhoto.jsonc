@@ -1,0 +1,79 @@
+{
+  "name": "WorkProofPhoto",
+  "type": "object",
+  "properties": {
+    "work_proof_id": {
+      "type": "string",
+      "description": "ID del WorkProof"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "BEFORE",
+        "AFTER",
+        "DETAIL",
+        "PROBLEM",
+        "EXTRA"
+      ]
+    },
+    "url": {
+      "type": "string",
+      "description": "URL del archivo/imagen subido"
+    },
+    "thumbnail_url": {
+      "type": "string"
+    },
+    "geo_lat": {
+      "type": "number"
+    },
+    "geo_lng": {
+      "type": "number"
+    },
+    "captured_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "upload_state": {
+      "type": "string",
+      "enum": [
+        "Pending",
+        "Uploading",
+        "Uploaded",
+        "Failed",
+        "Retrying"
+      ],
+      "default": "Pending"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "work_proof_id",
+    "type",
+    "url"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

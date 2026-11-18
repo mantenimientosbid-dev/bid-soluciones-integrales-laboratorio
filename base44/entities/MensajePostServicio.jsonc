@@ -1,0 +1,185 @@
+{
+  "name": "MensajePostServicio",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string",
+      "description": "ID del OpProject (si aplica)"
+    },
+    "order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder completada"
+    },
+    "folio": {
+      "type": "string",
+      "description": "Folio auto PS-YYMM-NN"
+    },
+    "token": {
+      "type": "string",
+      "description": "Token \u00fanico para acceso p\u00fablico del cliente (link/WhatsApp)"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "client_phone": {
+      "type": "string"
+    },
+    "project_title": {
+      "type": "string",
+      "description": "Snapshot del servicio/proyecto"
+    },
+    "service_name": {
+      "type": "string",
+      "description": "Snapshot del servicio realizado"
+    },
+    "service_type": {
+      "type": "string",
+      "description": "Tipo de servicio (para recomendaci\u00f3n preventiva)"
+    },
+    "service_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "completed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora de finalizaci\u00f3n del servicio"
+    },
+    "technician_name": {
+      "type": "string",
+      "description": "SOLO nombre del t\u00e9cnico (doble ciego: sin pago ni datos internos)"
+    },
+    "work_items": {
+      "type": "array",
+      "description": "Items del trabajo realizado (servicios + checklist completado)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "evidence_photos": {
+      "type": "array",
+      "description": "Fotos de evidencia (antes/despu\u00e9s/detalle)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "photo_type": {
+            "type": "string"
+          },
+          "caption": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "signature_url": {
+      "type": "string",
+      "description": "URL de la imagen de la firma del cliente (comprobante)"
+    },
+    "signature_name": {
+      "type": "string",
+      "description": "Nombre de quien firm\u00f3"
+    },
+    "preventive_recommendation": {
+      "type": "string",
+      "description": "Recomendaci\u00f3n preventiva seg\u00fan el tipo de servicio"
+    },
+    "recommendation_months": {
+      "type": "number",
+      "default": 6,
+      "description": "Meses hasta la pr\u00f3xima revisi\u00f3n recomendada"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "enviado",
+        "reenviado"
+      ],
+      "default": "enviado"
+    },
+    "generated_by_name": {
+      "type": "string"
+    },
+    "client_visible": {
+      "type": "boolean",
+      "default": true
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "order_id",
+    "folio",
+    "token"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

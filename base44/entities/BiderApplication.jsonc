@@ -1,0 +1,150 @@
+{
+  "name": "BiderApplication",
+  "type": "object",
+  "properties": {
+    "full_name": {
+      "type": "string"
+    },
+    "phone": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "whatsapp": {
+      "type": "string",
+      "description": "N\u00famero de WhatsApp del aspirante"
+    },
+    "specialty": {
+      "type": "string",
+      "enum": [
+        "plomeria",
+        "electricidad",
+        "pintura",
+        "general"
+      ]
+    },
+    "years_experience": {
+      "type": "number"
+    },
+    "work_zone": {
+      "type": "string"
+    },
+    "skills": {
+      "type": "string",
+      "description": "Aptitudes y experiencia declaradas (texto libre)"
+    },
+    "documents": {
+      "type": "array",
+      "description": "Documentos subidos por el aspirante (INE, comprobante, foto, certificados)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "ine, comprobante, foto, certificado, otro"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "recibida",
+        "en_revision",
+        "en_prueba",
+        "aprobado",
+        "rechazado"
+      ],
+      "default": "recibida"
+    },
+    "review_notes": {
+      "type": "string",
+      "description": "Notas de la revisi\u00f3n"
+    },
+    "test_notes": {
+      "type": "string",
+      "description": "Resultado de la prueba/entrevista"
+    },
+    "test_passed": {
+      "type": "boolean",
+      "default": false
+    },
+    "rejection_reason": {
+      "type": "string",
+      "description": "Motivo del rechazo"
+    },
+    "technician_id": {
+      "type": "string",
+      "description": "Referencia al Technician creado al aprobar"
+    },
+    "selected_specialties": {
+      "type": "array",
+      "description": "Especialidades seleccionadas al aprobar",
+      "items": {
+        "type": "string"
+      }
+    },
+    "base_rate": {
+      "type": "number",
+      "description": "Tarifa/comisi\u00f3n base general (copiada al aprobar)"
+    },
+    "specialty_rates": {
+      "type": "array",
+      "description": "Tarifas por especialidad (overrides por servicio)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string"
+          },
+          "rate": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "full_name",
+    "email",
+    "specialty"
+  ],
+  "rls": {
+    "create": {
+      "data.email": "{{user.email}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "data.email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

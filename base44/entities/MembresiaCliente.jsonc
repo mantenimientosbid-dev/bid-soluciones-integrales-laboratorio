@@ -1,0 +1,118 @@
+{
+  "name": "MembresiaCliente",
+  "type": "object",
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "description": "ID del User/Client due\u00f1o de la membres\u00eda"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "plan_id": {
+      "type": "string",
+      "description": "Referencia al MembresiaPlan"
+    },
+    "plan_name": {
+      "type": "string",
+      "description": "Snapshot del nombre del plan al solicitar"
+    },
+    "price": {
+      "type": "number",
+      "default": 0,
+      "description": "Snapshot del precio al solicitar"
+    },
+    "periodicity": {
+      "type": "string",
+      "enum": [
+        "mensual",
+        "anual"
+      ]
+    },
+    "benefits": {
+      "type": "array",
+      "description": "Snapshot de beneficios",
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "activa",
+        "vencida",
+        "cancelada"
+      ],
+      "default": "pendiente"
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Fecha de inicio (al activar)"
+    },
+    "next_renewal_date": {
+      "type": "string",
+      "format": "date",
+      "description": "Pr\u00f3xima renovaci\u00f3n"
+    },
+    "requested_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "activated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "user_id",
+    "plan_id"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "data.user_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "data.user_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

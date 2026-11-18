@@ -1,0 +1,62 @@
+{
+  "name": "User",
+  "type": "object",
+  "properties": {
+    "role": {
+      "type": "string",
+      "enum": [
+        "admin",
+        "arquitecto",
+        "user"
+      ],
+      "default": "user"
+    },
+    "condo_id": {
+      "type": "string",
+      "description": "ID del condominio al que pertenece el usuario"
+    },
+    "condo_code": {
+      "type": "string",
+      "description": "C\u00f3digo del condominio"
+    },
+    "condo_role": {
+      "type": "string",
+      "enum": [
+        "admin",
+        "residente"
+      ],
+      "description": "Rol dentro del condominio"
+    },
+    "phone": {
+      "type": "string"
+    },
+    "whatsapp": {
+      "type": "string",
+      "description": "WhatsApp del cliente (editable en onboarding/perfil)"
+    },
+    "client_claimed": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando la cuenta de cliente ya fue auto-reclamada en su primer login"
+    },
+    "onboarding_completed": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando el cliente complet\u00f3/salt\u00f3 el onboarding de primer ingreso"
+    },
+    "linked_client_id": {
+      "type": "string",
+      "description": "ID del maestro Client ligado a este usuario (por email)"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "condo_id",
+    "condo_code",
+    "condo_role",
+    "phone"
+  ]
+}

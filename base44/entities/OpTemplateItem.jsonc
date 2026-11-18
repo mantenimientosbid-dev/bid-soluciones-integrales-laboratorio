@@ -1,0 +1,62 @@
+{
+  "name": "OpTemplateItem",
+  "type": "object",
+  "properties": {
+    "template_id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "order_index": {
+      "type": "number",
+      "default": 0
+    },
+    "duration_days": {
+      "type": "number"
+    },
+    "depends_on_index": {
+      "type": "string",
+      "description": "\u00cdndices de \u00edtems previos separados por coma"
+    },
+    "hours_estimated": {
+      "type": "number"
+    },
+    "cost_estimated": {
+      "type": "number"
+    },
+    "material_required": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "template_id",
+    "name"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

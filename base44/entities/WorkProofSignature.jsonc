@@ -1,0 +1,76 @@
+{
+  "name": "WorkProofSignature",
+  "type": "object",
+  "properties": {
+    "work_proof_id": {
+      "type": "string",
+      "description": "ID del WorkProof"
+    },
+    "signature_image_url": {
+      "type": "string",
+      "description": "URL de la imagen de firma"
+    },
+    "name": {
+      "type": "string",
+      "description": "Nombre de quien firma"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "timezone": {
+      "type": "string"
+    },
+    "device": {
+      "type": "string"
+    },
+    "geo_lat": {
+      "type": "number"
+    },
+    "geo_lng": {
+      "type": "number"
+    },
+    "ip": {
+      "type": "string"
+    },
+    "hash": {
+      "type": "string",
+      "description": "Huella de integridad"
+    },
+    "consent_version": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "work_proof_id",
+    "signature_image_url",
+    "name",
+    "timestamp"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

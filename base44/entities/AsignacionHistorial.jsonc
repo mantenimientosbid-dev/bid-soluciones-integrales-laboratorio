@@ -1,0 +1,84 @@
+{
+  "name": "AsignacionHistorial",
+  "type": "object",
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder asignada"
+    },
+    "folio": {
+      "type": "string",
+      "description": "Folio de la cotizaci\u00f3n asociada"
+    },
+    "technician_id": {
+      "type": "string"
+    },
+    "technician_name": {
+      "type": "string"
+    },
+    "assigned_by_user_id": {
+      "type": "string",
+      "description": "ID del usuario (admin o arquitecto) que tom\u00f3 la decisi\u00f3n"
+    },
+    "assigned_by_name": {
+      "type": "string",
+      "description": "Nombre de quien asign\u00f3"
+    },
+    "assigned_by_role": {
+      "type": "string",
+      "enum": [
+        "admin",
+        "arquitecto"
+      ],
+      "default": "admin"
+    },
+    "signature_url": {
+      "type": "string",
+      "description": "URL de la firma que respalda la decisi\u00f3n"
+    },
+    "action": {
+      "type": "string",
+      "enum": [
+        "asignar",
+        "reasignar"
+      ],
+      "default": "asignar"
+    },
+    "date": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "order_id",
+    "technician_id",
+    "assigned_by_name",
+    "date"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,117 @@
+{
+  "name": "FichaEnviada",
+  "type": "object",
+  "properties": {
+    "folio": {
+      "type": "string",
+      "description": "Folio auto FI-YYMM-NN"
+    },
+    "token": {
+      "type": "string",
+      "description": "Token \u00fanico para acceso p\u00fablico de la ficha"
+    },
+    "lead_id": {
+      "type": "string",
+      "description": "ID del PipelineLead al que se envi\u00f3"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "client_phone": {
+      "type": "string"
+    },
+    "segmento": {
+      "type": "string",
+      "enum": [
+        "condominio",
+        "poliza_mantenimiento",
+        "negocio",
+        "individual",
+        "airbnb_anfitrion"
+      ]
+    },
+    "ficha_id": {
+      "type": "string",
+      "description": "ID de la FichaInformativa enviada"
+    },
+    "ficha_titulo": {
+      "type": "string"
+    },
+    "sent_via": {
+      "type": "string",
+      "enum": [
+        "email",
+        "whatsapp",
+        "ambos",
+        "copy"
+      ],
+      "default": "email"
+    },
+    "sent_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sent_by_name": {
+      "type": "string"
+    },
+    "public_url": {
+      "type": "string"
+    },
+    "gmail_message_id": {
+      "type": "string"
+    },
+    "email_status": {
+      "type": "string",
+      "enum": [
+        "enviado",
+        "fallo",
+        "no_aplica"
+      ],
+      "default": "no_aplica"
+    },
+    "email_error": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "folio",
+    "token",
+    "segmento"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

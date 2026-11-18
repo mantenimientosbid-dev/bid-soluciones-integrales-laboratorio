@@ -1,0 +1,104 @@
+{
+  "name": "Client",
+  "type": "object",
+  "properties": {
+    "email": {
+      "type": "string",
+      "description": "Email del cliente (llave de unificaci\u00f3n con PipelineLead/ServiceOrder)"
+    },
+    "full_name": {
+      "type": "string"
+    },
+    "phone": {
+      "type": "string"
+    },
+    "whatsapp": {
+      "type": "string"
+    },
+    "city_id": {
+      "type": "string",
+      "description": "Referencia a City.id"
+    },
+    "city_name": {
+      "type": "string"
+    },
+    "address": {
+      "type": "string"
+    },
+    "client_type": {
+      "type": "string",
+      "enum": [
+        "residencial",
+        "comercial"
+      ],
+      "default": "residencial"
+    },
+    "segmento": {
+      "type": "string",
+      "enum": [
+        "condominio",
+        "poliza_mantenimiento",
+        "negocio",
+        "individual",
+        "airbnb_anfitrion"
+      ],
+      "description": "Segmento de cliente para CRM: filtrar, segmentar y medir"
+    },
+    "source": {
+      "type": "string",
+      "description": "Origen: instagram, facebook, referido, web, llamada, otro"
+    },
+    "total_orders": {
+      "type": "number",
+      "default": 0
+    },
+    "total_revenue": {
+      "type": "number",
+      "default": 0
+    },
+    "first_order_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "last_order_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "email"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

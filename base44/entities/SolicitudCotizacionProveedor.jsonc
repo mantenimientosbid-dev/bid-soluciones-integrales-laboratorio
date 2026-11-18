@@ -1,0 +1,197 @@
+{
+  "name": "SolicitudCotizacionProveedor",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string",
+      "description": "Referencia al OpProject"
+    },
+    "order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder vinculada (si aplica)"
+    },
+    "folio": {
+      "type": "string",
+      "description": "Folio auto SC-YYMM-NN (una solicitud por proveedor)"
+    },
+    "supplier_id": {
+      "type": "string",
+      "description": "Referencia a Supplier.id"
+    },
+    "supplier_name": {
+      "type": "string"
+    },
+    "supplier_contact_name": {
+      "type": "string"
+    },
+    "supplier_email": {
+      "type": "string"
+    },
+    "supplier_phone": {
+      "type": "string"
+    },
+    "supplier_category": {
+      "type": "string"
+    },
+    "materials": {
+      "type": "array",
+      "description": "Materiales que este proveedor vende (subconjunto del proyecto). Cada l\u00ednea guarda la respuesta del proveedor.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "material_name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "required_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "op_material_id": {
+            "type": "string",
+            "description": "Referencia al OpMaterial del proyecto"
+          },
+          "material_id": {
+            "type": "string",
+            "description": "Referencia al MaterialItem del cat\u00e1logo (si aplica)"
+          },
+          "estimated_cost": {
+            "type": "number",
+            "description": "Costo estimado por BIDAI/arquitecto (snapshot para comparar)"
+          },
+          "quoted_price": {
+            "type": "number",
+            "description": "Precio unitario cotizado por el proveedor (respuesta)"
+          },
+          "disponibilidad": {
+            "type": "string",
+            "description": "Disponibilidad reportada por el proveedor"
+          },
+          "tiempo_entrega": {
+            "type": "string",
+            "description": "Tiempo de entrega reportado por el proveedor"
+          },
+          "elegido": {
+            "type": "boolean",
+            "default": false,
+            "description": "True cuando el admin eligi\u00f3 este proveedor para este material"
+          },
+          "precio_proveedor_id": {
+            "type": "string",
+            "description": "Referencia al PrecioProveedor creado al capturar la respuesta"
+          }
+        }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "enviada",
+        "respondida",
+        "elegida",
+        "sin_respuesta"
+      ],
+      "default": "pendiente",
+      "description": "pendiente = creada sin enviar; enviada = correo enviado; respondida = proveedor respondi\u00f3; elegida = admin eligi\u00f3 al menos un material; sin_respuesta = pasaron 48h sin respuesta"
+    },
+    "email_sent": {
+      "type": "boolean",
+      "default": false
+    },
+    "whatsapp_sent": {
+      "type": "boolean",
+      "default": false
+    },
+    "sent_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "response_received_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "total_estimado": {
+      "type": "number",
+      "default": 0
+    },
+    "total_cotizado": {
+      "type": "number",
+      "default": 0
+    },
+    "alerta_48h": {
+      "type": "boolean",
+      "default": false,
+      "description": "True si ya pasaron 48h desde el env\u00edo sin respuesta (aviso)"
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "project_id",
+    "folio",
+    "supplier_id"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

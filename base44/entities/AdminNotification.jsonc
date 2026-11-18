@@ -1,0 +1,74 @@
+{
+  "name": "AdminNotification",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "new_order",
+        "payment",
+        "cancellation",
+        "alert"
+      ],
+      "default": "new_order"
+    },
+    "order_id": {
+      "type": "string"
+    },
+    "amount": {
+      "type": "number"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "folio": {
+      "type": "string",
+      "description": "Folio de la cotizaci\u00f3n asociada al aviso"
+    },
+    "cotizacion_id": {
+      "type": "string",
+      "description": "Referencia a la Cotizacion que origin\u00f3 el aviso"
+    },
+    "read": {
+      "type": "boolean",
+      "default": false
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "title",
+    "message",
+    "type"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

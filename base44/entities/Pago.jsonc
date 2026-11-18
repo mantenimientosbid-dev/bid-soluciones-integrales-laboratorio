@@ -1,0 +1,141 @@
+{
+  "name": "Pago",
+  "type": "object",
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder ligada (si aplica)"
+    },
+    "cotizacion_id": {
+      "type": "string",
+      "description": "ID de la Cotizacion ligada (si aplica)"
+    },
+    "client_email": {
+      "type": "string",
+      "description": "Email del cliente normalizado (min\u00fasculas + trim)"
+    },
+    "concepto": {
+      "type": "string",
+      "enum": [
+        "anticipo",
+        "saldo",
+        "pago_total",
+        "abono"
+      ],
+      "description": "Concepto del pago: anticipo 50%, saldo final, pago total, abono parcial"
+    },
+    "monto": {
+      "type": "number",
+      "description": "Monto total que cuenta para saldar la orden = monto_recibido + monto_cubierto. Para saldos y derivaci\u00f3n de estado. NO es necesariamente dinero recibido (un cup\u00f3n cubre parte sin entrar al banco)."
+    },
+    "monto_recibido": {
+      "type": "number",
+      "default": 0,
+      "description": "Dinero que S\u00cd entr\u00f3 al banco/efectivo. Es la base para el ledger (ingresos) y para CFDI. En un cup\u00f3n al 100%: monto_recibido = 0. En un pago con tarjeta: monto_recibido = monto."
+    },
+    "monto_cubierto": {
+      "type": "number",
+      "default": 0,
+      "description": "Lo que cubri\u00f3 el cup\u00f3n/cortes\u00eda (descuento aplicado). NO es dinero recibido. En un cup\u00f3n al 100%: monto_cubierto = total de la orden."
+    },
+    "fecha_pago": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora en que se recibi\u00f3 realmente el pago"
+    },
+    "metodo": {
+      "type": "string",
+      "enum": [
+        "tarjeta_stripe",
+        "efectivo",
+        "transferencia",
+        "cupon",
+        "cortesia",
+        "otro"
+      ],
+      "description": "M\u00e9todo de pago. cupon/cortes\u00eda = NO es dinero recibido (monto_recibido=0)."
+    },
+    "referencia": {
+      "type": "string",
+      "description": "Referencia \u00fanica: Stripe payment_intent id, o referencia de transferencia. Usado para idempotencia."
+    },
+    "estado": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "confirmado",
+        "reembolsado"
+      ],
+      "default": "pendiente",
+      "description": "Estado del pago: pendiente, confirmado (por webhook o persona autorizada), reembolsado"
+    },
+    "confirmado_por": {
+      "type": "string",
+      "enum": [
+        "stripe_webhook",
+        "tecnico",
+        "admin",
+        "cupon_100",
+        "cortesia"
+      ],
+      "description": "Qui\u00e9n confirm\u00f3 el pago: webhook de Stripe, t\u00e9cnico, admin, cup\u00f3n al 100% o cortes\u00eda"
+    },
+    "facturable": {
+      "type": "boolean",
+      "default": true,
+      "description": "True si este pago debe generar un CFDI al conectar el PAC. Los pagos por cup\u00f3n/cortes\u00eda (monto_recibido=0) NO son facturables: no se timbra un cobro que no ocurri\u00f3."
+    },
+    "es_prueba": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando el pago se hizo con un cup\u00f3n de PRUEBA (c\u00f3digo empieza con TEST/PRUEBA). Los pagos de prueba NO entran al ledger, ni a reportes de ingresos, ni al aprendizaje de BIDAI, ni generan notificaci\u00f3n de pago al admin."
+    },
+    "cupon_codigo": {
+      "type": "string",
+      "description": "C\u00f3digo del cup\u00f3n/descuento aplicado (si aplica)"
+    },
+    "notas": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "client_email",
+    "concepto",
+    "monto",
+    "metodo",
+    "estado"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "data.client_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

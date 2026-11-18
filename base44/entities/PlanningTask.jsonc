@@ -1,0 +1,123 @@
+{
+  "name": "PlanningTask",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string"
+    },
+    "stage_id": {
+      "type": "string"
+    },
+    "phase_id": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "responsible_technician_id": {
+      "type": "string"
+    },
+    "responsible_name": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "en_progreso",
+        "bloqueada",
+        "completada",
+        "cancelada"
+      ],
+      "default": "pendiente"
+    },
+    "progress": {
+      "type": "number",
+      "default": 0
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "baja",
+        "media",
+        "alta",
+        "urgente"
+      ],
+      "default": "media"
+    },
+    "depends_on": {
+      "type": "string"
+    },
+    "material_item_id": {
+      "type": "string"
+    },
+    "material_qty": {
+      "type": "number"
+    },
+    "hours_estimated": {
+      "type": "number"
+    },
+    "hours_real": {
+      "type": "number"
+    },
+    "checklist_total": {
+      "type": "number",
+      "default": 0
+    },
+    "checklist_done": {
+      "type": "number",
+      "default": 0
+    },
+    "blocked_reason": {
+      "type": "string"
+    },
+    "city": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "created_from": {
+      "type": "string",
+      "enum": [
+        "manual",
+        "template",
+        "ai"
+      ],
+      "default": "manual"
+    }
+  },
+  "required": [
+    "project_id",
+    "title"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

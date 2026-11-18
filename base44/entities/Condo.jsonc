@@ -1,0 +1,126 @@
+{
+  "name": "Condo",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "location": {
+      "type": "string"
+    },
+    "admin_email": {
+      "type": "string"
+    },
+    "admin_name": {
+      "type": "string"
+    },
+    "admin_phone": {
+      "type": "string"
+    },
+    "total_units": {
+      "type": "number"
+    },
+    "city": {
+      "type": "string"
+    },
+    "condo_code": {
+      "type": "string",
+      "description": "C\u00f3digo \u00fanico de 6 caracteres para que residentes se unan"
+    },
+    "has_casa_club": {
+      "type": "boolean",
+      "default": false
+    },
+    "has_alberca": {
+      "type": "boolean",
+      "default": false
+    },
+    "has_juegos": {
+      "type": "boolean",
+      "default": false
+    },
+    "has_gimnasio": {
+      "type": "boolean",
+      "default": false
+    },
+    "has_salon": {
+      "type": "boolean",
+      "default": false
+    },
+    "has_vigilancia": {
+      "type": "boolean",
+      "default": false
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    },
+    "walkthrough_done": {
+      "type": "boolean",
+      "default": false
+    },
+    "last_report_url": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "data.admin_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "data.admin_email": "{{user.email}}"
+        },
+        {
+          "data.condo_code": "{{user.data.condo_code}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.admin_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "data.admin_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

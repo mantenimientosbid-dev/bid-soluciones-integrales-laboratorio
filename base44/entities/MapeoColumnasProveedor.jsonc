@@ -1,0 +1,107 @@
+{
+  "name": "MapeoColumnasProveedor",
+  "type": "object",
+  "properties": {
+    "supplier_id": {
+      "type": "string",
+      "description": "Referencia a Supplier.id (llave: un mapeo por proveedor)"
+    },
+    "supplier_name": {
+      "type": "string"
+    },
+    "mapping": {
+      "type": "object",
+      "description": "Mapeo de campos a columnas del archivo: {codigo, descripcion, unidad, precio, marca, presentacion}. Cada valor es el nombre exacto de la columna en el archivo.",
+      "properties": {
+        "codigo": {
+          "type": "string"
+        },
+        "descripcion": {
+          "type": "string"
+        },
+        "unidad": {
+          "type": "string"
+        },
+        "precio": {
+          "type": "string"
+        },
+        "marca": {
+          "type": "string"
+        },
+        "presentacion": {
+          "type": "string"
+        }
+      }
+    },
+    "detected_columns": {
+      "type": "array",
+      "description": "Columnas detectadas en el ultimo archivo cargado (para llenar los dropdowns)",
+      "items": {
+        "type": "string"
+      }
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updated_by_name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripcion opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "supplier_id"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

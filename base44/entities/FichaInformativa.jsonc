@@ -1,0 +1,137 @@
+{
+  "name": "FichaInformativa",
+  "type": "object",
+  "properties": {
+    "segmento": {
+      "type": "string",
+      "enum": [
+        "condominio",
+        "poliza_mantenimiento",
+        "negocio",
+        "individual",
+        "airbnb_anfitrion"
+      ],
+      "description": "Segmento de cliente al que va dirigida esta ficha (\u00fanico por segmento)"
+    },
+    "titulo": {
+      "type": "string",
+      "description": "T\u00edtulo principal de la ficha"
+    },
+    "bajada": {
+      "type": "string",
+      "description": "Una l\u00ednea de propuesta de valor"
+    },
+    "introduccion": {
+      "type": "string",
+      "description": "Introducci\u00f3n breve (2-3 l\u00edneas)"
+    },
+    "que_incluye": {
+      "type": "array",
+      "description": "Qu\u00e9 incluye \u2014 lista de puntos (puede ligar servicios del cat\u00e1logo)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "titulo": {
+            "type": "string"
+          },
+          "descripcion": {
+            "type": "string"
+          },
+          "service_id": {
+            "type": "string",
+            "description": "ID del Service del cat\u00e1logo ligado (opcional)"
+          },
+          "service_name": {
+            "type": "string",
+            "description": "Snapshot del nombre del servicio"
+          }
+        }
+      }
+    },
+    "como_funciona": {
+      "type": "array",
+      "description": "Pasos del proceso de BID",
+      "items": {
+        "type": "object",
+        "properties": {
+          "titulo": {
+            "type": "string"
+          },
+          "descripcion": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "beneficios": {
+      "type": "string",
+      "description": "Beneficios y garant\u00eda (texto libre)"
+    },
+    "has_planes": {
+      "type": "boolean",
+      "default": false,
+      "description": "Si la ficha incluye planes/precios comparables (ej. p\u00f3lizas)"
+    },
+    "planes": {
+      "type": "array",
+      "description": "Planes comparables (solo si has_planes = true)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "nombre": {
+            "type": "string"
+          },
+          "precio": {
+            "type": "number"
+          },
+          "periodo": {
+            "type": "string",
+            "description": "Ej. /mes, /a\u00f1o, /visita"
+          },
+          "caracteristicas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "cta_texto": {
+      "type": "string",
+      "description": "Llamado a la acci\u00f3n (texto)"
+    },
+    "last_updated_by_name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "segmento"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

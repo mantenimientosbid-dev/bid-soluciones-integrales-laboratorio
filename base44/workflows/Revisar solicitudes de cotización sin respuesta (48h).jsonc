@@ -1,0 +1,44 @@
+{
+  "name": "Revisar solicitudes de cotizaci\u00f3n sin respuesta (48h)",
+  "description": "Cada 6 horas revisa solicitudes de cotizaci\u00f3n a proveedores enviadas con >48h sin respuesta, las marca y avisa al admin.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "interval",
+      "cron_expression": null,
+      "one_time_date": null,
+      "timezone": "UTC",
+      "interval_value": 6,
+      "interval_unit": "hours",
+      "interval_anchor": "2026-08-31T17:53:29.140000",
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "revisar_solicitudes_de_cotizaci_n_sin_respuesta_48h",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "revisarSolicitudesSinRespuesta",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  },
+  "x-base44-migrated-from-automation": {
+    "legacy_payload_function": "revisarSolicitudesSinRespuesta"
+  }
+}

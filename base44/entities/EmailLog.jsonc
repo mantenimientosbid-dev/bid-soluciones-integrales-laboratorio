@@ -1,0 +1,91 @@
+{
+  "name": "EmailLog",
+  "type": "object",
+  "properties": {
+    "email_type": {
+      "type": "string",
+      "enum": [
+        "seguimiento_cotizacion",
+        "aviso_visita",
+        "vigencia_vencer",
+        "pago_pendiente"
+      ],
+      "description": "Tipo de correo autom\u00e1tico enviado"
+    },
+    "to_email": {
+      "type": "string",
+      "description": "Correo del destinatario"
+    },
+    "to_name": {
+      "type": "string",
+      "description": "Nombre del destinatario"
+    },
+    "subject": {
+      "type": "string"
+    },
+    "cotizacion_id": {
+      "type": "string",
+      "description": "Referencia a la Cotizacion (si aplica)"
+    },
+    "order_id": {
+      "type": "string",
+      "description": "Referencia a la ServiceOrder (si aplica)"
+    },
+    "folio": {
+      "type": "string",
+      "description": "Folio de la cotizaci\u00f3n u orden asociada"
+    },
+    "gmail_message_id": {
+      "type": "string",
+      "description": "ID del mensaje en Gmail"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "enviado",
+        "fallo",
+        "cancelado"
+      ],
+      "default": "enviado"
+    },
+    "error": {
+      "type": "string",
+      "description": "Mensaje de error si status=fallo"
+    },
+    "trigger_source": {
+      "type": "string",
+      "description": "Origen del disparo: automatico / manual"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "email_type",
+    "to_email",
+    "status"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

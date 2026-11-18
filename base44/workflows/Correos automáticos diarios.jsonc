@@ -1,0 +1,44 @@
+{
+  "name": "Correos autom\u00e1ticos diarios",
+  "description": "Ejecuta los 4 correos autom\u00e1ticos: seguimiento de cotizaci\u00f3n, vigencia por vencer, pago pendiente. (Aviso de visita se dispara por evento de orden.)",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "recurring",
+      "cron_expression": "0 15 * * *",
+      "one_time_date": null,
+      "timezone": "UTC",
+      "interval_value": null,
+      "interval_unit": null,
+      "interval_anchor": null,
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "correos_autom_ticos_diarios",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "enviarCorreosAutomaticos",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  },
+  "x-base44-migrated-from-automation": {
+    "legacy_payload_function": "enviarCorreosAutomaticos"
+  }
+}

@@ -1,0 +1,184 @@
+{
+  "name": "OpProject",
+  "type": "object",
+  "properties": {
+    "order_id": {
+      "type": "string"
+    },
+    "is_manual": {
+      "type": "boolean",
+      "default": false
+    },
+    "title": {
+      "type": "string"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "city": {
+      "type": "string"
+    },
+    "address": {
+      "type": "string"
+    },
+    "service_type": {
+      "type": "string"
+    },
+    "coordinator": {
+      "type": "string"
+    },
+    "responsible_email": {
+      "type": "string",
+      "description": "Email del responsable de obra asignado al proyecto. Vac\u00edo = lo asume el arquitecto configurado en OpSettings. Solo lo edita el admin."
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "end_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "actual_start": {
+      "type": "string",
+      "format": "date"
+    },
+    "actual_end": {
+      "type": "string",
+      "format": "date"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "programado",
+        "en_tiempo",
+        "riesgo",
+        "retraso_menor",
+        "retraso_critico",
+        "espera_material",
+        "finalizado"
+      ],
+      "default": "programado"
+    },
+    "status_reason": {
+      "type": "string",
+      "description": "Motivo del estado actual"
+    },
+    "progress": {
+      "type": "number",
+      "default": 0
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "baja",
+        "media",
+        "alta",
+        "urgente"
+      ],
+      "default": "media"
+    },
+    "budget_labor": {
+      "type": "number"
+    },
+    "budget_materials": {
+      "type": "number"
+    },
+    "cost_labor_real": {
+      "type": "number"
+    },
+    "cost_materials_real": {
+      "type": "number"
+    },
+    "revenue": {
+      "type": "number"
+    },
+    "bonus_deadline": {
+      "type": "string",
+      "format": "date"
+    },
+    "bonus_amount": {
+      "type": "number"
+    },
+    "blocked_by_material": {
+      "type": "boolean",
+      "default": false
+    },
+    "notes": {
+      "type": "string"
+    },
+    "created_from": {
+      "type": "string",
+      "enum": [
+        "pipeline",
+        "manual"
+      ],
+      "default": "manual"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    }
+  }
+}

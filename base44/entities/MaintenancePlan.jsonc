@@ -1,0 +1,71 @@
+{
+  "name": "MaintenancePlan",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "client_type": {
+      "type": "string",
+      "enum": [
+        "residencial",
+        "comercial"
+      ]
+    },
+    "monthly_price": {
+      "type": "number"
+    },
+    "included_services": {
+      "type": "string",
+      "description": "Descripci\u00f3n de servicios incluidos"
+    },
+    "included_visits": {
+      "type": "number"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "prioritario",
+        "urgente"
+      ]
+    },
+    "description": {
+      "type": "string"
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    },
+    "popular": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "name",
+    "monthly_price"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

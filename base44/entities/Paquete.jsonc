@@ -1,0 +1,99 @@
+{
+  "name": "Paquete",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Nombre del paquete cerrado"
+    },
+    "segmento": {
+      "type": "string",
+      "enum": [
+        "airbnb",
+        "casa_nueva",
+        "renovacion_gradual"
+      ],
+      "description": "Segmento: airbnb, casa_nueva (estreno), renovacion_gradual"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n corta del paquete (cu\u00e1ndo usarlo)"
+    },
+    "items": {
+      "type": "array",
+      "description": "Servicios incluidos en el paquete (ligados al cat\u00e1logo cuando existe)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "service_id": {
+            "type": "string",
+            "description": "ID del Service del cat\u00e1logo (vac\u00edo si es item libre como '1 reparaci\u00f3n a elegir')"
+          },
+          "service_name": {
+            "type": "string",
+            "description": "Nombre display del servicio"
+          },
+          "price": {
+            "type": "number",
+            "default": 0,
+            "description": "Precio individual del servicio en el paquete"
+          },
+          "quantity": {
+            "type": "number",
+            "default": 1
+          },
+          "included_note": {
+            "type": "string",
+            "description": "Nota especial (ej: '+ 1 reparaci\u00f3n b\u00e1sica a elegir (incluida)')"
+          }
+        }
+      }
+    },
+    "valor_separado": {
+      "type": "number",
+      "default": 0,
+      "description": "Valor total si se contrataran los servicios por separado"
+    },
+    "ahorro": {
+      "type": "number",
+      "default": 0,
+      "description": "Cu\u00e1nto se ahorra vs. contratar por separado"
+    },
+    "precio_paquete": {
+      "type": "number",
+      "default": 0,
+      "description": "Precio final del paquete en MXN"
+    },
+    "order_index": {
+      "type": "number",
+      "default": 0
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "required": [
+    "name",
+    "segmento",
+    "precio_paquete"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {},
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "name": "WorkProof",
+  "type": "object",
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder existente (enlace por texto, sin relaci\u00f3n)"
+    },
+    "technician_id": {
+      "type": "string",
+      "description": "ID del t\u00e9cnico"
+    },
+    "service_type": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Draft",
+        "Capturing",
+        "Pending_Signature",
+        "Ready_to_Sync",
+        "Syncing",
+        "Completed",
+        "Rejected"
+      ],
+      "default": "Draft"
+    },
+    "client_confirmation_status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "confirmada",
+        "con_observaciones",
+        "cerrada_auto",
+        "forzada"
+      ],
+      "default": "pendiente",
+      "description": "Estado de la confirmacion del cliente: pendiente (esperando), confirmada (cliente firmo todo bien), con_observaciones (cliente reporto problema), cerrada_auto (48h sin firma), forzada (admin forzo cierre)."
+    },
+    "close_note": {
+      "type": "string",
+      "description": "Nota de cierre opcional"
+    },
+    "voice_note_url": {
+      "type": "string",
+      "description": "URL de nota de voz (audio)"
+    },
+    "geo_lat": {
+      "type": "number"
+    },
+    "geo_lng": {
+      "type": "number"
+    },
+    "captured_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "synced_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "order_id",
+    "technician_id"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

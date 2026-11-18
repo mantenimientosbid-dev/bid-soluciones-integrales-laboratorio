@@ -1,0 +1,86 @@
+{
+  "name": "InventoryMovement",
+  "type": "object",
+  "properties": {
+    "inventory_item_id": {
+      "type": "string",
+      "description": "Referencia a InventoryItem.id"
+    },
+    "material_id": {
+      "type": "string",
+      "description": "Referencia a MaterialItem.id"
+    },
+    "material_name": {
+      "type": "string"
+    },
+    "city_id": {
+      "type": "string"
+    },
+    "city_name": {
+      "type": "string"
+    },
+    "warehouse": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "entrada",
+        "salida",
+        "ajuste"
+      ]
+    },
+    "quantity": {
+      "type": "number"
+    },
+    "unit": {
+      "type": "string"
+    },
+    "ref_type": {
+      "type": "string",
+      "description": "purchase_order, op_material, manual"
+    },
+    "ref_id": {
+      "type": "string"
+    },
+    "date": {
+      "type": "string",
+      "format": "date"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "material_name",
+    "type",
+    "quantity",
+    "date"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

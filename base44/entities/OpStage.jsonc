@@ -1,0 +1,163 @@
+{
+  "name": "OpStage",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "order_index": {
+      "type": "number",
+      "default": 0
+    },
+    "duration_days": {
+      "type": "number"
+    },
+    "start_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "end_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "depends_on": {
+      "type": "string",
+      "description": "IDs de etapas previas separados por coma"
+    },
+    "responsible_technician_id": {
+      "type": "string"
+    },
+    "material_required": {
+      "type": "string"
+    },
+    "cost_estimated": {
+      "type": "number"
+    },
+    "cost_real": {
+      "type": "number"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "programado",
+        "en_tiempo",
+        "riesgo",
+        "retraso_menor",
+        "retraso_critico",
+        "espera_material",
+        "finalizado"
+      ],
+      "default": "programado"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "baja",
+        "media",
+        "alta",
+        "urgente"
+      ],
+      "default": "media"
+    },
+    "progress": {
+      "type": "number",
+      "default": 0
+    },
+    "hours_estimated": {
+      "type": "number"
+    },
+    "hours_real": {
+      "type": "number"
+    },
+    "is_critical": {
+      "type": "boolean",
+      "default": false
+    },
+    "notes": {
+      "type": "string"
+    },
+    "adelantada": {
+      "type": "boolean",
+      "default": false,
+      "description": "Marcada como adelantada (completada antes de su fecha programada)"
+    },
+    "completed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora real de finalizaci\u00f3n"
+    },
+    "real_vs_planned_days": {
+      "type": "number",
+      "description": "Diferencia entre fecha real de completado y fecha planeada del cronograma firmado (positivo = retraso, negativo = adelanto, 0 = a tiempo)"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "project_id",
+    "name"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    }
+  }
+}

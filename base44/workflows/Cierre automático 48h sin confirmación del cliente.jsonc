@@ -1,0 +1,44 @@
+{
+  "name": "Cierre autom\u00e1tico 48h sin confirmaci\u00f3n del cliente",
+  "description": "Cada hora busca \u00f3rdenes en 'esperando_confirmacion' con m\u00e1s de 48h desde que el t\u00e9cnico cerr\u00f3 su parte y las cierra autom\u00e1ticamente como 'completado' con la nota 'cerrado sin confirmaci\u00f3n del cliente'. El pago del bider ya se liber\u00f3 cuando cerr\u00f3 su parte.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "scheduled",
+      "events": [],
+      "schedule_mode": "interval",
+      "cron_expression": null,
+      "one_time_date": null,
+      "timezone": "UTC",
+      "interval_value": 1,
+      "interval_unit": "hours",
+      "interval_anchor": "2026-09-01T16:25:18.017000",
+      "ends_type": "never",
+      "ends_on_date": null,
+      "ends_after_count": null
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "cierre_autom_tico_48h_sin_confirmaci_n_del_cliente",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "cerrarSinConfirmacionCliente",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  },
+  "x-base44-migrated-from-automation": {
+    "legacy_payload_function": "cerrarSinConfirmacionCliente"
+  }
+}

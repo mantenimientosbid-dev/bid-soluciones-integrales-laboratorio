@@ -1,0 +1,419 @@
+{
+  "name": "ServiceOrder",
+  "type": "object",
+  "properties": {
+    "client_email": {
+      "type": "string"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_phone": {
+      "type": "string",
+      "description": "Telefono normal del cliente"
+    },
+    "client_whatsapp": {
+      "type": "string",
+      "description": "Numero de WhatsApp del cliente"
+    },
+    "property_id": {
+      "type": "string"
+    },
+    "service_address": {
+      "type": "string"
+    },
+    "service_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "service_time": {
+      "type": "string"
+    },
+    "technician_id": {
+      "type": "string"
+    },
+    "technician_name": {
+      "type": "string"
+    },
+    "shift": {
+      "type": "string",
+      "enum": [
+        "jornada_completa",
+        "media_jornada"
+      ],
+      "default": "jornada_completa",
+      "description": "Jornada asignada al bider para el dia del servicio. Define su pago del dia (tarifa de dia completo o medio dia), NO por trabajo. Doble ciego: el bider nunca ve el precio al cliente."
+    },
+    "services": {
+      "type": "array",
+      "description": "Lista de servicios solicitados",
+      "items": {
+        "type": "object",
+        "properties": {
+          "service_id": {
+            "type": "string"
+          },
+          "service_name": {
+            "type": "string"
+          },
+          "price": {
+            "type": "number"
+          },
+          "tokens": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "extra_materials_selected": {
+      "type": "array",
+      "description": "Materiales extra seleccionados por el cliente",
+      "items": {
+        "type": "object",
+        "properties": {
+          "service_id": {
+            "type": "string"
+          },
+          "materials": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "homescan_photos": {
+      "type": "array",
+      "description": "Fotos cargadas en HomeScan o en la orden",
+      "items": {
+        "type": "string"
+      }
+    },
+    "total_tokens": {
+      "type": "number"
+    },
+    "total_price": {
+      "type": "number"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "solicitado",
+        "confirmado",
+        "tecnico_en_camino",
+        "en_proceso",
+        "esperando_confirmacion",
+        "con_observaciones",
+        "completado",
+        "cancelado"
+      ],
+      "default": "solicitado",
+      "description": "esperando_confirmacion = el tecnico cerro su parte (WorkProof Completed) y se espera la confirmacion del cliente. con_observaciones = el cliente reporto que algo no quedo bien; no se cierra hasta que el admin lo resuelva."
+    },
+    "technician_notes": {
+      "type": "string"
+    },
+    "client_rating": {
+      "type": "number"
+    },
+    "rating_comment": {
+      "type": "string"
+    },
+    "photos_before": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "photos_after": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "payment_method": {
+      "type": "string",
+      "enum": [
+        "tarjeta",
+        "apple_pay",
+        "google_pay"
+      ]
+    },
+    "payment_status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "pagado",
+        "reembolsado"
+      ],
+      "default": "pendiente"
+    },
+    "city": {
+      "type": "string"
+    },
+    "service_lat": {
+      "type": "number",
+      "description": "Latitud geocodificada de la direccion del servicio"
+    },
+    "service_lng": {
+      "type": "number",
+      "description": "Longitud geocodificada de la direccion del servicio"
+    },
+    "technician_notified": {
+      "type": "boolean",
+      "default": false,
+      "description": "Si ya se notifico al tecnico asignado"
+    },
+    "travel_start_time": {
+      "type": "string"
+    },
+    "actual_start_time": {
+      "type": "string",
+      "description": "Fecha/hora ISO en que el tecnico registro su llegada (foto de Llegue). Base para el contador de tiempo en vivo del cliente."
+    },
+    "actual_end_time": {
+      "type": "string"
+    },
+    "travel_duration_minutes": {
+      "type": "number"
+    },
+    "work_duration_minutes": {
+      "type": "number"
+    },
+    "technician_lat_start": {
+      "type": "number"
+    },
+    "technician_lng_start": {
+      "type": "number"
+    },
+    "notes": {
+      "type": "string",
+      "description": "Notas internas de la orden"
+    },
+    "has_work_proof": {
+      "type": "boolean",
+      "default": false,
+      "description": "Refleja si ya existe evidencia (WorkProof) completada para esta orden. Solo lectura; no afecta el flujo de status."
+    },
+    "client_notified_en_camino": {
+      "type": "boolean",
+      "default": false,
+      "description": "Anti-duplicado: true cuando ya se envio al cliente el aviso de tecnico en camino"
+    },
+    "client_notified_llego": {
+      "type": "boolean",
+      "default": false,
+      "description": "Anti-duplicado: true cuando ya se envio al cliente el aviso de tecnico llego"
+    },
+    "assignment_notified_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora del ultimo aviso de asignacion enviado al bider"
+    },
+    "assignment_channels": {
+      "type": "array",
+      "description": "Canales de aviso de asignacion con exito/fallo (correo/app/whatsapp)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "email",
+              "app",
+              "whatsapp"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "success",
+              "fallo",
+              "pendiente"
+            ]
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "attempt": {
+            "type": "number"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "assignment_seen_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Cuando el bider abrio/vio el trabajo por primera vez (acuse automatico)"
+    },
+    "assignment_confirmed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Cuando el bider confirmo el acuse de recibo del trabajo asignado"
+    },
+    "assignment_notify_count": {
+      "type": "number",
+      "default": 0,
+      "description": "Veces que se ha avisado al bider (aviso inicial + reenvios de escalamiento)"
+    },
+    "assignment_escalated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Ultima vez que se escalo al admin (anti-spam de re-avisos)"
+    },
+    "es_prueba": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando la orden se pag\u00f3 con un cup\u00f3n de PRUEBA (c\u00f3digo empieza con TEST/PRUEBA). Las \u00f3rdenes de prueba NO entran al ledger, ni a reportes de ingresos, ni al aprendizaje de BIDAI, ni generan notificaci\u00f3n de pago al admin. Se marcan en el pipeline para distinguirlas de un lote real."
+    },
+    "cupon_codigo": {
+      "type": "string",
+      "description": "C\u00f3digo del cup\u00f3n/descuento aplicado a esta orden (si aplica)"
+    },
+    "client_confirmed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora en que el cliente confirmo y firmo el cierre del servicio desde su portal."
+    },
+    "client_signed_by": {
+      "type": "string",
+      "description": "Nombre del cliente que firmo la confirmacion de cierre."
+    },
+    "client_signature_url": {
+      "type": "string",
+      "description": "URL de la imagen de la firma del cliente (confirmacion de cierre remota)."
+    },
+    "client_checklist_confirmations": {
+      "type": "array",
+      "description": "Confirmaciones punto por punto del cliente sobre el checklist del tecnico.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "technician_answer": {
+            "type": "string"
+          },
+          "client_answer": {
+            "type": "string",
+            "description": "Si / No / NA"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "photo_url": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "client_observations": {
+      "type": "string",
+      "description": "Comentario general del cliente si reporto que algo no quedo bien."
+    },
+    "client_observation_photos": {
+      "type": "array",
+      "description": "Fotos que el cliente subio para mostrar lo que no quedo bien.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "client_reminder_sent_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora del recordatorio enviado al cliente a las 24h sin firmar."
+    },
+    "force_closed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora en que el admin forzo el cierre sin firma del cliente."
+    },
+    "force_closed_by": {
+      "type": "string",
+      "description": "Nombre del admin que forzo el cierre."
+    },
+    "force_close_reason": {
+      "type": "string",
+      "description": "Motivo del cierre forzado."
+    },
+    "auto_closed": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando el trabajo se cerro automaticamente a las 48h sin firma del cliente."
+    },
+    "auto_closed_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora del cierre automatico."
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "client_email",
+    "service_address",
+    "service_date"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "data.client_email": "{{user.email}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "data.client_email": "{{user.email}}"
+        },
+        {
+          "data.technician_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "data.client_email": "{{user.email}}"
+        },
+        {
+          "data.technician_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

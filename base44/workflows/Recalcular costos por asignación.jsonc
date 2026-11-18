@@ -1,0 +1,39 @@
+{
+  "name": "Recalcular costos por asignaci\u00f3n",
+  "description": "Cuando se crea, edita o borra un OpAssignment, recalcula cost_labor_real y cost_materials_real del OpProject correspondiente.",
+  "trigger": {
+    "condition": null,
+    "config": {
+      "trigger_type": "entity",
+      "events": [
+        "create",
+        "update",
+        "delete"
+      ],
+      "entity_name": "OpAssignment"
+    }
+  },
+  "definition": {
+    "document": {
+      "dsl": "1.0.0",
+      "name": "recalcular_costos_por_asignaci_n",
+      "version": "1.0",
+      "namespace": "base44"
+    },
+    "do": [
+      {
+        "run_function": {
+          "call": "invoke_backend_function",
+          "with": {
+            "function_name": "recalcularCostos",
+            "args": {}
+          },
+          "then": "end"
+        }
+      }
+    ]
+  },
+  "x-base44-migrated-from-automation": {
+    "legacy_payload_function": "recalcularCostos"
+  }
+}

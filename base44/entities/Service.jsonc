@@ -1,0 +1,100 @@
+{
+  "name": "Service",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Nombre del servicio"
+    },
+    "category_id": {
+      "type": "string",
+      "description": "ID de la categor\u00eda"
+    },
+    "category_name": {
+      "type": "string",
+      "description": "Nombre de la categor\u00eda"
+    },
+    "subcategory": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "client_price": {
+      "type": "number",
+      "description": "Precio al cliente en MXN"
+    },
+    "internal_tokens": {
+      "type": "number",
+      "description": "Tokens internos (1 token = 30 min)"
+    },
+    "estimated_duration_minutes": {
+      "type": "number"
+    },
+    "difficulty_level": {
+      "type": "string",
+      "enum": [
+        "basico",
+        "intermedio",
+        "avanzado"
+      ]
+    },
+    "required_tools": {
+      "type": "string",
+      "description": "Herramientas requeridas"
+    },
+    "common_materials": {
+      "type": "string",
+      "description": "Materiales comunes"
+    },
+    "requires_quote": {
+      "type": "boolean",
+      "default": false
+    },
+    "is_addon": {
+      "type": "boolean",
+      "default": false
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    },
+    "average_rating": {
+      "type": "number",
+      "default": 0
+    },
+    "total_orders": {
+      "type": "number",
+      "default": 0
+    },
+    "image_url": {
+      "type": "string"
+    },
+    "popular": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "name",
+    "client_price"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {},
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

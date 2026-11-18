@@ -1,0 +1,82 @@
+{
+  "name": "MembresiaPlan",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Nombre del plan"
+    },
+    "linea": {
+      "type": "string",
+      "enum": [
+        "Hogar",
+        "Airbnb"
+      ],
+      "default": "Hogar",
+      "description": "L\u00ednea de producto: Hogar (casas/familias) o Airbnb (anfitriones con propiedades en renta)"
+    },
+    "price": {
+      "type": "number",
+      "default": 0,
+      "description": "Precio en MXN (configurable por el admin)"
+    },
+    "periodicity": {
+      "type": "string",
+      "enum": [
+        "mensual",
+        "anual"
+      ],
+      "default": "mensual"
+    },
+    "description": {
+      "type": "string"
+    },
+    "ideal_for": {
+      "type": "string",
+      "description": "A qui\u00e9n va dirigido (ej: '1 vivienda', 'Casa / familia', 'Airbnb / rentas')"
+    },
+    "benefits": {
+      "type": "array",
+      "description": "Lista de beneficios del plan",
+      "items": {
+        "type": "string"
+      }
+    },
+    "popular": {
+      "type": "boolean",
+      "default": false,
+      "description": "Marcar como plan popular/recomendado en la vitrina"
+    },
+    "order_index": {
+      "type": "number",
+      "default": 0,
+      "description": "Orden de aparici\u00f3n en la vitrina"
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "required": [
+    "name",
+    "periodicity"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {},
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

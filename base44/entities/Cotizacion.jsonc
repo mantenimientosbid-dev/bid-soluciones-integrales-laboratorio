@@ -1,0 +1,259 @@
+{
+  "name": "Cotizacion",
+  "type": "object",
+  "properties": {
+    "folio": {
+      "type": "string"
+    },
+    "lead_id": {
+      "type": "string",
+      "description": "Referencia al PipelineLead de origen"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "client_phone": {
+      "type": "string"
+    },
+    "service_type": {
+      "type": "string"
+    },
+    "service_label": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "quote_date": {
+      "type": "string",
+      "format": "date"
+    },
+    "vigencia_days": {
+      "type": "number",
+      "default": 7
+    },
+    "subtotal": {
+      "type": "number",
+      "default": 0
+    },
+    "include_iva": {
+      "type": "boolean",
+      "default": false
+    },
+    "iva": {
+      "type": "number",
+      "default": 0
+    },
+    "total": {
+      "type": "number",
+      "default": 0
+    },
+    "ai_intro": {
+      "type": "string",
+      "description": "P\u00e1rrafo introductorio generado por IA"
+    },
+    "stages": {
+      "type": "array",
+      "description": "Etapas/servicios con bullets",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "bullets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "photos": {
+      "type": "array",
+      "description": "URLs de fotos de referencia",
+      "items": {
+        "type": "string"
+      }
+    },
+    "extra_notes": {
+      "type": "string"
+    },
+    "html": {
+      "type": "string",
+      "description": "HTML de la cotizaci\u00f3n (versi\u00f3n PDF descargable)"
+    },
+    "file_name": {
+      "type": "string"
+    },
+    "format_type": {
+      "type": "string",
+      "enum": [
+        "cotizacion",
+        "propuesta"
+      ],
+      "default": "cotizacion",
+      "description": "Formato de salida: cotizacion (corta) o propuesta (extensa/narrativa para proyectos grandes)"
+    },
+    "token": {
+      "type": "string",
+      "description": "Token de acceso \u00fanico para el link p\u00fablico"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "borrador",
+        "activa",
+        "aceptada",
+        "expirada",
+        "cancelada",
+        "reemplazada"
+      ],
+      "default": "activa",
+      "description": "borrador = cotizaci\u00f3n en edici\u00f3n, no enviada al cliente (interna). activa = enviada/vigente. reemplazada = sustituida por una versi\u00f3n m\u00e1s reciente (queda en el historial)."
+    },
+    "reemplazada_por_folio": {
+      "type": "string",
+      "description": "Folio de la cotizaci\u00f3n que reemplaz\u00f3 a esta (si status=reemplazada)"
+    },
+    "accepted_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Fecha/hora en que el cliente acept\u00f3 y firm\u00f3"
+    },
+    "accepted_by": {
+      "type": "string",
+      "description": "Nombre del cliente que acept\u00f3"
+    },
+    "accepted_signature_url": {
+      "type": "string",
+      "description": "URL de la imagen de la firma del cliente"
+    },
+    "accepted_by_user_id": {
+      "type": "string",
+      "description": "ID del User ligado si acept\u00f3 estando logueado"
+    },
+    "anticipo_amount": {
+      "type": "number",
+      "default": 0,
+      "description": "Monto del anticipo 50% registrado al aceptar"
+    },
+    "anticipo_status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "pagado"
+      ],
+      "default": "pendiente"
+    },
+    "linked_order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder creada al aceptar la cotizaci\u00f3n"
+    },
+    "voz_transcripcion": {
+      "type": "string",
+      "description": "Transcripcion original de la nota de voz (cotizador por voz)"
+    },
+    "voz_conceptos": {
+      "type": "array",
+      "description": "Conceptos/audios grabados en la sesi\u00f3n de cotizaci\u00f3n por voz (borrador persistente). Cada concepto conserva su t\u00edtulo, transcripci\u00f3n y audio.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "transcription": {
+            "type": "string"
+          },
+          "audio_url": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "voz_materiales": {
+      "type": "array",
+      "description": "Materiales detectados por voz con costo y origen (hist\u00f3rico real de compras, inventario real o estimado IA)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "cost": {
+            "type": "number"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "historico",
+              "inventario",
+              "estimado_ia"
+            ]
+          },
+          "inventory_item_id": {
+            "type": "string"
+          },
+          "last_date": {
+            "type": "string",
+            "description": "Fecha de la \u00faltima compra real (si source=historico)"
+          },
+          "supplier": {
+            "type": "string",
+            "description": "Proveedor de la \u00faltima compra real"
+          }
+        }
+      }
+    },
+    "voz_horas_estimadas": {
+      "type": "number",
+      "description": "Horas estimadas del trabajo (cotizador por voz)"
+    },
+    "voz_mano_obra": {
+      "type": "number",
+      "default": 0,
+      "description": "Mano de obra estimada (MXN) editada en el borrador por voz (cotizador por voz)"
+    }
+  },
+  "required": [
+    "folio",
+    "client_name",
+    "token"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

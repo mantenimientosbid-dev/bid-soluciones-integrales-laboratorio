@@ -1,0 +1,218 @@
+{
+  "name": "SolicitudExtra",
+  "type": "object",
+  "properties": {
+    "project_id": {
+      "type": "string",
+      "description": "ID del OpProject al que pertenece el extra"
+    },
+    "order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder vinculada (si aplica)"
+    },
+    "folio": {
+      "type": "string",
+      "description": "Folio auto AP-YYMM-NN"
+    },
+    "token": {
+      "type": "string",
+      "description": "Token \u00fanico para acceso p\u00fablico del cliente (link/WhatsApp)"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "client_phone": {
+      "type": "string"
+    },
+    "project_title": {
+      "type": "string",
+      "description": "Snapshot del t\u00edtulo del proyecto"
+    },
+    "service_address": {
+      "type": "string"
+    },
+    "hallazgo": {
+      "type": "string",
+      "description": "Por qu\u00e9 se necesita este trabajo extra (hallazgo en obra)"
+    },
+    "stages": {
+      "type": "array",
+      "description": "Etapas del trabajo extra",
+      "items": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "duration_days": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "materials": {
+      "type": "array",
+      "description": "Materiales del extra CON costo (el cliente autoriza el gasto)",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "cost": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "subtotal": {
+      "type": "number",
+      "default": 0
+    },
+    "iva_rate": {
+      "type": "number",
+      "default": 0,
+      "description": "Tasa de IVA (0 o 16)"
+    },
+    "iva": {
+      "type": "number",
+      "default": 0
+    },
+    "total": {
+      "type": "number",
+      "default": 0
+    },
+    "dias_impacto": {
+      "type": "number",
+      "default": 0,
+      "description": "D\u00edas adicionales que el extra agrega al proyecto"
+    },
+    "fecha_limite": {
+      "type": "string",
+      "format": "date",
+      "description": "Fecha l\u00edmite para que el cliente responda"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "autorizada",
+        "rechazada",
+        "vencida"
+      ],
+      "default": "pendiente"
+    },
+    "authorized_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "authorized_by": {
+      "type": "string",
+      "description": "Nombre del cliente que autoriz\u00f3"
+    },
+    "authorized_signature_url": {
+      "type": "string"
+    },
+    "authorized_by_user_id": {
+      "type": "string"
+    },
+    "rejected_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "rejected_reason": {
+      "type": "string"
+    },
+    "rejected_by": {
+      "type": "string"
+    },
+    "generated_by_name": {
+      "type": "string"
+    },
+    "bidai_reporte_id": {
+      "type": "string",
+      "description": "Referencia al BidaiReporte si se origin\u00f3 por voz"
+    },
+    "applied_to_project": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando el extra ya se sum\u00f3 al proyecto (etapas/materiales creadas)"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "project_id",
+    "folio",
+    "token"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

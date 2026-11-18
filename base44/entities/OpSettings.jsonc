@@ -1,0 +1,123 @@
+{
+  "name": "OpSettings",
+  "type": "object",
+  "properties": {
+    "role": {
+      "type": "string"
+    },
+    "default_city": {
+      "type": "string"
+    },
+    "working_hours_per_day": {
+      "type": "number",
+      "default": 8
+    },
+    "alert_lead_days": {
+      "type": "number",
+      "default": 3
+    },
+    "bonus_rules": {
+      "type": "string",
+      "description": "JSON con reglas de bonos"
+    },
+    "color_map": {
+      "type": "string",
+      "description": "JSON con mapa de colores"
+    },
+    "user_email": {
+      "type": "string"
+    },
+    "bono_adelantar": {
+      "type": "number",
+      "default": 50,
+      "description": "Monto fijo (MXN) del bono extra por actividad adelantada."
+    },
+    "notify_admin_email": {
+      "type": "string",
+      "description": "Correo del admin para avisos."
+    },
+    "notify_arquitecto_email": {
+      "type": "string",
+      "description": "Correo del arquitecto/responsable de obra para avisos."
+    },
+    "escalation_minutes": {
+      "type": "number",
+      "default": 45,
+      "description": "Minutos sin que el bider vea/confirmee un trabajo antes de reenviar."
+    },
+    "arquitecto_utilidad_pct": {
+      "type": "number",
+      "default": 10,
+      "description": "% de la utilidad del proyecto que corresponde al arquitecto."
+    },
+    "email_seguimiento_dias": {
+      "type": "number",
+      "default": 3,
+      "description": "D\u00edas tras enviar cotizaci\u00f3n sin abrir/firmar para enviar seguimiento."
+    },
+    "email_vigencia_aviso_dias": {
+      "type": "number",
+      "default": 2,
+      "description": "D\u00edas antes del vencimiento para enviar recordatorio de vigencia."
+    },
+    "email_pago_dias": {
+      "type": "number",
+      "default": 2,
+      "description": "D\u00edas despu\u00e9s de la fecha esperada de pago para recordar."
+    },
+    "cronograma_skip_sundays": {
+      "type": "boolean",
+      "default": true,
+      "description": "Saltar domingos al calcular fechas del cronograma autom\u00e1tico."
+    },
+    "cronograma_client_sign_days": {
+      "type": "number",
+      "default": 7,
+      "description": "D\u00edas l\u00edmite para que el cliente firme el cronograma antes del recordatorio."
+    },
+    "solicitar_materiales_monto_min": {
+      "type": "number",
+      "default": 2000,
+      "description": "Monto m\u00ednimo (MXN) de materiales estimados para disparar autom\u00e1ticamente la cotizaci\u00f3n con proveedores al confirmar un trabajo. Debajo de eso, solo manual."
+    },
+    "solicitar_materiales_modo_prueba": {
+      "type": "boolean",
+      "default": true,
+      "description": "Modo prueba de cotizaci\u00f3n con proveedores. ENCENDIDO por defecto: los correos de solicitud se redirigen al correo de prueba (no a los proveedores) con asunto [PRUEBA]. Apagar cuando se est\u00e9 listo para escribirles de verdad."
+    },
+    "solicitar_materiales_correo_prueba": {
+      "type": "string",
+      "default": "mantenimientosbid@gmail.com",
+      "description": "Correo al que se redirigen las solicitudes en modo prueba."
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "role"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

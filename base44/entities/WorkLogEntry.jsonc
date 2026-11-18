@@ -1,0 +1,76 @@
+{
+  "name": "WorkLogEntry",
+  "type": "object",
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder (trabajo) al que pertenece la bit\u00e1cora"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "ID del OpProject ligado (opcional, para vista en Ops)"
+    },
+    "technician_id": {
+      "type": "string",
+      "description": "ID del Technician autor de la entrada"
+    },
+    "technician_name": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string",
+      "description": "Nota de la bit\u00e1cora: lo que hizo, material usado, complicaci\u00f3n, soluci\u00f3n o algo extra"
+    },
+    "audio_url": {
+      "type": "string",
+      "description": "URL de la nota de voz (si aplica)"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "trabajo",
+        "material",
+        "complicacion",
+        "solucion",
+        "extra"
+      ],
+      "default": "trabajo"
+    }
+  },
+  "required": [
+    "order_id",
+    "technician_id"
+  ],
+  "rls": {
+    "create": {
+      "created_by_id": "{{user.id}}"
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    },
+    "update": {
+      "created_by_id": "{{user.id}}"
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}
