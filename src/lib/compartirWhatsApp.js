@@ -8,7 +8,7 @@
 //  3. Devuelve true si WhatsApp se abrió, false si el navegador lo bloqueó.
 //     El llamador NO debe marcar nada como enviado si devuelve false.
 //
-import { appUrl as _appUrl } from "../../base44/shared/appUrls.js";
+import { appUrl as _appUrl } from "@/lib/appUrls";
 
 // Re-exportamos para que toda la app use un solo helper de dominio.
 export const appUrl = _appUrl;
