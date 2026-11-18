@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { base44 } from "@/api/base44Client";
 import DiscountBanner from "../components/DiscountBanner";
@@ -11,15 +11,14 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
-  ArrowLeft, Calendar, Clock, MapPin, CreditCard,
-  Plus, X, Check, ChevronRight, Shield, Package, PackagePlus, ChevronDown
+  ArrowLeft, Calendar, Clock, MapPin, Loader2,
+  Plus, X, Check, ChevronRight, Package, PackagePlus, ChevronDown
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
 
 const ALL_TIME_SLOTS = [
   "08:00", "09:00", "10:00", "11:00", "12:00",
@@ -53,8 +52,9 @@ export default function BookService() {
   const [clientWhatsapp, setClientWhatsapp] = useState("");
   const [showSavePrompt, setShowSavePrompt] = useState(false);
   const [lastTypedAddress, setLastTypedAddress] = useState("");
-  const [pendingOrderId, setPendingOrderId] = useState(null);
-  const [creatingOrder, setCreatingOrder] = useState(false);
+  const [orderState, setOrderState] = useState(null);
+  const [orderAttempt, setOrderAttempt] = useState(0);
+  const orderRequests = useRef(new Map());
   const queryClient = useQueryClient();
 
   const availableSlots = useMemo(() => getAvailableSlots(date), [date]);
@@ -186,56 +186,63 @@ export default function BookService() {
     setShowSavePrompt(false);
   };
 
-  // VÍA A: crear la ServiceOrder ANTES de cobrar (estado "solicitado" / "pendiente").
-  // El order_id va en la metadata del PaymentIntent → el webhook SIEMPRE encuentra la orden.
-  // Al confirmarse el pago, derivarEstadoPago (webhook) sube payment_status a "pagado".
-  const ensurePendingOrder = async () => {
-    if (pendingOrderId || creatingOrder) return;
-    setCreatingOrder(true);
-    try {
-      if (clientPhone && clientPhone !== user?.phone) {
-        await base44.auth.updateMe({ phone: clientPhone, whatsapp: clientWhatsapp });
-      }
-      const extraMatsArray = Object.entries(extraMaterials)
-        .filter(([, mats]) => mats.length > 0)
-        .map(([serviceId, materials]) => ({ service_id: serviceId, materials }));
-      const packageInfo = selectedPackage
-        ? `${selectedPackage.name} — valor separado $${selectedPackage.valor_separado?.toLocaleString()}, ahorro $${selectedPackage.ahorro?.toLocaleString()}, precio paquete $${selectedPackage.precio_paquete?.toLocaleString()} MXN. Incluye: ${(selectedPackage.items || []).map(it => it.service_name).join(", ")}`
-        : undefined;
-      const res = await base44.functions.invoke("crearOrdenPendientePago", {
-        client_phone: clientPhone,
-        client_whatsapp: clientWhatsapp,
-        service_address: address,
-        service_date: date,
-        service_time: time,
-        services: selectedServices.map(s => ({
-          service_id: s.id,
-          service_name: s.name,
-          price: s.client_price,
-          tokens: s.internal_tokens,
-        })),
-        extra_materials_selected: extraMatsArray,
-        total_tokens: totalTokens,
-        total_price: selectedPackage ? selectedPackage.precio_paquete : finalPrice,
-        notes: notes || undefined,
-        package_info: packageInfo,
-      });
-      const d = res?.data || res;
-      if (d?.order_id) setPendingOrderId(d.order_id);
-    } catch (e) {
-      // Si falla la creación previa, el flujo sigue: el pago se crea sin order_id
-      // y se reconcilia después (registrarPagoCliente lo enlaza al volver a MyOrders).
-      console.error("crearOrdenPendientePago:", e?.message || e);
-    } finally {
-      setCreatingOrder(false);
-    }
-  };
+  // Bind each order to the complete booking, including edits that do not change its price.
+  const bookingKey = JSON.stringify({
+    client_email: user?.email,
+    client_phone: clientPhone,
+    client_whatsapp: clientWhatsapp,
+    service_address: address,
+    service_date: date,
+    service_time: time,
+    services: selectedServices.map(s => ({
+      service_id: s.id, service_name: s.name, price: s.client_price, tokens: s.internal_tokens,
+    })),
+    extra_materials_selected: Object.entries(extraMaterials)
+      .filter(([, mats]) => mats.length > 0)
+      .map(([serviceId, materials]) => ({ service_id: serviceId, materials })),
+    total_tokens: totalTokens,
+    total_price: finalPrice,
+    notes: notes || undefined,
+    package_info: selectedPackage
+      ? `${selectedPackage.name} — valor separado $${selectedPackage.valor_separado?.toLocaleString()}, ahorro $${selectedPackage.ahorro?.toLocaleString()}, precio paquete $${selectedPackage.precio_paquete?.toLocaleString()} MXN. Incluye: ${(selectedPackage.items || []).map(it => it.service_name).join(", ")}`
+      : undefined,
+  });
+  const pendingOrderId = orderState?.key === bookingKey ? orderState.orderId : null;
+  const orderError = orderState?.key === bookingKey ? orderState.error : null;
 
   useEffect(() => {
-    if (step === 3 && user && !pendingOrderId) {
-      ensurePendingOrder();
+    if (step !== 3 || !user) return;
+    let active = true;
+    setOrderState({ key: bookingKey });
+
+    // Reuse resolved AND in-flight requests when revisiting the same booking.
+    // The cache lasts only for this mounted booking page; failed requests may be retried.
+    let request = orderRequests.current.get(bookingKey);
+    if (!request) {
+      const payload = JSON.parse(bookingKey);
+      request = (async () => {
+        if (payload.client_phone && payload.client_phone !== user.phone) {
+          await base44.auth.updateMe({ phone: payload.client_phone, whatsapp: payload.client_whatsapp });
+        }
+        const res = await base44.functions.invoke("crearOrdenPendientePago", payload);
+        const data = res?.data || res;
+        if (data?.error || typeof data?.order_id !== "string" || !data.order_id.trim()) {
+          throw new Error("Invalid pending order response");
+        }
+        return data.order_id;
+      })();
+      orderRequests.current.set(bookingKey, request);
+      request.catch(() => orderRequests.current.delete(bookingKey));
     }
-  }, [step, user]);
+
+    request.then(orderId => {
+      if (active) setOrderState({ key: bookingKey, orderId });
+    }, () => {
+      if (active) setOrderState({ key: bookingKey, error: "No pudimos preparar tu solicitud. Revisa tu conexión y vuelve a intentarlo. Tus datos siguen aquí." });
+    });
+    // An old response must never enable payment for an edited booking or an unmounted page.
+    return () => { active = false; };
+  }, [step, user, bookingKey, orderAttempt]);
 
   const handlePaymentSuccess = async (paymentIntentId, discountInfo) => {
     // La orden ya fue creada (VÍA A). El webhook confirma el Pago y deriva el estado.
@@ -642,15 +649,40 @@ export default function BookService() {
               </div>
             </div>
 
-            <StripePaymentForm
-              totalPrice={selectedPackage ? selectedPackage.precio_paquete : finalPrice}
-              selectedServices={selectedServices}
-              onSuccess={handlePaymentSuccess}
-              onBack={() => setStep(2)}
-              concepto="pago_total"
-              order_id={pendingOrderId || ""}
-              clientEmail={user?.email}
-            />
+            {pendingOrderId ? (
+              <StripePaymentForm
+                key={pendingOrderId}
+                totalPrice={finalPrice}
+                selectedServices={selectedServices}
+                onSuccess={handlePaymentSuccess}
+                onBack={() => setStep(2)}
+                concepto="pago_total"
+                order_id={pendingOrderId}
+                clientEmail={user?.email}
+              />
+            ) : (
+              <div className="bg-white rounded-2xl border border-gray-200 p-5 mb-4">
+                {orderError ? (
+                  <div role="alert" className="text-sm text-red-700">
+                    <p className="font-semibold mb-1">Tu solicitud aún no está lista para pagar</p>
+                    <p>{orderError}</p>
+                  </div>
+                ) : (
+                  <div role="status" className="flex items-center gap-3 text-sm text-gray-600">
+                    <Loader2 aria-hidden="true" className="w-5 h-5 animate-spin shrink-0 text-[#013144]" />
+                    <p>Preparando tu solicitud. El pago se habilitará cuando esté lista.</p>
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-3 mt-4">
+                  <Button variant="outline" onClick={() => setStep(2)}>Editar datos</Button>
+                  {orderError && (
+                    <Button onClick={() => setOrderAttempt(attempt => attempt + 1)} className="bg-[#013144] hover:bg-[#02445C] text-white">
+                      Reintentar
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
           </motion.div>
         )}
       </div>
