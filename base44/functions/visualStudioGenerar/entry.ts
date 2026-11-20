@@ -1,16 +1,16 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { buildVisualPrompt } from '../../shared/visualStudioPrompt.js';
-import { loadAccessProfile, canReadVisual, signVisualFile } from '../../shared/visualStudioAccess.js';
+import {
+  loadAccessProfile, canAccessVisual, signVisualFile, sanitizeMessage,
+} from '../../shared/visualStudioAccess.js';
 
 // BID Visual Studio AI — generación real de visualizaciones.
-// Recibe la fotografía original, la máscara y los parámetros estructurados,
-// llama al proveedor de edición de imágenes y guarda la variante resultante.
-// Si el proveedor no devuelve imagen, el job queda en error: nunca se simula
-// un resultado.
-//
-// Seguridad: las fotografías y máscaras son privadas. Al proveedor solo se le
-// entrega una URL firmada de 10 minutos; el render resultante se descarga y se
-// guarda en almacenamiento privado. Ninguna URL pública queda en la base.
+// Reglas de privacidad y control:
+//  - Las fotografías y máscaras son privadas: al proveedor solo se le entrega
+//    una URL firmada de 10 minutos, nunca un enlace permanente.
+//  - El render resultante se descarga y se guarda en almacenamiento privado.
+//  - Los mensajes de error se guardan sin enlaces ni tokens.
+//  - Una sola generación simultánea por sesión, para controlar créditos.
 
 const VALID_TYPES = ['construccion', 'demolicion', 'remodelacion', 'reparacion'];
 
@@ -51,7 +51,6 @@ export default async function (req) {
       return Response.json({ error: 'Tipo de intervención inválido' }, { status: 400 });
     }
 
-    // Permiso: solo quien puede ver la sesión/proyecto puede generar sobre él.
     const sr = base44.asServiceRole;
     const session = session_id
       ? await sr.entities.VisualSession.get(session_id).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
@@ -63,18 +62,34 @@ export default async function (req) {
     const project = visualProjectId
       ? await sr.entities.VisualProject.get(visualProjectId).catch(() => null)
       : null;
+    const obra = project?.project_id
+      ? await sr.entities.OpProject.get(project.project_id).catch(() => null)
+      : null;
 
+    // El correo del cliente NUNCA se toma del cuerpo de la petición.
     const profile = await loadAccessProfile(base44, user);
-    // El correo del cliente NUNCA se toma del cuerpo de la petición: solo del
-    // registro real de la sesión o del proyecto visual.
-    const allowed = await canReadVisual(base44, user, profile, {
-      created_by_id: session?.created_by_id || '',
-      client_email: session?.client_email || '',
-      project_id: project?.project_id || session?.project_id || '',
-      project_client_email: project?.client_email || '',
+    const allowed = await canAccessVisual(base44, user, profile, {
+      is_deleted: !!session?.is_deleted,
+      project_is_deleted: !!project?.is_deleted,
       project_created_by_id: project?.created_by_id || '',
-    });
+      client_email: project?.client_email || '',
+      project_id: project?.project_id || '',
+      responsible_email: obra?.responsible_email || '',
+    }, { write: true });
     if (!allowed) return Response.json({ error: 'Forbidden' }, { status: 403 });
+
+    // Control de créditos: una generación simultánea por sesión.
+    if (session_id) {
+      const inFlight = await sr.entities.AIProcessingJob
+        .filter({ visual_session_id: session_id, status: 'procesando' })
+        .catch(() => []);
+      if ((inFlight || []).length > 0) {
+        return Response.json(
+          { error: 'Ya hay una generación en curso para esta zona. Espera a que termine.' },
+          { status: 429 },
+        );
+      }
+    }
 
     // Al proveedor solo se le entrega acceso temporal a los archivos privados.
     let providerSourceUrl = source_image_url || '';
@@ -160,7 +175,7 @@ export default async function (req) {
 
       return Response.json({ variant, job_id: job.id });
     } catch (genError) {
-      const message = String(genError?.message || genError).slice(0, 900);
+      const message = sanitizeMessage(genError?.message || genError, 900);
       await base44.entities.AIProcessingJob.update(job.id, {
         status: 'error',
         error_message: message,
@@ -172,6 +187,6 @@ export default async function (req) {
       );
     }
   } catch (error) {
-    return Response.json({ error: error.message }, { status: 500 });
+    return Response.json({ error: sanitizeMessage(error?.message || error, 400) }, { status: 500 });
   }
 }

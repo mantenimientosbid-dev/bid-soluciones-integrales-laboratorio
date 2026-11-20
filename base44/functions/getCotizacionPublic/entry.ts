@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.38';
 import { propuestaHtmlFromCotizacion } from '../../shared/documentoHTML.js';
+import { visualQuotePhotos, injectVisualGallery } from '../../shared/visualCotizacionArchivos.js';
 
 // Lectura PÚBLICA de una cotización por TOKEN único e impredecible (UUID por cotización).
 // No requiere auth: el token es inadivinable y único; cada link muestra SOLO su cotización.
@@ -27,6 +28,12 @@ Deno.serve(async (req) => {
       return Response.json({ error: "Esta cotización aún no ha sido enviada" }, { status: 403 });
     }
 
+    // Imágenes de la propuesta visual vinculada (por VisualVariant.cotizacion_id).
+    // Se entregan como bytes incrustados para que la vista y el PDF no dependan
+    // de ningún enlace temporal ni público.
+    const visual = await visualQuotePhotos(base44, cot, { inline: true }).catch(() => ({ photos: [], variant_id: '', inlined: false }));
+    const photos = (visual?.photos?.length ? visual.photos : (cot.photos || []));
+
     return Response.json({
       folio: cot.folio,
       client_name: cot.client_name,
@@ -39,9 +46,14 @@ Deno.serve(async (req) => {
       total: cot.total ?? 0,
       ai_intro: cot.ai_intro || "",
       stages: cot.stages || [],
-      photos: cot.photos || [],
+      photos,
+      visual_variant_id: visual?.variant_id || "",
+      visual_images_inlined: !!visual?.inlined,
       extra_notes: cot.extra_notes || "",
-      html: cot.format_type === "propuesta" ? propuestaHtmlFromCotizacion(cot) : (cot.html || ""),
+      html: (() => {
+        const base = cot.format_type === "propuesta" ? propuestaHtmlFromCotizacion({ ...cot, photos }) : (cot.html || "");
+        return visual?.photos?.length ? injectVisualGallery(base, photos) : base;
+      })(),
       file_name: cot.file_name || "",
       status: cot.status || "activa",
       accepted_at: cot.accepted_at || "",

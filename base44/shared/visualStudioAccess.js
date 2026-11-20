@@ -1,14 +1,20 @@
-// Control de acceso a los archivos de BID Visual Studio AI.
-// Los archivos (fotografías originales, máscaras, renders y fotografías de
-// seguimiento) viven en almacenamiento privado. Nadie recibe una URL sin pasar
-// por aquí: la función visualStudioArchivo valida permisos y solo entonces
-// emite una URL firmada de duración limitada.
+// Autorización de BID Visual Studio AI — módulo único usado por todas las
+// operaciones del módulo (archivos, generación, cotización, retención).
 //
-// Reglas (fail-closed: si no se identifica al usuario, no hay acceso):
-//  - admin y arquitecto: todo.
-//  - autor del registro y dueño del proyecto visual: sus archivos.
-//  - cliente: solo su propuesta (client_email del registro o del proyecto).
-//  - Bider/técnico: solo obras donde tiene una asignación (OpAssignment).
+// Principios:
+//  - La autorización se calcula desde relaciones confiables del backend, no
+//    desde campos que el solicitante pueda enviar en la petición.
+//  - Un registro con eliminación lógica (is_deleted) ya no entrega archivos ni
+//    permite operar, para nadie (ni el admin): así se revoca el acceso de
+//    inmediato sin borrar el archivo físico.
+//  - admin: todo.
+//  - arquitecto: solo proyectos cuyo responsable es él; si el proyecto no tiene
+//    responsable asignado, aplica el arquitecto configurado en OpSettings.
+//  - dueño del proyecto visual: lectura y escritura.
+//  - cliente: solo lectura de SU proyecto (correo registrado por el staff).
+//  - Bider: solo lectura de obras donde tiene asignación vigente.
+//  - El autor de un registro no obtiene acceso por sí mismo: su acceso depende
+//    de la relación con el proyecto, que el admin puede revocar.
 
 const ADMIN_EMAIL = "mantenimientosbid@gmail.com";
 
@@ -28,6 +34,20 @@ export async function loadAccessProfile(base44, user) {
     isAdmin: user?.role === "admin" || email === ADMIN_EMAIL,
     isArquitecto: (!!arqEmail && email === arqEmail) || user?.role === "arquitecto",
   };
+}
+
+export async function loadOpProject(base44, projectId, cache) {
+  if (!projectId) return null;
+  if (!cache.projects) cache.projects = {};
+  if (cache.projects[projectId] !== undefined) return cache.projects[projectId];
+  let project = null;
+  try {
+    project = await base44.asServiceRole.entities.OpProject.get(projectId);
+  } catch (_) {
+    project = null;
+  }
+  cache.projects[projectId] = project;
+  return project;
 }
 
 async function technicianIdFor(base44, user, cache) {
@@ -70,17 +90,32 @@ async function hasAssignment(base44, projectId, technicianId, cache) {
   return ok;
 }
 
-// ctx: { created_by_id, client_email, project_id (OpProject), project_client_email, project_created_by_id }
-export async function canReadVisual(base44, user, profile, ctx, cache = {}) {
+// ctx: {
+//   is_deleted,                    estado del propio registro
+//   project_is_deleted,            estado del proyecto visual
+//   project_created_by_id,         dueño del proyecto visual
+//   client_email,                  correo del cliente registrado en el proyecto
+//   project_id,                    ID del OpProject (obra) asociado
+//   responsible_email,             responsable de obra del OpProject
+// }
+export async function canAccessVisual(base44, user, profile, ctx = {}, opts = {}) {
+  const cache = opts.cache || {};
   if (!user || !profile) return false;
-  if (profile.isAdmin || profile.isArquitecto) return true;
-  if (ctx.created_by_id && ctx.created_by_id === user.id) return true;
+  if (ctx.is_deleted || ctx.project_is_deleted) return false;
+  if (profile.isAdmin) return true;
+
+  if (profile.isArquitecto) {
+    const responsible = String(ctx.responsible_email || "").trim().toLowerCase();
+    return !responsible || responsible === profile.email;
+  }
+
   if (ctx.project_created_by_id && ctx.project_created_by_id === user.id) return true;
 
-  const owners = [ctx.client_email, ctx.project_client_email]
-    .map((v) => String(v || "").trim().toLowerCase())
-    .filter(Boolean);
-  if (profile.email && owners.includes(profile.email)) return true;
+  // Escritura: solo personal interno con relación al proyecto.
+  if (opts.write) return false;
+
+  const clientEmail = String(ctx.client_email || "").trim().toLowerCase();
+  if (clientEmail && profile.email && clientEmail === profile.email) return true;
 
   const techId = await technicianIdFor(base44, user, cache);
   return hasAssignment(base44, ctx.project_id, techId, cache);
@@ -97,4 +132,12 @@ export async function signVisualFile(base44, fileUri, expiresIn = 900) {
   } catch (_) {
     return "";
   }
+}
+
+// Enmascara enlaces y tokens antes de guardar o devolver un mensaje de error.
+export function sanitizeMessage(message, max = 600) {
+  return String(message || "")
+    .replace(/https?:\/\/\S+/g, "[enlace omitido]")
+    .replace(/token=[^\s&"']+/gi, "token=[omitido]")
+    .slice(0, max);
 }

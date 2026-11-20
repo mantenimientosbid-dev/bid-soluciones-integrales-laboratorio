@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { loadAccessProfile, canAccessVisual } from '../../shared/visualStudioAccess.js';
 
 // BID Visual Studio AI → Cotizaciones BID.
 // Convierte una propuesta visual aprobada en un borrador de cotización con la
@@ -35,18 +36,28 @@ export default async function (req) {
       .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
     if (!variant) return Response.json({ error: 'Propuesta visual no encontrada' }, { status: 404 });
 
-    const allowed = user.role === 'admin'
-      || user.role === 'arquitecto'
-      || variant.created_by_id === user.id
-      || (variant.client_email && variant.client_email === user.email);
-    if (!allowed) return Response.json({ error: 'Forbidden' }, { status: 403 });
-
     const session = variant.visual_session_id
       ? await sr.entities.VisualSession.get(variant.visual_session_id).catch(() => null)
       : null;
     const project = variant.visual_project_id
       ? await sr.entities.VisualProject.get(variant.visual_project_id).catch(() => null)
       : null;
+    const obra = project?.project_id
+      ? await sr.entities.OpProject.get(project.project_id).catch(() => null)
+      : null;
+
+    // Vincular una propuesta con una cotización es una operación de escritura:
+    // solo personal interno con relación al proyecto (no el cliente ni el Bider).
+    const profile = await loadAccessProfile(base44, user);
+    const allowed = await canAccessVisual(base44, user, profile, {
+      is_deleted: !!variant.is_deleted,
+      project_is_deleted: !!project?.is_deleted,
+      project_created_by_id: project?.created_by_id || '',
+      client_email: project?.client_email || '',
+      project_id: project?.project_id || '',
+      responsible_email: obra?.responsible_email || '',
+    }, { write: true });
+    if (!allowed) return Response.json({ error: 'Forbidden' }, { status: 403 });
 
     const materials = (variant.materials || []).filter((m) => m && m.name);
     const meas = variant.measurements || {};

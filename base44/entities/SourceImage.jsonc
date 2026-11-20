@@ -13,11 +13,11 @@
     },
     "file_url": {
       "type": "string",
-      "description": "URL p\u00fablica heredada de la fotograf\u00eda original (registros anteriores al almacenamiento privado). No se borra para no romper referencias."
+      "description": "URL p\u00fablica heredada (registros anteriores al almacenamiento privado). No se borra para no romper referencias."
     },
     "file_uri": {
       "type": "string",
-      "description": "Referencia privada de la fotograf\u00eda original. Solo se entrega mediante URL firmada y permiso validado en el backend."
+      "description": "Referencia privada de la fotograf\u00eda original. Solo se entrega con permiso validado y URL firmada."
     },
     "width": {
       "type": "number"
@@ -46,6 +46,18 @@
       "default": 1
     },
     "notes": {
+      "type": "string"
+    },
+    "is_deleted": {
+      "type": "boolean",
+      "default": false,
+      "description": "Eliminaci\u00f3n l\u00f3gica: revoca el acceso al archivo. El archivo f\u00edsico no se borra."
+    },
+    "deleted_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "deleted_by": {
       "type": "string"
     },
     "description": {

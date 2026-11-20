@@ -1,0 +1,62 @@
+{
+  "name": "VisualRetentionPolicy",
+  "type": "object",
+  "properties": {
+    "activa": {
+      "type": "boolean",
+      "default": true,
+      "description": "Si est\u00e1 apagada, no se calculan vencimientos de retenci\u00f3n."
+    },
+    "dias_retencion_activo": {
+      "type": "number",
+      "default": 365,
+      "description": "D\u00edas que se conserva un archivo de un proyecto activo antes de marcarlo para revisi\u00f3n."
+    },
+    "dias_retencion_eliminado": {
+      "type": "number",
+      "default": 30,
+      "description": "D\u00edas que se conserva un archivo con eliminaci\u00f3n l\u00f3gica antes de quedar pendiente de borrado f\u00edsico."
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "activa"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

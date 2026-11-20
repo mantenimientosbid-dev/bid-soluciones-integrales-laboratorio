@@ -1,0 +1,95 @@
+{
+  "name": "VisualDeletionRequest",
+  "type": "object",
+  "properties": {
+    "entity": {
+      "type": "string",
+      "description": "Entidad del registro afectado (SourceImage, VisualVariant, VisualSession, ProgressPhoto, VisualProject)"
+    },
+    "record_id": {
+      "type": "string",
+      "description": "ID del registro cuya eliminaci\u00f3n se solicita"
+    },
+    "visual_project_id": {
+      "type": "string",
+      "description": "Proyecto visual al que pertenece (si aplica)"
+    },
+    "file_uri": {
+      "type": "string",
+      "description": "Referencia privada del archivo que queda pendiente de eliminaci\u00f3n f\u00edsica"
+    },
+    "reason": {
+      "type": "string",
+      "description": "Motivo de la solicitud"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "solicitada",
+        "aplicada",
+        "eliminada_fisicamente",
+        "cancelada"
+      ],
+      "enumColors": [
+        "yellow",
+        "blue",
+        "green",
+        "gray"
+      ],
+      "default": "solicitada"
+    },
+    "requested_by_name": {
+      "type": "string"
+    },
+    "requested_by_email": {
+      "type": "string"
+    },
+    "requested_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "applied_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "physical_deleted_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Solo se llena cuando el archivo se elimina f\u00edsicamente fuera de la app"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "entity",
+    "record_id",
+    "status"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

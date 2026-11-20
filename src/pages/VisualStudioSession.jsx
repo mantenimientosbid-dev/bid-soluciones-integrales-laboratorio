@@ -72,19 +72,19 @@ export default function VisualStudioSession() {
 
   const { data: images = [] } = useQuery({
     queryKey: ["visual-sources", sessionId],
-    queryFn: () => base44.entities.SourceImage.filter({ visual_session_id: sessionId }, "-created_date"),
+    queryFn: () => base44.entities.SourceImage.filter({ visual_session_id: sessionId, is_deleted: { $ne: true } }, "-created_date"),
     enabled: !!sessionId,
   });
 
   const { data: variants = [] } = useQuery({
     queryKey: ["visual-variants", sessionId],
-    queryFn: () => base44.entities.VisualVariant.filter({ visual_session_id: sessionId }, "-created_date"),
+    queryFn: () => base44.entities.VisualVariant.filter({ visual_session_id: sessionId, is_deleted: { $ne: true } }, "-created_date"),
     enabled: !!sessionId,
   });
 
   const { data: photos = [] } = useQuery({
     queryKey: ["visual-progress", project?.id],
-    queryFn: () => base44.entities.ProgressPhoto.filter({ visual_project_id: project.id }, "-created_date"),
+    queryFn: () => base44.entities.ProgressPhoto.filter({ visual_project_id: project.id, is_deleted: { $ne: true } }, "-created_date"),
     enabled: !!project?.id,
   });
 

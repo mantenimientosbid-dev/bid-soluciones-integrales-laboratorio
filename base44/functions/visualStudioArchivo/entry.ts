@@ -1,11 +1,12 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-import { loadAccessProfile, canReadVisual, signVisualFile } from '../../shared/visualStudioAccess.js';
+import { loadAccessProfile, canAccessVisual, signVisualFile } from '../../shared/visualStudioAccess.js';
 
 // BID Visual Studio AI — puerta única de acceso a archivos.
-// Los archivos están en almacenamiento privado: esta función valida la sesión y
-// los permisos del solicitante antes de emitir una URL firmada de duración
-// limitada. Los registros anteriores a la migración conservan su URL pública:
-// se devuelven tal cual y marcados con legacy: true para poder migrarlos.
+// Los archivos están en almacenamiento privado: esta función valida la sesión,
+// los permisos del solicitante y el estado del registro antes de emitir una URL
+// firmada de duración limitada. Un registro con eliminación lógica ya no
+// entrega su archivo. Los registros anteriores a la migración conservan su URL
+// pública: se devuelven tal cual y marcados con legacy: true.
 
 const SIGNED_SECONDS = 900;
 
@@ -64,7 +65,7 @@ export default async function (req) {
       (rows || []).forEach((row) => { loaded[`${entity}:${row.id}`] = row; });
     }));
 
-    // Proyectos visuales involucrados (dan el vínculo con la obra y el cliente).
+    // Proyectos visuales involucrados (vínculo con la obra y el cliente).
     const projectIds = new Set();
     refs.forEach((r) => {
       const entity = KINDS[r.kind].entity;
@@ -80,6 +81,14 @@ export default async function (req) {
         .filter({ id: { $in: [...projectIds].slice(0, 100) } })
         .catch(() => []);
       (rows || []).forEach((p) => { projects[p.id] = p; });
+    }
+
+    // Obras asociadas: dan el responsable de obra (alcance del arquitecto).
+    const obraIds = [...new Set(Object.values(projects).map((p) => p.project_id).filter(Boolean))].slice(0, 100);
+    const obras = {};
+    if (obraIds.length) {
+      const rows = await sr.entities.OpProject.filter({ id: { $in: obraIds } }).catch(() => []);
+      (rows || []).forEach((o) => { obras[o.id] = o; });
     }
 
     const profile = await loadAccessProfile(base44, user);
@@ -99,16 +108,19 @@ export default async function (req) {
       }
 
       const project = cfg.entity === 'VisualProject' ? rec : projects[rec.visual_project_id || ''];
-      const allowed = await canReadVisual(base44, user, profile, {
-        created_by_id: rec.created_by_id || '',
-        client_email: rec.client_email || '',
-        project_id: project?.project_id || '',
-        project_client_email: project?.client_email || '',
+      const obra = project?.project_id ? obras[project.project_id] : null;
+
+      const allowed = await canAccessVisual(base44, user, profile, {
+        is_deleted: !!rec.is_deleted,
+        project_is_deleted: !!project?.is_deleted,
         project_created_by_id: project?.created_by_id || '',
-      }, cache);
+        client_email: project?.client_email || '',
+        project_id: project?.project_id || '',
+        responsible_email: obra?.responsible_email || '',
+      }, { cache });
 
       if (!allowed) {
-        denied.push({ key, reason: 'forbidden' });
+        denied.push({ key, reason: rec.is_deleted || project?.is_deleted ? 'deleted' : 'forbidden' });
         continue;
       }
 

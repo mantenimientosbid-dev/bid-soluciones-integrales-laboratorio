@@ -23,7 +23,7 @@
     },
     "client_email": {
       "type": "string",
-      "description": "Correo del cliente para darle acceso de lectura a su propuesta"
+      "description": "Correo del cliente registrado por el staff para darle acceso de lectura a su propuesta"
     },
     "property_address": {
       "type": "string"
@@ -57,7 +57,7 @@
     },
     "approved_variant_url": {
       "type": "string",
-      "description": "URL p\u00fablica heredada del render aprobado (para comparar contra obra terminada)"
+      "description": "URL p\u00fablica heredada del render aprobado."
     },
     "approved_variant_uri": {
       "type": "string",
@@ -71,6 +71,18 @@
       "type": "string"
     },
     "notes": {
+      "type": "string"
+    },
+    "is_deleted": {
+      "type": "boolean",
+      "default": false,
+      "description": "Eliminaci\u00f3n l\u00f3gica del proyecto: revoca el acceso a todos sus archivos. Los archivos f\u00edsicos no se borran."
+    },
+    "deleted_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "deleted_by": {
       "type": "string"
     },
     "description": {
