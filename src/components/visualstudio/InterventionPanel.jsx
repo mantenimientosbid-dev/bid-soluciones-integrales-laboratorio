@@ -1,14 +1,14 @@
 import React from "react";
 import { Sparkles, Loader2, Wand2, AlertTriangle, Ruler } from "lucide-react";
-import { TYPE_LABEL } from "@/lib/visualStudio";
+import { OPERATION_LABELS, OPERATION_HINTS } from "@/lib/visualStudio";
 import MaterialPicker from "./MaterialPicker";
 
-const TYPES = ["construccion", "demolicion", "remodelacion", "reparacion"];
+const OPERATIONS = ["remove", "finish", "construct", "repair"];
 
 // Panel de intervención: tipo de trabajo, materiales, medidas, instrucciones
 // para BIDAI y el botón de generación.
 export default function InterventionPanel({
-  interventionType, setInterventionType,
+  operation, setOperation,
   instructions, setInstructions,
   materials, setMaterials,
   measurements, setMeasurements,
@@ -32,17 +32,26 @@ export default function InterventionPanel({
       <div>
         <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Modo de intervención</p>
         <div className="grid grid-cols-2 gap-1.5">
-          {TYPES.map((t) => (
+          {OPERATIONS.map((op) => (
             <button
-              key={t}
+              key={op}
               type="button"
-              onClick={() => setInterventionType(t)}
-              className={`py-2 px-2 rounded-xl text-[11px] font-bold border text-left leading-tight ${interventionType === t ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}
+              onClick={() => setOperation(op)}
+              className={`py-2 px-2 rounded-xl text-[11px] font-bold border text-left leading-tight ${operation === op ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}
             >
-              {TYPE_LABEL[t]}
+              {OPERATION_LABELS[op]}
             </button>
           ))}
         </div>
+        <p className="text-[10px] text-gray-400 mt-1.5">{OPERATION_HINTS[operation]}</p>
+        {operation === "remove" && (
+          <p className="text-[10px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-1.5">
+            La eliminación real necesita un motor con máscara binaria (ComfyUI + LaMa). Con el motor Base44 el resultado es aproximado.
+          </p>
+        )}
+        <p className="text-[10px] text-gray-400 mt-1.5">
+          La marca cubre solo lo que dibujaste. Para intervenir un muro completo, márcalo completo: la app no deduce el muro.
+        </p>
       </div>
 
       <div>

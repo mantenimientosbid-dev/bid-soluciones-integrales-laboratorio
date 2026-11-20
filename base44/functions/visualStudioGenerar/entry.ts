@@ -3,28 +3,24 @@ import { buildVisualPrompt } from '../../shared/visualStudioPrompt.js';
 import {
   loadAccessProfile, canAccessVisual, signVisualFile, sanitizeMessage,
 } from '../../shared/visualStudioAccess.js';
+import {
+  loadEngineConfig, submitJob, OPERATIONS, OPERATION_BY_INTERVENTION, INTERVENTION_BY_OPERATION,
+} from '../../shared/visualEngine/index.js';
+import { storePrivateImage, variantPayloadFromJob } from '../../shared/visualEngine/result.js';
 
-// BID Visual Studio AI — generación real de visualizaciones.
-// Reglas de privacidad y control:
-//  - Las fotografías y máscaras son privadas: al proveedor solo se le entrega
-//    una URL firmada de 10 minutos, nunca un enlace permanente.
-//  - El render resultante se descarga y se guarda en almacenamiento privado.
-//  - Los mensajes de error se guardan sin enlaces ni tokens.
-//  - Una sola generación simultánea por sesión, para controlar créditos.
+// BID Visual Studio AI — generación con motor intercambiable.
+//
+//  - `operation` (remove | finish | construct | repair) es la fuente de verdad;
+//    `intervention_type` se acepta por compatibilidad y se deriva de la operación.
+//  - El motor activo se lee de VisualEngineConfig. Por defecto base44_native.
+//  - base44_native responde en la misma llamada (síncrono).
+//  - Un motor externo devuelve el trabajo en `procesando`; el cliente consulta
+//    visualStudioTrabajoEstado hasta que se completa.
+//  - La máscara binaria (blanco = intervenir, negro = conservar) se entrega como
+//    URL firmada de 10 minutos. En base44_native viaja solo como imagen de
+//    referencia: la plataforma no recibe máscaras reales.
 
 const VALID_TYPES = ['construccion', 'demolicion', 'remodelacion', 'reparacion'];
-
-async function toPrivateUri(base44, sourceUrl, name) {
-  const resp = await fetch(sourceUrl, { signal: AbortSignal.timeout(90000) });
-  if (!resp.ok) throw new Error(`No se pudo descargar el render generado (${resp.status})`);
-  const buf = await resp.arrayBuffer();
-  const type = resp.headers.get('content-type') || 'image/png';
-  const ext = type.includes('jpeg') ? 'jpg' : type.includes('webp') ? 'webp' : 'png';
-  const up = await base44.integrations.Core.UploadPrivateFile({
-    file: new File([buf], `${name}.${ext}`, { type }),
-  });
-  return up?.file_uri || up?.data?.file_uri || '';
-}
 
 export default async function (req) {
   try {
@@ -36,9 +32,9 @@ export default async function (req) {
     const {
       session_id, visual_project_id, client_email,
       source_image_url, source_image_uri, source_image_id,
-      mask_url, mask_uri,
+      mask_url, mask_uri, mask_width, mask_height, mask_operation,
       intervention_type, instructions, materials, preserve, measurements,
-      variant_label, zone, model,
+      variant_label, zone, model, operation: rawOperation,
     } = body;
 
     if (!source_image_uri && !source_image_url) {
@@ -47,8 +43,16 @@ export default async function (req) {
     if (!instructions || !String(instructions).trim()) {
       return Response.json({ error: 'Escribe qué quieres cambiar antes de generar' }, { status: 400 });
     }
-    if (!VALID_TYPES.includes(intervention_type)) {
-      return Response.json({ error: 'Tipo de intervención inválido' }, { status: 400 });
+
+    const operation = OPERATIONS.includes(rawOperation)
+      ? rawOperation
+      : OPERATION_BY_INTERVENTION[intervention_type] || '';
+    const interventionType = VALID_TYPES.includes(intervention_type)
+      ? intervention_type
+      : INTERVENTION_BY_OPERATION[operation] || '';
+
+    if (!operation || !interventionType) {
+      return Response.json({ error: 'Operación inválida' }, { status: 400 });
     }
 
     const sr = base44.asServiceRole;
@@ -66,7 +70,7 @@ export default async function (req) {
       ? await sr.entities.OpProject.get(project.project_id).catch(() => null)
       : null;
 
-    // El correo del cliente NUNCA se toma del cuerpo de la petición.
+    // El correo del cliente NUNCA se toma del cuerpo de la petición para permisos.
     const profile = await loadAccessProfile(base44, user);
     const allowed = await canAccessVisual(base44, user, profile, {
       is_deleted: !!session?.is_deleted,
@@ -78,10 +82,22 @@ export default async function (req) {
     }, { write: true });
     if (!allowed) return Response.json({ error: 'Forbidden' }, { status: 403 });
 
-    // Control de créditos: una generación simultánea por sesión.
+    const engine = await loadEngineConfig(base44);
+    if (!engine.enabled) {
+      return Response.json({ error: 'El motor de IA visual está desactivado en Configuración.' }, { status: 503 });
+    }
+    if (!engine.configured) {
+      return Response.json({
+        error: 'El motor externo no está configurado todavía.',
+        detail: 'Faltan los secretos COMFYUI_BASE_URL y COMFYUI_API_KEY. Mientras tanto, usa el motor Base44.',
+        provider: engine.provider,
+      }, { status: 503 });
+    }
+
+    // Control de créditos: un trabajo activo por sesión.
     if (session_id) {
       const inFlight = await sr.entities.AIProcessingJob
-        .filter({ visual_session_id: session_id, status: 'procesando' })
+        .filter({ visual_session_id: session_id, status: { $in: ['en_cola', 'procesando'] } })
         .catch(() => []);
       if ((inFlight || []).length > 0) {
         return Response.json(
@@ -89,6 +105,11 @@ export default async function (req) {
           { status: 429 },
         );
       }
+    }
+
+    // El motor externo necesita la máscara real; sin ella no hay inpainting.
+    if (engine.provider !== 'base44_native' && !mask_uri && !mask_url) {
+      return Response.json({ error: 'La máscara binaria es obligatoria para el motor externo.' }, { status: 400 });
     }
 
     // Al proveedor solo se le entrega acceso temporal a los archivos privados.
@@ -106,7 +127,8 @@ export default async function (req) {
     }
 
     const prompt = buildVisualPrompt({
-      intervention_type,
+      operation,
+      intervention_type: interventionType,
       instructions: String(instructions).trim(),
       materials: Array.isArray(materials) ? materials : [],
       preserve: Array.isArray(preserve) ? preserve : [],
@@ -114,71 +136,64 @@ export default async function (req) {
       zone,
     });
 
+    const modelForOperation = engine.models?.[operation] || model || '';
+    const startedAt = new Date().toISOString();
+    const engineMeta = {
+      visual_project_id: visualProjectId,
+      variant_label: variant_label || 'Propuesta',
+      source_image_id: source_image_id || '',
+      source_image_uri: source_image_uri || '',
+      source_image_url: source_image_url || '',
+      intervention_type: interventionType,
+      instructions: String(instructions).trim(),
+      materials: Array.isArray(materials) ? materials : [],
+      preserve_items: Array.isArray(preserve) ? preserve : [],
+      measurements: measurements || {},
+      operation,
+      mask_operation: mask_operation || operation,
+      mask_width: Number(mask_width) || 0,
+      mask_height: Number(mask_height) || 0,
+      engine_provider: engine.provider,
+    };
+
     const job = await base44.entities.AIProcessingJob.create({
       visual_session_id: session_id,
       client_email,
       status: 'procesando',
-      provider: 'core.generate_image',
-      model: model || 'automatic',
+      provider: engine.provider,
+      model: modelForOperation,
+      operation,
       prompt,
       input_image_url: source_image_uri || source_image_url,
       mask_url: mask_uri || mask_url || '',
       attempts: 1,
-      started_at: new Date().toISOString(),
+      started_at: startedAt,
+      engine_meta: engineMeta,
       created_by_name: user.full_name || user.email,
     });
 
-    try {
-      const existing = [providerSourceUrl];
-      if (providerMaskUrl) existing.push(providerMaskUrl);
-
-      const result = await base44.asServiceRole.integrations.Core.GenerateImage({
+    const outcome = await submitJob({
+      base44,
+      config: engine,
+      request: {
         prompt,
-        existing_image_urls: existing,
-      });
-      const generatedUrl = result?.url || result?.data?.url;
-      if (!generatedUrl) throw new Error('El proveedor no devolvió ninguna imagen');
+        imageUrl: providerSourceUrl,
+        maskUrl: providerMaskUrl,
+        operation,
+        model: modelForOperation,
+        projectId: visualProjectId,
+        sessionId: session_id || '',
+      },
+    });
 
-      const imageUri = await toPrivateUri(base44, generatedUrl, `render-${session_id || Date.now()}`);
-      if (!imageUri) throw new Error('No se pudo guardar el render en almacenamiento privado');
+    const duration = Math.max(0, Date.now() - new Date(startedAt).getTime());
 
-      const variant = await base44.entities.VisualVariant.create({
-        visual_session_id: session_id,
-        visual_project_id: visualProjectId,
-        client_email,
-        variant_label: variant_label || 'Propuesta',
-        image_uri: imageUri,
-        image_url: '',
-        source_image_id: source_image_id || '',
-        source_image_uri: source_image_uri || '',
-        source_image_url: source_image_url || '',
-        mask_uri: mask_uri || '',
-        mask_url: mask_url || '',
-        intervention_type,
-        instructions: String(instructions).trim(),
-        materials: Array.isArray(materials) ? materials : [],
-        preserve_items: Array.isArray(preserve) ? preserve : [],
-        measurements: measurements || {},
-        status: 'pendiente',
-        model: model || 'automatic',
-        prompt,
-        generation_round: 1,
-        created_by_name: user.full_name || user.email,
-      });
-
-      await base44.entities.AIProcessingJob.update(job.id, {
-        status: 'completado',
-        visual_variant_id: variant.id,
-        finished_at: new Date().toISOString(),
-        cost_note: '1 generación de imagen (créditos de integración Core.GenerateImage)',
-      });
-
-      return Response.json({ variant, job_id: job.id });
-    } catch (genError) {
-      const message = sanitizeMessage(genError?.message || genError, 900);
+    if (outcome.status === 'failed') {
+      const message = sanitizeMessage(outcome.error || 'El motor no pudo completar el trabajo', 900);
       await base44.entities.AIProcessingJob.update(job.id, {
         status: 'error',
         error_message: message,
+        duration_ms: duration,
         finished_at: new Date().toISOString(),
       });
       return Response.json(
@@ -186,6 +201,47 @@ export default async function (req) {
         { status: 502 },
       );
     }
+
+    if (outcome.status === 'processing') {
+      await base44.entities.AIProcessingJob.update(job.id, {
+        status: 'procesando',
+        provider_job_id: outcome.provider_job_id || '',
+        model: outcome.model || modelForOperation,
+        duration_ms: duration,
+        engine_meta: { ...engineMeta, provider_meta: outcome.meta || {} },
+      });
+      return Response.json({
+        job_id: job.id,
+        status: 'procesando',
+        provider: engine.provider,
+      });
+    }
+
+    // Motor síncrono: el resultado ya está listo.
+    const imageUri = await storePrivateImage(base44, outcome.result_url, `render-${session_id || Date.now()}`);
+    const variant = await base44.entities.VisualVariant.create(
+      variantPayloadFromJob({ ...job, model: outcome.model || modelForOperation, engine_meta: engineMeta }, imageUri),
+    );
+
+    const cost = outcome.cost || {};
+    await base44.entities.AIProcessingJob.update(job.id, {
+      status: 'completado',
+      visual_variant_id: variant.id,
+      output_uri: imageUri,
+      model: outcome.model || modelForOperation,
+      duration_ms: duration,
+      cost_value: typeof cost.value === 'number' ? cost.value : undefined,
+      cost_unit: cost.unit || '',
+      cost_currency: cost.currency || '',
+      finished_at: new Date().toISOString(),
+      cost_note: cost.note || '',
+    });
+
+    const warning = operation === 'remove' && engine.provider === 'base44_native'
+      ? 'El motor Base44 no recibe máscaras reales: la eliminación es aproximada y puede repintar el elemento en lugar de reconstruir el fondo.'
+      : '';
+
+    return Response.json({ variant, job_id: job.id, status: 'completado', provider: engine.provider, warning });
   } catch (error) {
     return Response.json({ error: sanitizeMessage(error?.message || error, 400) }, { status: 500 });
   }

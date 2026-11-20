@@ -13,11 +13,21 @@ const TOOLS = [
 ];
 
 export default function EditorToolbar({
-  tool, setTool, regionType, setRegionType,
+  tool, setTool, regionType, setRegionType, operation, operationLabel,
   canUndo, canRedo, onUndo, onRedo, selectedIndex, onDeleteSelected,
 }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 p-3 space-y-3">
+      {/* Modo de intervención activo: siempre visible y sincronizado con la marca */}
+      <div className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2" style={{ backgroundColor: "#F1F5F9" }}>
+        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Modo activo</span>
+        <span className="flex items-center gap-1.5 text-[11px] font-extrabold" style={{ color: "#013144" }}>
+          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: REGION_TYPES.find(t => t.key === regionType)?.color || "#013144" }} />
+          {operationLabel || "—"}
+          {operation === "remove" && <span className="font-bold text-amber-700">· aproximado</span>}
+        </span>
+      </div>
+
       <div>
         <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Tipo de marca</p>
         <div className="flex flex-wrap gap-1.5">

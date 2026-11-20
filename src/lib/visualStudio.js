@@ -13,6 +13,51 @@ export const REGION_TYPES = [
 
 export const REGION_COLOR = REGION_TYPES.reduce((acc, t) => ({ ...acc, [t.key]: t.color }), {});
 
+// Operaciones del motor (contrato compartido con el backend).
+// La marca del lienzo y el modo de intervención deben ir siempre sincronizados.
+export const OPERATION_LABELS = {
+  remove: "Eliminar",
+  finish: "Acabados",
+  construct: "Construir",
+  repair: "Reparar",
+};
+
+export const OPERATION_HINTS = {
+  remove: "Quita el elemento y reconstruye el fondo que queda detrás.",
+  finish: "Cambia acabado, color o recubrimiento de la superficie marcada.",
+  construct: "Agrega un elemento nuevo dentro de la zona marcada.",
+  repair: "Muestra la zona marcada reparada y en buen estado.",
+};
+
+export const OPERATION_BY_REGION = {
+  demolicion: "remove",
+  remodelacion: "finish",
+  construccion: "construct",
+  reparacion: "repair",
+};
+
+export const REGION_BY_OPERATION = {
+  remove: "demolicion",
+  finish: "remodelacion",
+  construct: "construccion",
+  repair: "reparacion",
+};
+
+export const INTERVENTION_BY_OPERATION = {
+  remove: "demolicion",
+  finish: "remodelacion",
+  construct: "construccion",
+  repair: "reparacion",
+};
+
+export function operationForRegion(type) {
+  return OPERATION_BY_REGION[type] || null;
+}
+
+export function interventionForOperation(operation) {
+  return INTERVENTION_BY_OPERATION[operation] || "remodelacion";
+}
+
 export const TYPE_LABEL = {
   construccion: "Construcción y ampliación",
   demolicion: "Demolición y eliminación",
@@ -150,11 +195,14 @@ export function translateRegion(region, dx, dy) {
   };
 }
 
-// Máscara para el proveedor de IA: blanco = intervenir, negro = conservar.
-export function renderMaskDataUrl(regions, width, height, maxSize = 1400) {
-  const ratio = Math.min(1, maxSize / Math.max(width || 1, height || 1));
-  const w = Math.max(1, Math.round((width || 1) * ratio));
-  const h = Math.max(1, Math.round((height || 1) * ratio));
+// Máscara binaria para el proveedor de IA: blanco = intervenir, negro = conservar.
+// Se genera a la medida EXACTA de la fotografía original (sin reescalar), para
+// que un motor con inpainting real reciba píxeles alineados.
+// `operation` limita la máscara a las zonas de esa operación: así la máscara de
+// demolición queda separada de las de acabados, construcción o reparación.
+export function renderMaskDataUrl(regions, width, height, { operation = null } = {}) {
+  const w = Math.max(1, Math.round(width || 1));
+  const h = Math.max(1, Math.round(height || 1));
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
@@ -164,8 +212,9 @@ export function renderMaskDataUrl(regions, width, height, maxSize = 1400) {
   ctx.fillStyle = "#FFFFFF";
   ctx.strokeStyle = "#FFFFFF";
 
-  regions.forEach((region) => {
+  (regions || []).forEach((region) => {
     if (region.type === "conservar") return;
+    if (operation && OPERATION_BY_REGION[region.type] !== operation) return;
     if (!(region.points || []).length) return;
     pathFor(ctx, region, w, h);
     if (region.shape === "brush" || region.shape === "line") {

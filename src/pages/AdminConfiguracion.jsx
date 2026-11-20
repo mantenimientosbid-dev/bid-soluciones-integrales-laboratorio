@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import AdminSidebar from "../components/AdminSidebar";
 import EmailAutomationPanel from "../components/admin/EmailAutomationPanel";
+import MotoresIAVisual from "../components/admin/MotoresIAVisual";
 import { base44 } from "@/api/base44Client";
 import { Cog } from "lucide-react";
 
@@ -251,6 +252,9 @@ export default function AdminConfiguracion() {
               <p className="text-[11px] text-gray-400 mt-1">Recuerda guardar los cambios con el botón de arriba.</p>
             </div>
           </Section>
+
+          {/* Motores de IA visual */}
+          <MotoresIAVisual />
 
           {/* Correos automáticos */}
           <EmailAutomationPanel />

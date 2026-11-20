@@ -1,0 +1,74 @@
+{
+  "name": "VisualEngineConfig",
+  "type": "object",
+  "properties": {
+    "provider": {
+      "type": "string",
+      "enum": [
+        "base44_native",
+        "comfyui_self_hosted"
+      ],
+      "enumColors": [
+        "blue",
+        "purple"
+      ],
+      "default": "base44_native",
+      "description": "Motor activo de BID Visual Studio AI. base44_native = Core.GenerateImage. comfyui_self_hosted = servidor propio de inferencia (requiere secretos COMFYUI_BASE_URL y COMFYUI_API_KEY)."
+    },
+    "enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Si est\u00e1 apagado, no se aceptan generaciones nuevas."
+    },
+    "models": {
+      "type": "object",
+      "description": "Modelo por operaci\u00f3n: { remove, finish, construct, repair }. Ej. LaMa para remove, SDXL Inpainting para finish.",
+      "properties": {
+        "remove": {
+          "type": "string"
+        },
+        "finish": {
+          "type": "string"
+        },
+        "construct": {
+          "type": "string"
+        },
+        "repair": {
+          "type": "string"
+        }
+      }
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "provider"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

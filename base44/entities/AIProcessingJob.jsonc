@@ -17,22 +17,46 @@
         "en_cola",
         "procesando",
         "completado",
-        "error"
+        "error",
+        "cancelado"
       ],
       "enumColors": [
         "gray",
         "blue",
         "green",
-        "red"
+        "red",
+        "purple"
       ],
-      "default": "en_cola"
+      "default": "en_cola",
+      "description": "en_cola = queued \u00b7 procesando = processing \u00b7 completado = completed \u00b7 error = failed \u00b7 cancelado = cancelled."
     },
     "provider": {
       "type": "string",
-      "description": "Proveedor de generaci\u00f3n de im\u00e1genes"
+      "description": "Motor que ejecut\u00f3 el trabajo: base44_native o comfyui_self_hosted."
     },
     "model": {
-      "type": "string"
+      "type": "string",
+      "description": "Modelo usado. En base44_native la plataforma no expone el modelo real."
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "remove",
+        "finish",
+        "construct",
+        "repair"
+      ],
+      "enumColors": [
+        "red",
+        "purple",
+        "blue",
+        "yellow"
+      ],
+      "description": "Operaci\u00f3n solicitada: remove (eliminar), finish (acabados), construct (construir), repair (reparar)."
+    },
+    "provider_job_id": {
+      "type": "string",
+      "description": "Identificador del trabajo en el proveedor externo (vac\u00edo en base44_native)."
     },
     "prompt": {
       "type": "string"
@@ -41,7 +65,12 @@
       "type": "string"
     },
     "mask_url": {
-      "type": "string"
+      "type": "string",
+      "description": "URI privada de la m\u00e1scara binaria enviada al motor."
+    },
+    "output_uri": {
+      "type": "string",
+      "description": "URI privada del resultado, antes o sin crear variante."
     },
     "error_message": {
       "type": "string"
@@ -49,6 +78,26 @@
     "attempts": {
       "type": "number",
       "default": 1
+    },
+    "duration_ms": {
+      "type": "number",
+      "description": "Duraci\u00f3n real medida entre el inicio y el fin del trabajo."
+    },
+    "cost_value": {
+      "type": "number",
+      "description": "Costo num\u00e9rico SOLO cuando el proveedor lo reporta. Vac\u00edo si no se conoce: nunca se registra un costo supuesto."
+    },
+    "cost_unit": {
+      "type": "string",
+      "description": "Unidad del costo: integration_credit, gpu_second, request."
+    },
+    "cost_currency": {
+      "type": "string",
+      "description": "Moneda ISO del costo, cuando aplica."
+    },
+    "engine_meta": {
+      "type": "object",
+      "description": "Contexto para completar el trabajo: proyecto visual, etiqueta de variante, foto origen, operaci\u00f3n, medidas de la m\u00e1scara y metadatos del proveedor."
     },
     "started_at": {
       "type": "string",
@@ -60,7 +109,7 @@
     },
     "cost_note": {
       "type": "string",
-      "description": "Consumo registrado de la generaci\u00f3n"
+      "description": "Nota descriptiva del consumo (no sustituye a cost_value)."
     },
     "created_by_name": {
       "type": "string"
@@ -131,13 +180,9 @@
       ]
     },
     "delete": {
-      "$or": [
-        {
-          "user_condition": {
-            "role": "admin"
-          }
-        }
-      ]
+      "user_condition": {
+        "role": "admin"
+      }
     }
   }
 }

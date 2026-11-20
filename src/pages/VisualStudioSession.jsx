@@ -12,7 +12,11 @@ import InterventionPanel from "@/components/visualstudio/InterventionPanel";
 import VariantsPanel from "@/components/visualstudio/VariantsPanel";
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
-import { renderMaskDataUrl, dataUrlToFile, regionSummary } from "@/lib/visualStudio";
+import {
+  renderMaskDataUrl, dataUrlToFile, regionSummary,
+  OPERATION_LABELS, OPERATION_BY_REGION, REGION_BY_OPERATION,
+  operationForRegion, interventionForOperation,
+} from "@/lib/visualStudio";
 import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 
 function imageSize(url) {
@@ -41,7 +45,7 @@ export default function VisualStudioSession() {
   const [savingRegions, setSavingRegions] = useState(false);
   const [savedAt, setSavedAt] = useState("");
 
-  const [interventionType, setInterventionType] = useState("remodelacion");
+  const [operation, setOperation] = useState("finish");
   const [instructions, setInstructions] = useState("");
   const [materials, setMaterials] = useState([]);
   const [measurements, setMeasurements] = useState({ width_m: 0, height_m: 0, depth_m: 0 });
@@ -55,6 +59,20 @@ export default function VisualStudioSession() {
   const [compare, setCompare] = useState(null);
   const [approveTarget, setApproveTarget] = useState(null);
   const [quoteResult, setQuoteResult] = useState(null);
+
+  // Sincronización herramienta ↔ modo de intervención: una sola fuente de verdad,
+  // para que la marca "Demoler" nunca envíe un prompt de acabados.
+  const applyRegionType = (type) => {
+    setRegionType(type);
+    const mapped = operationForRegion(type);
+    if (mapped) setOperation(mapped);
+  };
+
+  const applyOperation = (op) => {
+    setOperation(op);
+    const mapped = REGION_BY_OPERATION[op];
+    if (mapped) setRegionType(mapped);
+  };
 
   const loadedImageRef = useRef("");
 
@@ -99,7 +117,7 @@ export default function VisualStudioSession() {
 
   useEffect(() => {
     if (!session) return;
-    setInterventionType(session.intervention_type || "remodelacion");
+    setOperation(OPERATION_BY_REGION[session.intervention_type] || "finish");
     setInstructions((prev) => prev || session.instructions || "");
     if (!activeImageId) {
       setActiveImageId(session.active_source_image_id || "");
@@ -209,7 +227,9 @@ export default function VisualStudioSession() {
     if (!activeImage) return { maskUri: session?.mask_file_uri || "", image: null };
     setSavingRegions(true);
     try {
-      const maskData = renderMaskDataUrl(regions, activeImage.width || 1200, activeImage.height || 900);
+      const maskWidth = activeImage.width || 1200;
+      const maskHeight = activeImage.height || 900;
+      const maskData = renderMaskDataUrl(regions, maskWidth, maskHeight);
       const maskFile = dataUrlToFile(maskData, `mascara-${sessionId}.png`);
       // La máscara también es privada: solo se comparte por URL firmada.
       const up = await base44.integrations.Core.UploadPrivateFile({ file: maskFile });
@@ -232,7 +252,7 @@ export default function VisualStudioSession() {
         regions_count: regions.length,
         active_source_image_id: activeImage.id,
         active_source_image_uri: activeImage.file_uri || "",
-        intervention_type: interventionType,
+        intervention_type: interventionForOperation(operation),
         instructions,
         status: session?.status === "captura" ? "edicion" : session?.status,
       });
@@ -259,11 +279,11 @@ export default function VisualStudioSession() {
     try {
       const res = await base44.functions.invoke("visualStudioBidai", {
         instructions,
-        intervention_type: interventionType,
+        intervention_type: interventionForOperation(operation),
       });
       const data = res?.data ?? res;
       if (data?.error) throw new Error(data.error);
-      setInterventionType(data.intervention_type || interventionType);
+      applyOperation(OPERATION_BY_REGION[data.intervention_type] || operation);
       if (data.materials?.length) {
         setMaterials(data.materials.map((m) => ({ name: m.name, color_hex: m.color_hex || "#9CA3AF", finish: m.finish || "" })));
       }
@@ -284,6 +304,19 @@ export default function VisualStudioSession() {
     }
   };
 
+  // Motor externo: el trabajo se completa en el servidor de inferencia.
+  const waitForJob = async (jobId) => {
+    for (let i = 0; i < 36; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      const res = await base44.functions.invoke("visualStudioTrabajoEstado", { job_id: jobId });
+      const data = res?.data ?? res;
+      if (data?.status === "completado") return data;
+      if (data?.status === "error") return { status: "error", error: data.error };
+      if (data?.status === "cancelado") return { status: "cancelado", error: "El trabajo se canceló." };
+    }
+    return { status: "procesando", error: "El trabajo sigue en proceso. Revisa las variantes en unos minutos." };
+  };
+
   const handleGenerate = async () => {
     if (!activeImage) {
       setError("Sube una fotografía antes de generar.");
@@ -300,11 +333,18 @@ export default function VisualStudioSession() {
     setGenerating(true);
     setError("");
     try {
-      const saved = await saveRegions();
-      if (!saved.maskUri) throw new Error("No se pudo preparar la máscara de edición.");
+      await saveRegions();
 
       const summary = regionSummary(regions);
       const variantLabel = `Propuesta ${String.fromCharCode(65 + variants.length)}`;
+
+      // Máscara binaria de la operación activa, a la medida exacta de la foto.
+      const maskWidth = activeImage.width || 1200;
+      const maskHeight = activeImage.height || 900;
+      const operationMask = renderMaskDataUrl(regions, maskWidth, maskHeight, { operation });
+      const maskFile = dataUrlToFile(operationMask, `mascara-${operation}-${sessionId}.png`);
+      const maskUp = await base44.integrations.Core.UploadPrivateFile({ file: maskFile });
+
       const res = await base44.functions.invoke("visualStudioGenerar", {
         session_id: sessionId,
         visual_project_id: session?.visual_project_id || "",
@@ -312,9 +352,13 @@ export default function VisualStudioSession() {
         source_image_id: activeImage.id,
         source_image_uri: activeImage.file_uri || "",
         source_image_url: activeImage.file_url || "",
-        mask_uri: saved.maskUri,
+        mask_uri: maskUp.file_uri,
         mask_url: "",
-        intervention_type: interventionType,
+        mask_operation: operation,
+        mask_width: maskWidth,
+        mask_height: maskHeight,
+        operation,
+        intervention_type: interventionForOperation(operation),
         instructions,
         materials,
         preserve: preserve.split(",").map((s) => s.trim()).filter(Boolean),
@@ -326,6 +370,15 @@ export default function VisualStudioSession() {
       if (data?.error) {
         throw new Error(data.detail ? `${data.error}: ${data.detail}` : data.error);
       }
+
+      // Motor externo: se consulta el trabajo hasta que termina.
+      if (data?.status === "procesando" && data.job_id) {
+        const finished = await waitForJob(data.job_id);
+        if (finished.status !== "completado") {
+          throw new Error(finished.error || "El motor no completó la visualización.");
+        }
+      }
+
       await base44.entities.VisualSession.update(sessionId, {
         status: "generada",
         last_generated_at: new Date().toISOString(),
@@ -333,7 +386,10 @@ export default function VisualStudioSession() {
       });
       queryClient.invalidateQueries({ queryKey: ["visual-variants", sessionId] });
       queryClient.invalidateQueries({ queryKey: ["visual-session", sessionId] });
-      toast({ title: "Visualización generada", description: `${variantLabel} lista para comparar y aprobar.` });
+      toast({
+        title: "Visualización generada",
+        description: data?.warning || `${variantLabel} lista para comparar y aprobar.`,
+      });
     } catch (e) {
       setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo generar la visualización.");
     } finally {
@@ -538,7 +594,9 @@ export default function VisualStudioSession() {
                   tool={tool}
                   setTool={setTool}
                   regionType={regionType}
-                  setRegionType={setRegionType}
+                  setRegionType={applyRegionType}
+                  operation={operation}
+                  operationLabel={OPERATION_LABELS[operation]}
                   canUndo={undoStack.length > 0}
                   canRedo={redoStack.length > 0}
                   onUndo={undo}
@@ -570,8 +628,8 @@ export default function VisualStudioSession() {
             )}
 
             <InterventionPanel
-              interventionType={interventionType}
-              setInterventionType={setInterventionType}
+              operation={operation}
+              setOperation={applyOperation}
               instructions={instructions}
               setInstructions={setInstructions}
               materials={materials}
