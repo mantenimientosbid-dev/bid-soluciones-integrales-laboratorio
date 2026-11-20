@@ -68,6 +68,12 @@ export default function EditorToolbar({
             );
           })}
         </div>
+        {tool === "line" && (
+          <p className="text-[10px] leading-snug text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1.5">
+            La línea es un trazo delgado: sirve para señalar, no para cubrir. Para quitar un espejo o un mueble,
+            cubre toda el área con Pincel o Polígono.
+          </p>
+        )}
       </div>
 
       <div className="flex items-center gap-1.5">

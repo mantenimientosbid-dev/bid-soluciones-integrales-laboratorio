@@ -45,12 +45,28 @@ export default function InterventionPanel({
         </div>
         <p className="text-[10px] text-gray-400 mt-1.5">{OPERATION_HINTS[operation]}</p>
         {operation === "remove" && (
-          <p className="text-[10px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-1.5">
-            La eliminación real necesita un motor con máscara binaria (ComfyUI + LaMa). Con el motor Base44 el resultado es aproximado.
-          </p>
+          <div className="text-[10px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-1.5 space-y-1.5">
+            <p>
+              El motor de Eliminar trabaja solo con la máscara: <strong>no lee la instrucción ni agrega elementos</strong>.
+              Borra el área marcada y reconstruye lo que queda detrás.
+            </p>
+            <p>
+              Si además de quitar quieres poner algo (un muro de tablaroca, por ejemplo), usa Construir:
+              ese motor sí recibe la instrucción y los materiales.
+            </p>
+            <button
+              type="button"
+              onClick={() => setOperation("construct")}
+              className="w-full py-1.5 rounded-lg text-white font-bold text-[10px]"
+              style={{ backgroundColor: "#013144" }}
+            >
+              Cambiar a Construir
+            </button>
+          </div>
         )}
         <p className="text-[10px] text-gray-400 mt-1.5">
-          La marca cubre solo lo que dibujaste. Para intervenir un muro completo, márcalo completo: la app no deduce el muro.
+          La marca cubre solo lo que dibujaste. Cubre toda la superficie con Pincel o Polígono: un trazo delgado
+          se reconstruye como una línea y la foto parece no cambiar.
         </p>
       </div>
 
