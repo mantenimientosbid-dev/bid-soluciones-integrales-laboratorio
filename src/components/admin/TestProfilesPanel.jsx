@@ -1,21 +1,18 @@
-import React, { useState } from "react";
-import { ShieldCheck, HardHat, User, Wrench, Play, X, LogOut, ChevronDown } from "lucide-react";
-import { base44 } from "@/api/base44Client";
+import React from "react";
+import { ShieldCheck, HardHat, User, Wrench, ExternalLink, ArrowLeft, Info } from "lucide-react";
+import { usePreview, PREVIEW_PROFILES } from "@/lib/previewMode";
 
-// Selector de perfiles de prueba.
-// NO cambia roles ni la sesión: la app no puede impersonar usuarios de forma
-// segura. Muestra cómo entrar con una cuenta de prueba real y cómo regresar.
-const PROFILES = [
-  { id: "admin", label: "Administrador", icon: ShieldCheck, entry: "/admin/inicio" },
-  { id: "arquitecto", label: "Arquitecto", icon: HardHat, entry: "/arquitecto" },
-  { id: "cliente", label: "Cliente", icon: User, entry: "/" },
-  { id: "bider", label: "Bider", icon: Wrench, entry: "/bider/dashboard" },
-];
+const ICONS = { admin: ShieldCheck, arquitecto: HardHat, cliente: User, bider: Wrench };
 
+// Selector funcional de perfiles: navega de inmediato a la interfaz existente
+// de cada perfil. No cambia roles ni la sesión; solo cambia la vista.
 export default function TestProfilesPanel({ onNavigate }) {
-  const [selected, setSelected] = useState("admin");
-  const [showSteps, setShowSteps] = useState(false);
-  const profile = PROFILES.find((p) => p.id === selected) || PROFILES[0];
+  const { profile, profileId, isPreview, startPreview, exitPreview } = usePreview();
+
+  const open = (id) => {
+    onNavigate?.();
+    startPreview(id);
+  };
 
   return (
     <div
@@ -28,14 +25,14 @@ export default function TestProfilesPanel({ onNavigate }) {
       </p>
 
       <div className="grid grid-cols-2 gap-1.5 mt-2">
-        {PROFILES.map((p) => {
-          const Icon = p.icon;
-          const active = p.id === selected;
+        {PREVIEW_PROFILES.map((p) => {
+          const Icon = ICONS[p.id] || User;
+          const active = p.id === "admin" ? !isPreview : profileId === p.id;
           return (
             <button
               key={p.id}
               type="button"
-              onClick={() => { setSelected(p.id); setShowSteps(false); }}
+              onClick={() => open(p.id)}
               className="flex items-center gap-1.5 rounded-lg transition-all"
               style={{
                 padding: "7px 8px",
@@ -52,46 +49,45 @@ export default function TestProfilesPanel({ onNavigate }) {
         })}
       </div>
 
-      <div className="flex items-center justify-between mt-2 gap-2">
-        <span className="truncate" style={{ fontSize: 11, color: "rgba(255,255,255,0.6)" }}>
-          Perfil: <strong style={{ color: "#fff" }}>{profile.label}</strong>
-        </span>
-        <button
-          type="button"
-          onClick={() => setShowSteps((v) => !v)}
-          className="flex items-center gap-1 rounded-lg shrink-0"
-          style={{ padding: "5px 9px", fontSize: 11, fontWeight: 700, backgroundColor: "#FFCC16", color: "#013144" }}
-        >
-          {showSteps ? <X className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-          {showSteps ? "Cerrar" : "Iniciar prueba"}
-        </button>
-      </div>
-
-      {showSteps && (
-        <div className="mt-2 rounded-lg" style={{ backgroundColor: "rgba(0,0,0,0.25)", padding: 10 }}>
-          <p className="flex items-center gap-1" style={{ fontSize: 11, fontWeight: 700, color: "#FFCC16" }}>
-            <ChevronDown className="w-3 h-3" /> Cómo probar como {profile.label}
+      {isPreview && (
+        <>
+          <p className="mt-2" style={{ fontSize: 10, lineHeight: 1.4, color: "rgba(255,255,255,0.7)" }}>
+            Viendo: <strong style={{ color: "#FFCC16" }}>{profile.label}</strong> · {profile.view}
           </p>
-          <ol style={{ fontSize: 11, lineHeight: 1.6, color: "rgba(255,255,255,0.8)", marginTop: 4, paddingLeft: 14, listStyle: "decimal" }}>
-            <li>Abre una ventana privada o de incógnito.</li>
-            <li>Entra a <strong>/auth</strong> con una cuenta registrada con el rol {profile.label}.</li>
-            <li>Prueba el flujo; los permisos los aplica el servidor según esa cuenta.</li>
-            <li>Empieza en <strong>{profile.entry}</strong>.</li>
-          </ol>
-          <p style={{ fontSize: 10, lineHeight: 1.5, color: "rgba(255,255,255,0.55)", marginTop: 6 }}>
-            Desde aquí no se cambian roles ni se cambia la sesión. Tu sesión administrativa sigue abierta en esta ventana.
-          </p>
+          {profile.pending && (
+            <p className="mt-1 flex items-start gap-1" style={{ fontSize: 10, lineHeight: 1.4, color: "rgba(255,255,255,0.55)" }}>
+              <Info className="w-3 h-3 mt-0.5 shrink-0" />
+              {profile.pending}
+            </p>
+          )}
           <button
             type="button"
-            onClick={() => { onNavigate?.(); base44.auth.logout("/auth"); }}
-            className="flex items-center gap-1.5 w-full rounded-lg mt-2"
-            style={{ padding: "7px 9px", fontSize: 11, fontWeight: 700, backgroundColor: "rgba(255,255,255,0.12)", color: "#fff" }}
+            onClick={() => { onNavigate?.(); exitPreview(); }}
+            className="flex items-center justify-center gap-1.5 w-full rounded-lg mt-2"
+            style={{ padding: "7px 9px", fontSize: 11, fontWeight: 800, backgroundColor: "#FFCC16", color: "#013144" }}
           >
-            <LogOut className="w-3 h-3" />
-            Regresar a la sesión administrativa
+            <ArrowLeft className="w-3 h-3" />
+            Volver a Administrador
           </button>
-        </div>
+        </>
       )}
+
+      <p className="mt-2" style={{ fontSize: 9.5, lineHeight: 1.4, color: "rgba(255,255,255,0.5)" }}>
+        Vista previa: abre las pantallas reales con tu sesión. No cambia roles ni valida permisos.
+      </p>
+
+      <button
+        type="button"
+        onClick={() => { onNavigate?.(); window.open("/auth", "_blank", "noopener"); }}
+        className="flex items-center justify-center gap-1.5 w-full rounded-lg mt-1.5"
+        style={{ padding: "6px 9px", fontSize: 10.5, fontWeight: 700, backgroundColor: "rgba(255,255,255,0.12)", color: "#fff" }}
+      >
+        <ExternalLink className="w-3 h-3" />
+        Prueba real (cuenta de testing)
+      </button>
+      <p className="mt-1" style={{ fontSize: 9, lineHeight: 1.35, color: "rgba(255,255,255,0.42)" }}>
+        Ábrela en una ventana privada para no compartir la sesión administrativa.
+      </p>
     </div>
   );
 }

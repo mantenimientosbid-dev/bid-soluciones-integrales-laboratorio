@@ -5,6 +5,7 @@ import { base44 } from "@/api/base44Client";
 import UserMenu from "./components/UserMenu";
 import { useBiderRole } from "@/hooks/useBiderRole";
 import { useObraAccess } from "@/hooks/useObraAccess";
+import { usePreview } from "@/lib/previewMode";
 import {
   Home, Search, ClipboardList, Building2, User,
   Menu, X, LogOut, LayoutDashboard, Wrench, Camera, LayoutGrid, LogIn, UserPlus, FileSpreadsheet, MapPin,
@@ -82,6 +83,7 @@ export default function Layout({ children, currentPageName }) {
   const isAdmin = user?.role === "admin" || user?.email === ADMIN_EMAIL;
   const { isTechnician } = useBiderRole(user);
   const { data: obraAccess } = useObraAccess();
+  const { isPreview } = usePreview();
   const isArquitecto = !!obraAccess?.canAccess && obraAccess?.role === "arquitecto";
   const isAdminPage = currentPageName?.startsWith("Admin") || location.pathname.startsWith("/admin") ||
     location.pathname.startsWith("/Ops") || location.pathname.startsWith("/bidos") ||
@@ -90,7 +92,7 @@ export default function Layout({ children, currentPageName }) {
 
   // Enrutado por rol al entrar: admin -> panel admin; técnico activo -> dashboard del técnico
   useEffect(() => {
-    if (!user) return;
+    if (!user || isPreview) return; // en vista previa no se rebota al panel admin
     const landingPaths = ["/", "/Dashboard", "/Home"];
     if (!landingPaths.includes(location.pathname)) return;
     if (isAdmin) { navigate("/admin/inicio", { replace: true }); return; }

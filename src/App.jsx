@@ -90,6 +90,8 @@ import UserNotRegisteredError from '@/components/UserNotRegisteredError';
 import ObraRouteGuard from './components/ObraRouteGuard';
 import SeoMetaManager from './components/SeoMetaManager';
 import PublicErrorBoundary from './components/PublicErrorBoundary';
+import { PreviewProvider } from '@/lib/previewMode';
+import PreviewBanner from './components/preview/PreviewBanner';
 
 // Rutas PÚBLICAS: accesibles sin sesión iniciada. Son los links que se mandan
 // por WhatsApp/correo a clientes que aún no tienen cuenta (cotización, ficha,
@@ -288,7 +290,10 @@ function App() {
           <ScrollToTop />
           <SeoMetaManager />
           <DemoParamPreserver />
-          <AuthenticatedApp />
+          <PreviewProvider>
+            <AuthenticatedApp />
+            <PreviewBanner />
+          </PreviewProvider>
         </Router>
         <Toaster />
         <FloatingWhatsApp />

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useAdminLiveNotifications } from "@/hooks/useAdminLiveNotifications";
 import { useObraAccess } from "@/hooks/useObraAccess";
 import { isArqPathAllowed } from "@/lib/arquitectoScope";
+import { usePreview } from "@/lib/previewMode";
 import { SIDEBAR_GROUPS } from "@/components/admin/sidebarNavConfig";
 import SidebarNavGroup from "@/components/admin/SidebarNavGroup";
 import TestProfilesPanel from "@/components/admin/TestProfilesPanel";
@@ -33,11 +34,16 @@ function SidebarContent({ user, initial, onNavigate, isArq }) {
 
   const isAdmin = user?.role === "admin" || user?.email === ADMIN_EMAIL;
 
-  // Grupos visibles según el rol real: el arquitecto solo ve lo permitido por
-  // arquitectoScope (misma regla que el guard de rutas).
+  // Vista previa: al simular Arquitecto la navegación se acota igual que la suya.
+  // Es solo presentación; los permisos reales siguen siendo del admin conectado.
+  const { profile } = usePreview();
+  const arqView = isArq || profile?.id === "arquitecto";
+
+  // Grupos visibles según el perfil mostrado: el arquitecto solo ve lo permitido
+  // por arquitectoScope (misma regla que el guard de rutas).
   const groups = SIDEBAR_GROUPS
-    .filter((g) => !isArq || !g.adminOnly)
-    .map((g) => ({ ...g, items: g.items.filter((i) => !isArq || isArqPathAllowed(i.to)) }))
+    .filter((g) => !arqView || !g.adminOnly)
+    .map((g) => ({ ...g, items: g.items.filter((i) => !arqView || isArqPathAllowed(i.to)) }))
     .filter((g) => g.items.length > 0);
 
   const matches = (to) => location.pathname === to || location.pathname.startsWith(to + "/");
@@ -69,7 +75,7 @@ function SidebarContent({ user, initial, onNavigate, isArq }) {
       <div className="px-5 pt-6 pb-5 border-b border-white/10">
         <p className="text-2xl font-extrabold text-white leading-none">BID</p>
         <p className="mt-1 text-white" style={{ fontSize: 11, opacity: 0.6 }}>
-          {isArq ? "Panel de Obra" : "Panel de Administración"}
+          {arqView ? "Panel de Obra" : "Panel de Administración"}
         </p>
       </div>
 
@@ -85,7 +91,7 @@ function SidebarContent({ user, initial, onNavigate, isArq }) {
           <p className="text-white font-bold text-sm truncate">
             {user?.full_name || "Administrador"}
           </p>
-          <p className="text-white text-xs" style={{ opacity: 0.5 }}>{isArq ? "Responsable de obra" : "Administrador"}</p>
+          <p className="text-white text-xs" style={{ opacity: 0.5 }}>{arqView ? "Responsable de obra" : "Administrador"}</p>
         </div>
       </div>
 
@@ -110,7 +116,7 @@ function SidebarContent({ user, initial, onNavigate, isArq }) {
           />
         ))}
 
-        {isArq && (
+        {arqView && (
           <button
             onClick={() => setBidaiOpen(true)}
             className="w-full flex items-center gap-3 text-sm font-bold transition-all rounded-lg mt-3"
@@ -154,7 +160,7 @@ function SidebarContent({ user, initial, onNavigate, isArq }) {
         </button>
       </div>
 
-      {isArq && (
+      {arqView && (
         <CotizacionVozModal
           open={bidaiOpen}
           onClose={() => setBidaiOpen(false)}

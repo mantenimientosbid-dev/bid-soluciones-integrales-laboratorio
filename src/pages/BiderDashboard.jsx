@@ -11,8 +11,19 @@ import MiDiaView from "../components/bider/MiDiaView";
 import EnCursoSection from "../components/bider/EnCursoSection";
 import { isCobrado, isActive } from "@/lib/biderStages";
 import { dayPayForDate, shiftForDay, JORNADAS, dateForOrder, formatDuration } from "@/lib/biderEarnings";
+import { usePreview } from "@/lib/previewMode";
 
 const todayStr = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Mexico_City" });
+
+// Identidad de demostración para el modo vista previa del administrador.
+// No existe en la base de datos: no permite operar, solo mostrar la interfaz.
+const PREVIEW_TECHNICIAN = {
+  name: "Bider (vista previa)",
+  average_rating: 5,
+  total_jobs: 0,
+  accepting_orders: true,
+  base_rate: 0,
+};
 
 export default function BiderDashboard() {
   const navigate = useNavigate();
@@ -25,6 +36,7 @@ export default function BiderDashboard() {
   const [toggling, setToggling] = useState(false);
   const [avail, setAvail] = useState(null);
   const [justCompletedId] = useState(() => location.state?.justCompletedId || null);
+  const { isPreview } = usePreview();
 
   // Limpiar el state de navegación para que el resumen no reaparezca al cambiar de pestaña
   useEffect(() => {
@@ -50,7 +62,7 @@ export default function BiderDashboard() {
     enabled: !!user,
   });
 
-  const technician = data?.technician || null;
+  const technician = data?.technician || (isPreview ? PREVIEW_TECHNICIAN : null);
   const orders = data?.orders || [];
   useEffect(() => { if (technician) setAvail(technician.accepting_orders !== false); }, [technician]);
 
@@ -108,6 +120,7 @@ export default function BiderDashboard() {
   }, [earnedToday, sortedToday.length, justCompletedOrder]);
 
   const toggleAvailability = async () => {
+    if (isPreview) return; // vista previa: sin operaciones reales
     setToggling(true);
     const next = !avail;
     try {
@@ -201,7 +214,7 @@ export default function BiderDashboard() {
             <p className="font-bold text-sm">{avail ? "Disponible" : "No disponible"}</p>
             <p className="text-xs text-white/60">{avail ? "Recibiendo trabajos" : "No recibiendo trabajos"}</p>
           </div>
-          <button onClick={toggleAvailability} disabled={toggling}
+          <button onClick={toggleAvailability} disabled={toggling || isPreview} title={isPreview ? "No disponible en vista previa" : undefined}
             className="relative inline-flex h-8 w-14 items-center rounded-full transition-colors disabled:opacity-60"
             style={{ backgroundColor: avail ? "#16A34A" : "#64748B" }}>
             {toggling ? <Loader2 className="w-4 h-4 absolute left-1/2 -translate-x-1/2 text-white animate-spin" /> :

@@ -30,6 +30,7 @@ export const SIDEBAR_GROUPS = [
       { label: "Solicitudes Bider", icon: UserCheck, to: "/admin/solicitudes-bider" },
       { label: "Calendario", icon: CalendarDays, to: "/OpsCalendar" },
       { label: "Ruta Crítica", icon: Compass, to: "/OpsCriticalPath" },
+      { label: "Visual Studio AI", icon: Sparkles, to: "/visual-studio" },
       { label: "Tiempos", icon: Timer, to: "/admin/tiempos" },
     ],
   },
@@ -40,7 +41,6 @@ export const SIDEBAR_GROUPS = [
     items: [
       { label: "BID OS Hub", icon: Layers, to: "/bidos" },
       { label: "HomeScan", icon: Camera, to: "/admin/homescan-v2" },
-      { label: "BID Visual Studio AI", icon: Sparkles, to: "/visual-studio" },
       { label: "Aprendizaje BIDAI", icon: Brain, to: "/aprendizaje-bidai" },
     ],
   },

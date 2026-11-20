@@ -19,6 +19,7 @@ export const ARQ_ALLOWED_PATHS = [
   "/admin/notifications",
   "/OpsAudit",
   "/admin/tiempos",
+  "/visual-studio",
 ];
 
 export function isArqPathAllowed(pathname) {
