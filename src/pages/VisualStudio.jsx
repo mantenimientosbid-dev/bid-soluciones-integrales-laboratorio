@@ -5,6 +5,7 @@ import { base44 } from "@/api/base44Client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Plus, Layers, ChevronRight, Loader2, AlertTriangle, Sparkles } from "lucide-react";
 import { TYPE_LABEL } from "@/lib/visualStudio";
+import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 
 const STATUS_STYLE = {
   captura: { label: "Captura", bg: "#E5E7EB", color: "#374151" },
@@ -57,6 +58,11 @@ export default function VisualStudio() {
   }, [projectIdParam, obras]);
 
   const projectById = visualProjects.reduce((acc, p) => ({ ...acc, [p.id]: p }), {});
+
+  // Miniaturas con URL firmada: las fotografías son privadas.
+  const { map: fileMap } = useVisualFiles(
+    sessions.slice(0, 40).map((s) => ({ kind: "source", id: s.active_source_image_id })),
+  );
 
   const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
@@ -154,14 +160,15 @@ export default function VisualStudio() {
             {sessions.map((s) => {
               const st = STATUS_STYLE[s.status] || STATUS_STYLE.captura;
               const project = projectById[s.visual_project_id];
+              const thumb = pickFile(fileMap, "source", s.active_source_image_id, s.active_source_image_url);
               return (
                 <Link
                   key={s.id}
                   to={`/visual-studio/sesion?id=${s.id}`}
                   className="bg-white rounded-2xl border border-gray-200 overflow-hidden hover:shadow-lg transition-shadow flex"
                 >
-                  {s.active_source_image_url ? (
-                    <img src={s.active_source_image_url} alt={s.zone_name} className="w-24 h-full object-cover shrink-0" />
+                  {thumb ? (
+                    <img src={thumb} alt={s.zone_name} className="w-24 h-full object-cover shrink-0" />
                   ) : (
                     <div className="w-24 shrink-0 bg-gray-100 flex items-center justify-center">
                       <Layers className="w-6 h-6 text-gray-300" />

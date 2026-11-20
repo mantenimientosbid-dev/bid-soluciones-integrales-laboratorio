@@ -48,11 +48,20 @@
       "default": "borrador"
     },
     "cover_image_url": {
-      "type": "string"
+      "type": "string",
+      "description": "URL p\u00fablica heredada de la portada. No se borra para no romper referencias."
+    },
+    "cover_image_uri": {
+      "type": "string",
+      "description": "Referencia privada de la portada (requiere URL firmada)."
     },
     "approved_variant_url": {
       "type": "string",
-      "description": "URL del render aprobado (para comparar contra obra terminada)"
+      "description": "URL p\u00fablica heredada del render aprobado (para comparar contra obra terminada)"
+    },
+    "approved_variant_uri": {
+      "type": "string",
+      "description": "Referencia privada del render aprobado (requiere URL firmada)."
     },
     "sessions_count": {
       "type": "number",

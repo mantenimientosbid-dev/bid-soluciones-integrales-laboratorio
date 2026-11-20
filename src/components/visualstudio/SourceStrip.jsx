@@ -1,11 +1,14 @@
 import React, { useRef } from "react";
 import { Camera, Upload, Loader2, ImageIcon } from "lucide-react";
+import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 
 // Fotografías originales de la sesión (múltiples ángulos). El archivo original
-// se conserva sin modificaciones: el editor nunca lo sobrescribe.
+// se conserva sin modificaciones: el editor nunca lo sobrescribe. Los archivos
+// son privados: cada miniatura se muestra con una URL firmada temporal.
 export default function SourceStrip({ images, activeId, onSelect, onAdd, uploading }) {
   const cameraRef = useRef(null);
   const uploadRef = useRef(null);
+  const { map } = useVisualFiles(images.map((img) => ({ kind: "source", id: img.id })));
 
   const pick = (e) => {
     const files = Array.from(e.target.files || []);
@@ -29,7 +32,7 @@ export default function SourceStrip({ images, activeId, onSelect, onAdd, uploadi
             className={`relative shrink-0 w-20 h-20 rounded-xl overflow-hidden border-2 transition-all ${activeId === img.id ? "border-[#013144]" : "border-transparent"}`}
             title={img.angle_label || "Fotografía original"}
           >
-            <img src={img.file_url} alt={img.angle_label || "Fotografía"} className="w-full h-full object-cover" />
+            <img src={pickFile(map, "source", img.id, img.file_url)} alt={img.angle_label || "Fotografía"} className="w-full h-full object-cover" />
           </button>
         ))}
 

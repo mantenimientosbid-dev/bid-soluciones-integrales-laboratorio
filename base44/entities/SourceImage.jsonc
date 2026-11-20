@@ -13,7 +13,11 @@
     },
     "file_url": {
       "type": "string",
-      "description": "URL de la fotograf\u00eda original (nunca se modifica)"
+      "description": "URL p\u00fablica heredada de la fotograf\u00eda original (registros anteriores al almacenamiento privado). No se borra para no romper referencias."
+    },
+    "file_uri": {
+      "type": "string",
+      "description": "Referencia privada de la fotograf\u00eda original. Solo se entrega mediante URL firmada y permiso validado en el backend."
     },
     "width": {
       "type": "number"
@@ -50,8 +54,7 @@
     }
   },
   "required": [
-    "visual_session_id",
-    "file_url"
+    "visual_session_id"
   ],
   "rls": {
     "create": {

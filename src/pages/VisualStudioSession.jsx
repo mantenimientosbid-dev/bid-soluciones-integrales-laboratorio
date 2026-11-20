@@ -13,6 +13,7 @@ import VariantsPanel from "@/components/visualstudio/VariantsPanel";
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
 import { renderMaskDataUrl, dataUrlToFile, regionSummary } from "@/lib/visualStudio";
+import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 
 function imageSize(url) {
   return new Promise((resolve) => {
@@ -90,6 +91,12 @@ export default function VisualStudioSession() {
   const activeImage = images.find((i) => i.id === activeImageId) || images[0];
   const approvedVariant = variants.find((v) => v.status === "aprobada");
 
+  // Fotografías y renders son privados: se resuelven con URL firmada temporal.
+  const { map: fileMap } = useVisualFiles([
+    ...(activeImage?.id ? [{ kind: "source", id: activeImage.id }] : []),
+    ...(approveTarget?.id ? [{ kind: "variant", id: approveTarget.id }] : []),
+  ]);
+
   useEffect(() => {
     if (!session) return;
     setInterventionType(session.intervention_type || "remodelacion");
@@ -155,13 +162,16 @@ export default function VisualStudioSession() {
       const user = await base44.auth.me().catch(() => null);
       const created = [];
       for (const file of files) {
-        const up = await base44.integrations.Core.UploadFile({ file });
-        const dims = await imageSize(up.file_url);
+        // Almacenamiento privado: nunca se genera una URL pública permanente.
+        const up = await base44.integrations.Core.UploadPrivateFile({ file });
+        const localUrl = URL.createObjectURL(file);
+        const dims = await imageSize(localUrl);
+        URL.revokeObjectURL(localUrl);
         const record = await base44.entities.SourceImage.create({
           visual_session_id: sessionId,
           visual_project_id: session?.visual_project_id || "",
           client_email: session?.client_email || "",
-          file_url: up.file_url,
+          file_uri: up.file_uri,
           width: dims.width,
           height: dims.height,
           angle_label: images.length + created.length === 0 ? "Vista principal" : `Ángulo ${images.length + created.length + 1}`,
@@ -179,12 +189,12 @@ export default function VisualStudioSession() {
         loadedImageRef.current = "";
         await base44.entities.VisualSession.update(sessionId, {
           active_source_image_id: first.id,
-          active_source_image_url: first.file_url,
+          active_source_image_uri: first.file_uri,
           status: session?.status === "captura" ? "edicion" : session?.status,
         });
         queryClient.invalidateQueries({ queryKey: ["visual-session", sessionId] });
-        if (project && !project.cover_image_url) {
-          await base44.entities.VisualProject.update(project.id, { cover_image_url: first.file_url });
+        if (project && !project.cover_image_url && !project.cover_image_uri) {
+          await base44.entities.VisualProject.update(project.id, { cover_image_uri: first.file_uri });
           queryClient.invalidateQueries({ queryKey: ["visual-project", project.id] });
         }
       }
@@ -196,12 +206,13 @@ export default function VisualStudioSession() {
   };
 
   const saveRegions = async () => {
-    if (!activeImage) return { maskUrl: session?.mask_file_url || "", image: null };
+    if (!activeImage) return { maskUri: session?.mask_file_uri || "", image: null };
     setSavingRegions(true);
     try {
       const maskData = renderMaskDataUrl(regions, activeImage.width || 1200, activeImage.height || 900);
       const maskFile = dataUrlToFile(maskData, `mascara-${sessionId}.png`);
-      const up = await base44.integrations.Core.UploadFile({ file: maskFile });
+      // La máscara también es privada: solo se comparte por URL firmada.
+      const up = await base44.integrations.Core.UploadPrivateFile({ file: maskFile });
 
       await base44.entities.EditRegion.deleteMany({ visual_session_id: sessionId, source_image_id: activeImage.id });
       if (regions.length) {
@@ -217,17 +228,17 @@ export default function VisualStudioSession() {
         })));
       }
       await base44.entities.VisualSession.update(sessionId, {
-        mask_file_url: up.file_url,
+        mask_file_uri: up.file_uri,
         regions_count: regions.length,
         active_source_image_id: activeImage.id,
-        active_source_image_url: activeImage.file_url,
+        active_source_image_uri: activeImage.file_uri || "",
         intervention_type: interventionType,
         instructions,
         status: session?.status === "captura" ? "edicion" : session?.status,
       });
       setSavedAt(new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" }));
       queryClient.invalidateQueries({ queryKey: ["visual-session", sessionId] });
-      return { maskUrl: up.file_url, image: activeImage };
+      return { maskUri: up.file_uri, image: activeImage };
     } finally {
       setSavingRegions(false);
     }
@@ -290,7 +301,7 @@ export default function VisualStudioSession() {
     setError("");
     try {
       const saved = await saveRegions();
-      if (!saved.maskUrl) throw new Error("No se pudo preparar la máscara de edición.");
+      if (!saved.maskUri) throw new Error("No se pudo preparar la máscara de edición.");
 
       const summary = regionSummary(regions);
       const variantLabel = `Propuesta ${String.fromCharCode(65 + variants.length)}`;
@@ -298,8 +309,11 @@ export default function VisualStudioSession() {
         session_id: sessionId,
         visual_project_id: session?.visual_project_id || "",
         client_email: session?.client_email || "",
-        source_image_url: activeImage.file_url,
-        mask_url: saved.maskUrl,
+        source_image_id: activeImage.id,
+        source_image_uri: activeImage.file_uri || "",
+        source_image_url: activeImage.file_url || "",
+        mask_uri: saved.maskUri,
+        mask_url: "",
         intervention_type: interventionType,
         instructions,
         materials,
@@ -351,8 +365,8 @@ export default function VisualStudioSession() {
       if (project) {
         await base44.entities.VisualProject.update(project.id, {
           status: "aprobado",
-          approved_variant_url: v.image_url,
-          cover_image_url: project.cover_image_url || v.source_image_url || v.image_url,
+          approved_variant_uri: v.image_uri || "",
+          cover_image_uri: project.cover_image_uri || v.source_image_uri || "",
         });
         queryClient.invalidateQueries({ queryKey: ["visual-project", project.id] });
       }
@@ -376,9 +390,13 @@ export default function VisualStudioSession() {
         visual_project_id: v.visual_project_id || "",
         client_email: v.client_email || "",
         variant_label: `${v.variant_label} (copia)`,
-        image_url: v.image_url,
-        source_image_url: v.source_image_url,
+        image_url: v.image_url || "",
+        image_uri: v.image_uri || "",
+        source_image_url: v.source_image_url || "",
+        source_image_uri: v.source_image_uri || "",
+        source_image_id: v.source_image_id || "",
         mask_url: v.mask_url || "",
+        mask_uri: v.mask_uri || "",
         intervention_type: v.intervention_type,
         instructions: v.instructions || "",
         materials: v.materials || [],
@@ -431,12 +449,13 @@ export default function VisualStudioSession() {
     try {
       const user = await base44.auth.me().catch(() => null);
       for (const file of files) {
-        const up = await base44.integrations.Core.UploadFile({ file });
+        // Fotografía de seguimiento en almacenamiento privado.
+        const up = await base44.integrations.Core.UploadPrivateFile({ file });
         await base44.entities.ProgressPhoto.create({
           visual_project_id: project?.id || "",
           variant_id: approvedVariant?.id || "",
           client_email: session?.client_email || "",
-          file_url: up.file_url,
+          file_uri: up.file_uri,
           stage,
           taken_by_name: user?.full_name || user?.email || "",
           taken_at: new Date().toISOString(),
@@ -493,7 +512,7 @@ export default function VisualStudioSession() {
             {activeImage ? (
               <>
                 <CanvasEditor
-                  imageUrl={activeImage.file_url}
+                  imageUrl={pickFile(fileMap, "source", activeImage.id, activeImage.file_url)}
                   regions={regions}
                   tool={tool}
                   regionType={regionType}
@@ -580,7 +599,12 @@ export default function VisualStudioSession() {
                 onDuplicate={duplicateVariant}
                 onDelete={deleteVariant}
                 onQuote={requestQuote}
-                onCompare={(v) => setCompare({ beforeUrl: v.source_image_url, afterUrl: v.image_url, beforeLabel: "Original", afterLabel: v.variant_label })}
+                onCompare={(v, imageUrl, sourceUrl) => setCompare({
+                  beforeUrl: sourceUrl || v.source_image_url,
+                  afterUrl: imageUrl || v.image_url,
+                  beforeLabel: "Original",
+                  afterLabel: v.variant_label,
+                })}
               />
             </div>
 
@@ -622,7 +646,13 @@ export default function VisualStudioSession() {
         <DialogContent className="max-w-md">
           <DialogHeader><DialogTitle>Aprobar propuesta</DialogTitle></DialogHeader>
           <div className="space-y-3">
-            {approveTarget && <img src={approveTarget.image_url} alt={approveTarget.variant_label} className="w-full rounded-xl" />}
+            {approveTarget && (
+              <img
+                src={pickFile(fileMap, "variant", approveTarget.id, approveTarget.image_url)}
+                alt={approveTarget.variant_label}
+                className="w-full rounded-xl"
+              />
+            )}
             <p className="text-sm text-gray-700">
               Confirmas <strong>{approveTarget?.variant_label}</strong> como propuesta aprobada. Quedará vinculada al proyecto para compararla con la obra terminada.
             </p>

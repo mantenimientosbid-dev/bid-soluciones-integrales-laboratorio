@@ -1,13 +1,30 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { buildVisualPrompt } from '../../shared/visualStudioPrompt.js';
+import { loadAccessProfile, canReadVisual, signVisualFile } from '../../shared/visualStudioAccess.js';
 
 // BID Visual Studio AI — generación real de visualizaciones.
 // Recibe la fotografía original, la máscara y los parámetros estructurados,
 // llama al proveedor de edición de imágenes y guarda la variante resultante.
 // Si el proveedor no devuelve imagen, el job queda en error: nunca se simula
 // un resultado.
+//
+// Seguridad: las fotografías y máscaras son privadas. Al proveedor solo se le
+// entrega una URL firmada de 10 minutos; el render resultante se descarga y se
+// guarda en almacenamiento privado. Ninguna URL pública queda en la base.
 
 const VALID_TYPES = ['construccion', 'demolicion', 'remodelacion', 'reparacion'];
+
+async function toPrivateUri(base44, sourceUrl, name) {
+  const resp = await fetch(sourceUrl, { signal: AbortSignal.timeout(90000) });
+  if (!resp.ok) throw new Error(`No se pudo descargar el render generado (${resp.status})`);
+  const buf = await resp.arrayBuffer();
+  const type = resp.headers.get('content-type') || 'image/png';
+  const ext = type.includes('jpeg') ? 'jpg' : type.includes('webp') ? 'webp' : 'png';
+  const up = await base44.integrations.Core.UploadPrivateFile({
+    file: new File([buf], `${name}.${ext}`, { type }),
+  });
+  return up?.file_uri || up?.data?.file_uri || '';
+}
 
 export default async function (req) {
   try {
@@ -17,17 +34,60 @@ export default async function (req) {
 
     const body = await req.json().catch(() => ({}));
     const {
-      session_id, visual_project_id, client_email, source_image_url, mask_url,
+      session_id, visual_project_id, client_email,
+      source_image_url, source_image_uri, source_image_id,
+      mask_url, mask_uri,
       intervention_type, instructions, materials, preserve, measurements,
       variant_label, zone, model,
     } = body;
 
-    if (!source_image_url) return Response.json({ error: 'La fotografía original es obligatoria' }, { status: 400 });
+    if (!source_image_uri && !source_image_url) {
+      return Response.json({ error: 'La fotografía original es obligatoria' }, { status: 400 });
+    }
     if (!instructions || !String(instructions).trim()) {
       return Response.json({ error: 'Escribe qué quieres cambiar antes de generar' }, { status: 400 });
     }
     if (!VALID_TYPES.includes(intervention_type)) {
       return Response.json({ error: 'Tipo de intervención inválido' }, { status: 400 });
+    }
+
+    // Permiso: solo quien puede ver la sesión/proyecto puede generar sobre él.
+    const sr = base44.asServiceRole;
+    const session = session_id
+      ? await sr.entities.VisualSession.get(session_id).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+      : null;
+    if (session_id && !session) {
+      return Response.json({ error: 'Sesión visual no encontrada' }, { status: 404 });
+    }
+    const visualProjectId = visual_project_id || session?.visual_project_id || '';
+    const project = visualProjectId
+      ? await sr.entities.VisualProject.get(visualProjectId).catch(() => null)
+      : null;
+
+    const profile = await loadAccessProfile(base44, user);
+    // El correo del cliente NUNCA se toma del cuerpo de la petición: solo del
+    // registro real de la sesión o del proyecto visual.
+    const allowed = await canReadVisual(base44, user, profile, {
+      created_by_id: session?.created_by_id || '',
+      client_email: session?.client_email || '',
+      project_id: project?.project_id || session?.project_id || '',
+      project_client_email: project?.client_email || '',
+      project_created_by_id: project?.created_by_id || '',
+    });
+    if (!allowed) return Response.json({ error: 'Forbidden' }, { status: 403 });
+
+    // Al proveedor solo se le entrega acceso temporal a los archivos privados.
+    let providerSourceUrl = source_image_url || '';
+    if (!providerSourceUrl && source_image_uri) {
+      providerSourceUrl = await signVisualFile(base44, source_image_uri, 600);
+    }
+    if (!providerSourceUrl) {
+      return Response.json({ error: 'No se pudo preparar la fotografía original' }, { status: 400 });
+    }
+
+    let providerMaskUrl = mask_url || '';
+    if (!providerMaskUrl && mask_uri) {
+      providerMaskUrl = await signVisualFile(base44, mask_uri, 600);
     }
 
     const prompt = buildVisualPrompt({
@@ -46,31 +106,38 @@ export default async function (req) {
       provider: 'core.generate_image',
       model: model || 'automatic',
       prompt,
-      input_image_url: source_image_url,
-      mask_url: mask_url || '',
+      input_image_url: source_image_uri || source_image_url,
+      mask_url: mask_uri || mask_url || '',
       attempts: 1,
       started_at: new Date().toISOString(),
       created_by_name: user.full_name || user.email,
     });
 
     try {
-      const existing = [source_image_url];
-      if (mask_url) existing.push(mask_url);
+      const existing = [providerSourceUrl];
+      if (providerMaskUrl) existing.push(providerMaskUrl);
 
       const result = await base44.asServiceRole.integrations.Core.GenerateImage({
         prompt,
         existing_image_urls: existing,
       });
-      const image_url = result?.url || result?.data?.url;
-      if (!image_url) throw new Error('El proveedor no devolvió ninguna imagen');
+      const generatedUrl = result?.url || result?.data?.url;
+      if (!generatedUrl) throw new Error('El proveedor no devolvió ninguna imagen');
+
+      const imageUri = await toPrivateUri(base44, generatedUrl, `render-${session_id || Date.now()}`);
+      if (!imageUri) throw new Error('No se pudo guardar el render en almacenamiento privado');
 
       const variant = await base44.entities.VisualVariant.create({
         visual_session_id: session_id,
-        visual_project_id,
+        visual_project_id: visualProjectId,
         client_email,
         variant_label: variant_label || 'Propuesta',
-        image_url,
-        source_image_url,
+        image_uri: imageUri,
+        image_url: '',
+        source_image_id: source_image_id || '',
+        source_image_uri: source_image_uri || '',
+        source_image_url: source_image_url || '',
+        mask_uri: mask_uri || '',
         mask_url: mask_url || '',
         intervention_type,
         instructions: String(instructions).trim(),

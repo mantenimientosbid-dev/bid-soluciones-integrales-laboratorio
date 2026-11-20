@@ -1,12 +1,18 @@
 import React, { useRef } from "react";
 import { Camera, Upload, Loader2, GitCompare, FileDown, HardHat } from "lucide-react";
+import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 
 // Seguimiento de obra: fotografías de avance y finales, comparación contra el
 // render aprobado y reporte de cierre. La comparación es apoyo visual, no un
-// dictamen técnico de cumplimiento.
+// dictamen técnico de cumplimiento. Las fotografías son privadas: se muestran
+// con URL firmada temporal.
 export default function ProgressPanel({ project, approvedVariant, photos, onUpload, uploading, onCompare, session }) {
   const duranteRef = useRef(null);
   const finalRef = useRef(null);
+  const { map } = useVisualFiles([
+    ...photos.map((p) => ({ kind: "progress", id: p.id })),
+    ...(approvedVariant ? [{ kind: "variant", id: approvedVariant.id }] : []),
+  ]);
 
   const pick = (stage) => (e) => {
     const files = Array.from(e.target.files || []);
@@ -56,7 +62,7 @@ export default function ProgressPanel({ project, approvedVariant, photos, onUplo
 
       {approvedVariant ? (
         <div className="flex gap-2 items-center rounded-xl bg-[#013144]/5 p-2">
-          <img src={approvedVariant.image_url} alt="Propuesta aprobada" className="w-14 h-14 rounded-lg object-cover" />
+          <img src={pickFile(map, "variant", approvedVariant.id, approvedVariant.image_url)} alt="Propuesta aprobada" className="w-14 h-14 rounded-lg object-cover" />
           <div className="min-w-0">
             <p className="text-[11px] font-bold text-[#013144] truncate">{approvedVariant.variant_label} aprobada</p>
             <p className="text-[10px] text-gray-500">Referencia para comparar la obra terminada</p>
@@ -90,14 +96,19 @@ export default function ProgressPanel({ project, approvedVariant, photos, onUplo
         <div className="grid grid-cols-3 gap-1.5">
           {photos.map((p) => (
             <div key={p.id} className="relative group">
-              <img src={p.file_url} alt={p.note || "Avance"} className="w-full aspect-square object-cover rounded-lg" />
+              <img src={pickFile(map, "progress", p.id, p.file_url)} alt={p.note || "Avance"} className="w-full aspect-square object-cover rounded-lg" />
               <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] font-bold text-white" style={{ backgroundColor: p.stage === "final" ? "#2E9E5B" : "#F59E0B" }}>
                 {p.stage === "final" ? "Final" : "Avance"}
               </span>
               {approvedVariant && (
                 <button
                   type="button"
-                  onClick={() => onCompare({ beforeUrl: approvedVariant.image_url, afterUrl: p.file_url, beforeLabel: "Render aprobado", afterLabel: p.stage === "final" ? "Obra terminada" : "Avance" })}
+                  onClick={() => onCompare({
+                    beforeUrl: pickFile(map, "variant", approvedVariant.id, approvedVariant.image_url),
+                    afterUrl: pickFile(map, "progress", p.id, p.file_url),
+                    beforeLabel: "Render aprobado",
+                    afterLabel: p.stage === "final" ? "Obra terminada" : "Avance",
+                  })}
                   className="absolute bottom-1 right-1 w-6 h-6 rounded-md bg-white/90 flex items-center justify-center shadow"
                   aria-label="Comparar con el render aprobado"
                 >

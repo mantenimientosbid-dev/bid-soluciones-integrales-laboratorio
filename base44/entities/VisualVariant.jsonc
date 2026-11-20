@@ -17,14 +17,31 @@
     },
     "image_url": {
       "type": "string",
-      "description": "Render generado por IA"
+      "description": "URL p\u00fablica heredada del render. No se borra para no romper referencias."
+    },
+    "image_uri": {
+      "type": "string",
+      "description": "Referencia privada del render generado. Requiere permiso validado y URL firmada."
     },
     "source_image_url": {
       "type": "string",
-      "description": "Fotograf\u00eda original usada"
+      "description": "URL p\u00fablica heredada de la fotograf\u00eda original usada."
+    },
+    "source_image_uri": {
+      "type": "string",
+      "description": "Referencia privada de la fotograf\u00eda original usada."
+    },
+    "source_image_id": {
+      "type": "string",
+      "description": "ID del SourceImage original usado en la generaci\u00f3n"
     },
     "mask_url": {
-      "type": "string"
+      "type": "string",
+      "description": "URL p\u00fablica heredada de la m\u00e1scara usada."
+    },
+    "mask_uri": {
+      "type": "string",
+      "description": "Referencia privada de la m\u00e1scara usada en la generaci\u00f3n."
     },
     "intervention_type": {
       "type": "string",
@@ -131,8 +148,7 @@
   },
   "required": [
     "visual_session_id",
-    "variant_label",
-    "image_url"
+    "variant_label"
   ],
   "rls": {
     "create": {

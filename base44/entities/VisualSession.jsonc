@@ -64,11 +64,20 @@
       "type": "string"
     },
     "active_source_image_url": {
-      "type": "string"
+      "type": "string",
+      "description": "URL p\u00fablica heredada de la fotograf\u00eda activa. No se borra para no romper referencias."
+    },
+    "active_source_image_uri": {
+      "type": "string",
+      "description": "Referencia privada de la fotograf\u00eda activa (requiere URL firmada)."
     },
     "mask_file_url": {
       "type": "string",
-      "description": "URL de la \u00faltima m\u00e1scara guardada"
+      "description": "URL p\u00fablica heredada de la \u00faltima m\u00e1scara. No se borra para no romper referencias."
+    },
+    "mask_file_uri": {
+      "type": "string",
+      "description": "Referencia privada de la \u00faltima m\u00e1scara de edici\u00f3n (requiere URL firmada)."
     },
     "regions_count": {
       "type": "number",
