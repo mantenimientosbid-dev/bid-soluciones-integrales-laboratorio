@@ -1,11 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Link, useLocation, Navigate } from "react-router-dom";
-import {
-  LayoutDashboard, ShoppingBag, Users, Wrench, UserCheck,
-  Settings, Camera, DollarSign, BarChart2, LogOut, Cog, TrendingUp,
-  CalendarDays, HardHat, Compass, Package, LineChart, Clock, Timer, Crown, FileText,
-  Menu, X, Layers, MapPin, Truck, ShoppingCart, Boxes, Bell, ExternalLink, ClipboardCheck, Wallet, Brain, Sparkles
-} from "lucide-react";
+import { Menu, Sparkles, ExternalLink, LogOut } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { useQuery } from "@tanstack/react-query";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
@@ -13,45 +8,13 @@ import { Button } from "@/components/ui/button";
 import { useAdminLiveNotifications } from "@/hooks/useAdminLiveNotifications";
 import { useObraAccess } from "@/hooks/useObraAccess";
 import { isArqPathAllowed } from "@/lib/arquitectoScope";
+import { SIDEBAR_GROUPS } from "@/components/admin/sidebarNavConfig";
+import SidebarNavGroup from "@/components/admin/SidebarNavGroup";
+import TestProfilesPanel from "@/components/admin/TestProfilesPanel";
 import CotizacionVozModal from "@/components/cotizacion/CotizacionVozModal";
 
-const NAV_ITEMS = [
-  { label: "Inicio",         icon: LayoutDashboard, to: "/admin/inicio" },
-  { label: "Pipeline",       icon: TrendingUp,      to: "/admin/pipeline" },
-  { label: "Técnicos",       icon: Wrench,          to: "/admin/tecnicos" },
-  { label: "Solicitudes Bider", icon: UserCheck,     to: "/admin/solicitudes-bider" },
-  { label: "Servicios",      icon: Settings,        to: "/admin/servicios" },
-  { label: "Fichas info",    icon: FileText,        to: "/admin/fichas" },
-  { label: "HomeScan",       icon: Camera,          to: "/admin/homescan-v2" },
-  { label: "Finanzas",       icon: DollarSign,      to: "/admin/finanzas" },
-  { label: "Configuración",  icon: Cog,             to: "/admin/configuracion" },
-  { label: "Membresías",     icon: Crown,            to: "/admin/membresias" },
-];
-
-const OPS_ITEMS = [
-  { label: "Responsable de obra", icon: HardHat, to: "/arquitecto" },
-  { label: "Finanzas RO", icon: Wallet, to: "/arquitecto/finanzas" },
-  { label: "Trabajos por asignar", icon: ClipboardCheck, to: "/admin/trabajos-por-asignar" },
-  { label: "Calendario",     icon: CalendarDays,  to: "/OpsCalendar" },
-  { label: "Recursos",       icon: HardHat,       to: "/OpsResources" },
-  { label: "Ruta Crítica",   icon: Compass,       to: "/OpsCriticalPath" },
-  { label: "Materiales",     icon: Package,       to: "/OpsMaterials" },
-  { label: "Intelig. Materiales", icon: LineChart, to: "/materiales/inteligencia" },
-  { label: "Aprendizaje BIDAI", icon: Brain,       to: "/aprendizaje-bidai" },
-  { label: "Mapa GPS",       icon: MapPin,        to: "/admin/techmap" },
-  { label: "Notificaciones", icon: Bell,          to: "/admin/notifications" },
-  { label: "Historial",      icon: Clock,         to: "/OpsAudit" },
-  { label: "Tiempos",         icon: Timer,         to: "/admin/tiempos" },
-];
-
-const BIDOS_ITEMS = [
-  { label: "BID OS Hub",   icon: Layers,   to: "/bidos" },
-  { label: "Clientes",     icon: Users,    to: "/bidos/clientes" },
-  { label: "Ciudades",     icon: MapPin,   to: "/bidos/ciudades" },
-  { label: "Proveedores",  icon: Truck,    to: "/bidos/proveedores" },
-  { label: "Compras",      icon: ShoppingCart, to: "/bidos/compras" },
-  { label: "Inventario",   icon: Boxes,    to: "/bidos/inventario" },
-];
+// Cuenta administrativa maestra (misma regla que Layout.jsx).
+const ADMIN_EMAIL = "mantenimientosbid@gmail.com";
 
 function SidebarContent({ user, initial, onNavigate, isArq }) {
   const location = useLocation();
@@ -68,45 +31,37 @@ function SidebarContent({ user, initial, onNavigate, isArq }) {
     refetchInterval: 30000,
   });
 
-  const renderLink = ({ label, icon: Icon, to }) => {
-    const isActive = location.pathname === to || location.pathname.startsWith(to + "/");
-    return (
-      <Link
-        key={to}
-        to={to}
-        onClick={onNavigate}
-        className="flex items-center gap-3 text-sm font-medium transition-all rounded-lg"
-        style={{
-          padding: "10px 16px",
-          borderRadius: 8,
-          backgroundColor: isActive ? "#FFCC16" : "transparent",
-          color: isActive ? "#013144" : "rgba(255,255,255,0.85)",
-          fontWeight: isActive ? 700 : 500,
-        }}
-        onMouseEnter={e => { if (!isActive) e.currentTarget.style.backgroundColor = "rgba(255,255,255,0.08)"; }}
-        onMouseLeave={e => { if (!isActive) e.currentTarget.style.backgroundColor = "transparent"; }}
-      >
-        <Icon className="w-4 h-4 shrink-0" style={{ opacity: isActive ? 1 : 0.7 }} />
-        {label}
-        {to === "/admin/notifications" && unread > 0 && (
-          <span
-            className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full flex items-center justify-center"
-            style={{ backgroundColor: "#EF4444", color: "#fff", fontSize: 10, fontWeight: 700 }}
-          >
-            {unread > 9 ? "9+" : unread}
-          </span>
-        )}
-        {to === "/admin/trabajos-por-asignar" && pendingCount > 0 && (
-          <span
-            className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full flex items-center justify-center"
-            style={{ backgroundColor: "#FFCC16", color: "#013144", fontSize: 10, fontWeight: 800 }}
-          >
-            {pendingCount > 9 ? "9+" : pendingCount}
-          </span>
-        )}
-      </Link>
-    );
-  };
+  const isAdmin = user?.role === "admin" || user?.email === ADMIN_EMAIL;
+
+  // Grupos visibles según el rol real: el arquitecto solo ve lo permitido por
+  // arquitectoScope (misma regla que el guard de rutas).
+  const groups = SIDEBAR_GROUPS
+    .filter((g) => !isArq || !g.adminOnly)
+    .map((g) => ({ ...g, items: g.items.filter((i) => !isArq || isArqPathAllowed(i.to)) }))
+    .filter((g) => g.items.length > 0);
+
+  const matches = (to) => location.pathname === to || location.pathname.startsWith(to + "/");
+  const activeTo = groups
+    .flatMap((g) => g.items)
+    .filter((i) => matches(i.to))
+    .sort((a, b) => b.to.length - a.to.length)[0]?.to;
+
+  const [openGroups, setOpenGroups] = useState(() => {
+    const initialOpen = { general: true };
+    groups.forEach((g) => { if (g.items.some((i) => matches(i.to))) initialOpen[g.id] = true; });
+    return initialOpen;
+  });
+
+  // El grupo de la ruta activa se abre solo.
+  useEffect(() => {
+    groups.forEach((g) => {
+      if (g.items.some((i) => matches(i.to))) {
+        setOpenGroups((prev) => (prev[g.id] ? prev : { ...prev, [g.id]: true }));
+      }
+    });
+  }, [location.pathname]);
+
+  const badges = { notifications: unread, pending: pendingCount };
 
   return (
     <div className="flex flex-col h-full" style={{ backgroundColor: "#013144" }}>
@@ -134,21 +89,31 @@ function SidebarContent({ user, initial, onNavigate, isArq }) {
         </div>
       </div>
 
-      {/* Nav */}
-      <nav className="flex-1 py-3 px-3 space-y-0.5 overflow-y-auto">
-        {(isArq ? [{ label: "Pipeline", icon: TrendingUp, to: "/admin/pipeline" }] : NAV_ITEMS).map(renderLink)}
-
-        {/* Separador Operaciones */}
-        <div className="pt-4 pb-1 px-2">
-          <p style={{ fontSize: 10, color: "rgba(255,255,255,0.4)", letterSpacing: "0.08em", fontWeight: 600 }}>
-            OPERACIONES
-          </p>
+      {/* Selector de perfiles de prueba — solo administradores */}
+      {isAdmin && !isArq && (
+        <div className="px-3 pt-3">
+          <TestProfilesPanel onNavigate={onNavigate} />
         </div>
+      )}
+
+      {/* Nav */}
+      <nav className="flex-1 py-3 px-3 overflow-y-auto">
+        {groups.map((group) => (
+          <SidebarNavGroup
+            key={group.id}
+            group={group}
+            open={!!openGroups[group.id]}
+            onToggle={() => setOpenGroups((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
+            activeTo={activeTo}
+            onNavigate={onNavigate}
+            badges={badges}
+          />
+        ))}
 
         {isArq && (
           <button
             onClick={() => setBidaiOpen(true)}
-            className="w-full flex items-center gap-3 text-sm font-bold transition-all rounded-lg mb-1"
+            className="w-full flex items-center gap-3 text-sm font-bold transition-all rounded-lg mt-3"
             style={{
               padding: "10px 16px",
               borderRadius: 8,
@@ -161,21 +126,6 @@ function SidebarContent({ user, initial, onNavigate, isArq }) {
             <Sparkles className="w-4 h-4 shrink-0" />
             BID AI
           </button>
-        )}
-
-        {OPS_ITEMS.map(renderLink)}
-
-        {!isArq && (
-          <>
-            {/* Separador BID OS */}
-            <div className="pt-4 pb-1 px-2">
-              <p style={{ fontSize: 10, color: "rgba(255,255,255,0.4)", letterSpacing: "0.08em", fontWeight: 600 }}>
-                BID OS
-              </p>
-            </div>
-
-            {BIDOS_ITEMS.map(renderLink)}
-          </>
         )}
       </nav>
 
