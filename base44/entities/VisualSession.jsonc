@@ -1,0 +1,166 @@
+{
+  "name": "VisualSession",
+  "type": "object",
+  "properties": {
+    "visual_project_id": {
+      "type": "string",
+      "description": "ID del VisualProject al que pertenece"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "ID del OpProject asociado"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "zone_name": {
+      "type": "string",
+      "description": "Nombre de la zona del inmueble (ej. Fachada, Sala, Ba\u00f1o principal)"
+    },
+    "zone_description": {
+      "type": "string"
+    },
+    "location_hint": {
+      "type": "string",
+      "description": "Ubicaci\u00f3n dentro del inmueble (piso, ala, referencia)"
+    },
+    "intervention_type": {
+      "type": "string",
+      "enum": [
+        "construccion",
+        "demolicion",
+        "remodelacion",
+        "reparacion"
+      ],
+      "enumColors": [
+        "blue",
+        "red",
+        "purple",
+        "yellow"
+      ],
+      "default": "remodelacion"
+    },
+    "instructions": {
+      "type": "string",
+      "description": "Instrucci\u00f3n en lenguaje natural para BIDAI"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "captura",
+        "edicion",
+        "generada",
+        "aprobada"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "blue",
+        "green"
+      ],
+      "default": "captura"
+    },
+    "active_source_image_id": {
+      "type": "string"
+    },
+    "active_source_image_url": {
+      "type": "string"
+    },
+    "mask_file_url": {
+      "type": "string",
+      "description": "URL de la \u00faltima m\u00e1scara guardada"
+    },
+    "regions_count": {
+      "type": "number",
+      "default": 0
+    },
+    "last_generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "visual_project_id",
+    "zone_name"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -84,7 +84,8 @@ export default function Layout({ children, currentPageName }) {
   const { data: obraAccess } = useObraAccess();
   const isArquitecto = !!obraAccess?.canAccess && obraAccess?.role === "arquitecto";
   const isAdminPage = currentPageName?.startsWith("Admin") || location.pathname.startsWith("/admin") ||
-    location.pathname.startsWith("/Ops") || location.pathname.startsWith("/bidos");
+    location.pathname.startsWith("/Ops") || location.pathname.startsWith("/bidos") ||
+    location.pathname.startsWith("/visual-studio");
   const nav = isAdminPage ? adminNav : clientPrimaryNav;
 
   // Enrutado por rol al entrar: admin -> panel admin; técnico activo -> dashboard del técnico

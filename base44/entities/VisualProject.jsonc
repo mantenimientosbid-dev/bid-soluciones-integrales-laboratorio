@@ -1,0 +1,145 @@
+{
+  "name": "VisualProject",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "Nombre de la propuesta visual"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "ID del OpProject (obra) asociado, si existe"
+    },
+    "order_id": {
+      "type": "string",
+      "description": "ID de la ServiceOrder asociada, si existe"
+    },
+    "lead_id": {
+      "type": "string",
+      "description": "ID del PipelineLead asociado, si existe"
+    },
+    "client_name": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string",
+      "description": "Correo del cliente para darle acceso de lectura a su propuesta"
+    },
+    "property_address": {
+      "type": "string"
+    },
+    "city": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "borrador",
+        "activo",
+        "aprobado",
+        "cerrado"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "green",
+        "purple"
+      ],
+      "default": "borrador"
+    },
+    "cover_image_url": {
+      "type": "string"
+    },
+    "approved_variant_url": {
+      "type": "string",
+      "description": "URL del render aprobado (para comparar contra obra terminada)"
+    },
+    "sessions_count": {
+      "type": "number",
+      "default": 0
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "title"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

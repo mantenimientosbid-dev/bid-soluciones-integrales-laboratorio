@@ -1,0 +1,119 @@
+{
+  "name": "ProgressPhoto",
+  "type": "object",
+  "properties": {
+    "visual_project_id": {
+      "type": "string"
+    },
+    "variant_id": {
+      "type": "string",
+      "description": "Variante aprobada contra la que se compara"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "file_url": {
+      "type": "string"
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "durante",
+        "final"
+      ],
+      "enumColors": [
+        "yellow",
+        "green"
+      ],
+      "default": "durante"
+    },
+    "note": {
+      "type": "string"
+    },
+    "taken_by_name": {
+      "type": "string"
+    },
+    "taken_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "visual_project_id",
+    "file_url"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

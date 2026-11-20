@@ -14,6 +14,7 @@ const ACTIVE_MODULES = [
   { key: "materiales",  label: "Materiales",    desc: "Catálogo maestro",            icon: Package,    to: "/bidos/materiales" },
   { key: "compras",     label: "Compras",       desc: "Órdenes de compra",          icon: ShoppingCart, to: "/bidos/compras" },
   { key: "inventario",  label: "Inventario",    desc: "Existencias por ciudad",      icon: Boxes,      to: "/bidos/inventario" },
+  { key: "visual",      label: "Visual Studio AI", desc: "Simulación visual con IA", icon: Sparkles,   to: "/visual-studio" },
 ];
 
 const COMING_SOON = [

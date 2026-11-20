@@ -1,0 +1,210 @@
+{
+  "name": "VisualVariant",
+  "type": "object",
+  "properties": {
+    "visual_session_id": {
+      "type": "string"
+    },
+    "visual_project_id": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "variant_label": {
+      "type": "string",
+      "description": "Ej. Propuesta A"
+    },
+    "image_url": {
+      "type": "string",
+      "description": "Render generado por IA"
+    },
+    "source_image_url": {
+      "type": "string",
+      "description": "Fotograf\u00eda original usada"
+    },
+    "mask_url": {
+      "type": "string"
+    },
+    "intervention_type": {
+      "type": "string",
+      "enum": [
+        "construccion",
+        "demolicion",
+        "remodelacion",
+        "reparacion"
+      ],
+      "enumColors": [
+        "blue",
+        "red",
+        "purple",
+        "yellow"
+      ]
+    },
+    "instructions": {
+      "type": "string"
+    },
+    "materials": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "color_hex": {
+            "type": "string"
+          },
+          "finish": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "preserve_items": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "measurements": {
+      "type": "object",
+      "properties": {
+        "width_m": {
+          "type": "number"
+        },
+        "height_m": {
+          "type": "number"
+        },
+        "depth_m": {
+          "type": "number"
+        }
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "aprobada",
+        "rechazada",
+        "archivada"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "red",
+        "gray"
+      ],
+      "default": "pendiente"
+    },
+    "model": {
+      "type": "string"
+    },
+    "prompt": {
+      "type": "string"
+    },
+    "generation_round": {
+      "type": "number",
+      "default": 1
+    },
+    "approved_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "approved_by_name": {
+      "type": "string"
+    },
+    "cotizacion_id": {
+      "type": "string",
+      "description": "ID de la Cotizacion generada desde esta propuesta"
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "visual_session_id",
+    "variant_label",
+    "image_url"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

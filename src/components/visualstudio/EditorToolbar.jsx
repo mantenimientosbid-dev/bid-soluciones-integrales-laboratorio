@@ -1,0 +1,91 @@
+import React from "react";
+import { Hand, Brush, Square, Pentagon, Slash, MousePointer2, Eraser, Undo2, Redo2, Trash2 } from "lucide-react";
+import { REGION_TYPES } from "@/lib/visualStudio";
+
+const TOOLS = [
+  { key: "pincel", label: "Pincel", icon: Brush },
+  { key: "rect", label: "Rectángulo", icon: Square },
+  { key: "poligono", label: "Polígono", icon: Pentagon },
+  { key: "linea", label: "Línea", icon: Slash },
+  { key: "seleccionar", label: "Mover zona", icon: MousePointer2 },
+  { key: "borrar", label: "Borrar", icon: Eraser },
+  { key: "mover", label: "Desplazar", icon: Hand },
+];
+
+export default function EditorToolbar({
+  tool, setTool, regionType, setRegionType,
+  canUndo, canRedo, onUndo, onRedo, selectedIndex, onDeleteSelected,
+}) {
+  return (
+    <div className="bg-white rounded-2xl border border-gray-200 p-3 space-y-3">
+      <div>
+        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Tipo de marca</p>
+        <div className="flex flex-wrap gap-1.5">
+          {REGION_TYPES.map((t) => {
+            const active = regionType === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setRegionType(t.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${active ? "text-white" : "text-gray-600 bg-white"}`}
+                style={active ? { backgroundColor: t.color, borderColor: t.color } : { borderColor: "#E5E7EB" }}
+                title={t.hint}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div>
+        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Herramienta</p>
+        <div className="grid grid-cols-4 gap-1.5">
+          {TOOLS.map((t) => {
+            const active = tool === t.key;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTool(t.key)}
+                className={`flex flex-col items-center gap-1 py-2 rounded-xl border text-[10px] font-semibold transition-colors ${active ? "border-transparent text-white" : "border-gray-200 text-gray-600 bg-white hover:bg-gray-50"}`}
+                style={active ? { backgroundColor: "#013144" } : undefined}
+              >
+                <t.icon className="w-4 h-4" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onUndo}
+          disabled={!canUndo}
+          className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 disabled:opacity-40"
+        >
+          <Undo2 className="w-4 h-4" /> Deshacer
+        </button>
+        <button
+          type="button"
+          onClick={onRedo}
+          disabled={!canRedo}
+          className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 disabled:opacity-40"
+        >
+          <Redo2 className="w-4 h-4" /> Rehacer
+        </button>
+        <button
+          type="button"
+          onClick={onDeleteSelected}
+          disabled={selectedIndex < 0}
+          className="flex items-center justify-center gap-1 py-2 px-3 rounded-lg border border-red-200 text-xs font-semibold text-red-600 disabled:opacity-40"
+        >
+          <Trash2 className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}

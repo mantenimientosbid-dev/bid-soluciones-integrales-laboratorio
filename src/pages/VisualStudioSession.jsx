@@ -1,0 +1,651 @@
+import React, { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { base44 } from "@/api/base44Client";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useToast } from "@/components/ui/use-toast";
+import { ChevronLeft, Loader2, Save, AlertTriangle, CheckCircle2, ExternalLink, Layers } from "lucide-react";
+import CanvasEditor from "@/components/visualstudio/CanvasEditor";
+import EditorToolbar from "@/components/visualstudio/EditorToolbar";
+import SourceStrip from "@/components/visualstudio/SourceStrip";
+import InterventionPanel from "@/components/visualstudio/InterventionPanel";
+import VariantsPanel from "@/components/visualstudio/VariantsPanel";
+import BeforeAfter from "@/components/visualstudio/BeforeAfter";
+import ProgressPanel from "@/components/visualstudio/ProgressPanel";
+import { renderMaskDataUrl, dataUrlToFile, regionSummary } from "@/lib/visualStudio";
+
+function imageSize(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    img.onerror = () => resolve({ width: 0, height: 0 });
+    img.src = url;
+  });
+}
+
+export default function VisualStudioSession() {
+  const sessionId = new URLSearchParams(window.location.search).get("id");
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  const [tool, setTool] = useState("pincel");
+  const [regionType, setRegionType] = useState("remodelacion");
+  const [regions, setRegions] = useState([]);
+  const [selectedIndex, setSelectedIndex] = useState(-1);
+  const [undoStack, setUndoStack] = useState([]);
+  const [redoStack, setRedoStack] = useState([]);
+  const [activeImageId, setActiveImageId] = useState("");
+  const [uploadingSource, setUploadingSource] = useState(false);
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [savingRegions, setSavingRegions] = useState(false);
+  const [savedAt, setSavedAt] = useState("");
+
+  const [interventionType, setInterventionType] = useState("remodelacion");
+  const [instructions, setInstructions] = useState("");
+  const [materials, setMaterials] = useState([]);
+  const [measurements, setMeasurements] = useState({ width_m: 0, height_m: 0, depth_m: 0 });
+  const [preserve, setPreserve] = useState("");
+  const [bidaiLoading, setBidaiLoading] = useState(false);
+  const [hints, setHints] = useState([]);
+  const [generating, setGenerating] = useState(false);
+  const [error, setError] = useState("");
+
+  const [busyId, setBusyId] = useState("");
+  const [compare, setCompare] = useState(null);
+  const [approveTarget, setApproveTarget] = useState(null);
+  const [quoteResult, setQuoteResult] = useState(null);
+
+  const loadedImageRef = useRef("");
+
+  const { data: session } = useQuery({
+    queryKey: ["visual-session", sessionId],
+    queryFn: () => base44.entities.VisualSession.filter({ id: sessionId }).then((r) => r[0]),
+    enabled: !!sessionId,
+  });
+
+  const { data: project } = useQuery({
+    queryKey: ["visual-project", session?.visual_project_id],
+    queryFn: () => base44.entities.VisualProject.filter({ id: session.visual_project_id }).then((r) => r[0]),
+    enabled: !!session?.visual_project_id,
+  });
+
+  const { data: images = [] } = useQuery({
+    queryKey: ["visual-sources", sessionId],
+    queryFn: () => base44.entities.SourceImage.filter({ visual_session_id: sessionId }, "-created_date"),
+    enabled: !!sessionId,
+  });
+
+  const { data: variants = [] } = useQuery({
+    queryKey: ["visual-variants", sessionId],
+    queryFn: () => base44.entities.VisualVariant.filter({ visual_session_id: sessionId }, "-created_date"),
+    enabled: !!sessionId,
+  });
+
+  const { data: photos = [] } = useQuery({
+    queryKey: ["visual-progress", project?.id],
+    queryFn: () => base44.entities.ProgressPhoto.filter({ visual_project_id: project.id }, "-created_date"),
+    enabled: !!project?.id,
+  });
+
+  const activeImage = images.find((i) => i.id === activeImageId) || images[0];
+  const approvedVariant = variants.find((v) => v.status === "aprobada");
+
+  useEffect(() => {
+    if (!session) return;
+    setInterventionType(session.intervention_type || "remodelacion");
+    setInstructions((prev) => prev || session.instructions || "");
+    if (!activeImageId) {
+      setActiveImageId(session.active_source_image_id || "");
+    }
+  }, [session]);
+
+  useEffect(() => {
+    if (activeImage && activeImage.id !== loadedImageRef.current) {
+      loadedImageRef.current = activeImage.id;
+      setActiveImageId(activeImage.id);
+      base44.entities.EditRegion
+        .filter({ visual_session_id: sessionId, source_image_id: activeImage.id }, "order_index")
+        .then((rows) => {
+          setRegions(rows.map((r) => ({ type: r.type, shape: r.shape, points: r.points || [], label: r.label || "" })));
+          setUndoStack([]);
+          setRedoStack([]);
+          setSelectedIndex(-1);
+        });
+    }
+  }, [activeImage, sessionId]);
+
+  const applyRegions = (next, live = false) => {
+    if (!live) {
+      setUndoStack((s) => [...s, regions]);
+      setRedoStack([]);
+      setSelectedIndex(-1);
+    }
+    setRegions(next);
+  };
+
+  const beginDrag = () => {
+    setUndoStack((s) => [...s, regions]);
+    setRedoStack([]);
+  };
+
+  const undo = () => {
+    if (!undoStack.length) return;
+    const prev = undoStack[undoStack.length - 1];
+    setRedoStack((s) => [...s, regions]);
+    setUndoStack((s) => s.slice(0, -1));
+    setRegions(prev);
+  };
+
+  const redo = () => {
+    if (!redoStack.length) return;
+    const next = redoStack[redoStack.length - 1];
+    setUndoStack((s) => [...s, regions]);
+    setRedoStack((s) => s.slice(0, -1));
+    setRegions(next);
+  };
+
+  const deleteSelected = () => {
+    if (selectedIndex < 0) return;
+    applyRegions(regions.filter((_, i) => i !== selectedIndex));
+  };
+
+  const uploadFiles = async (files) => {
+    setUploadingSource(true);
+    try {
+      const user = await base44.auth.me().catch(() => null);
+      const created = [];
+      for (const file of files) {
+        const up = await base44.integrations.Core.UploadFile({ file });
+        const dims = await imageSize(up.file_url);
+        const record = await base44.entities.SourceImage.create({
+          visual_session_id: sessionId,
+          visual_project_id: session?.visual_project_id || "",
+          client_email: session?.client_email || "",
+          file_url: up.file_url,
+          width: dims.width,
+          height: dims.height,
+          angle_label: images.length + created.length === 0 ? "Vista principal" : `Ángulo ${images.length + created.length + 1}`,
+          captured_by_name: user?.full_name || user?.email || "",
+          captured_at: new Date().toISOString(),
+          is_original: true,
+          version: 1,
+        });
+        created.push(record);
+      }
+      queryClient.invalidateQueries({ queryKey: ["visual-sources", sessionId] });
+      const first = created[0];
+      if (first) {
+        setActiveImageId(first.id);
+        loadedImageRef.current = "";
+        await base44.entities.VisualSession.update(sessionId, {
+          active_source_image_id: first.id,
+          active_source_image_url: first.file_url,
+          status: session?.status === "captura" ? "edicion" : session?.status,
+        });
+        queryClient.invalidateQueries({ queryKey: ["visual-session", sessionId] });
+        if (project && !project.cover_image_url) {
+          await base44.entities.VisualProject.update(project.id, { cover_image_url: first.file_url });
+          queryClient.invalidateQueries({ queryKey: ["visual-project", project.id] });
+        }
+      }
+    } catch (e) {
+      setError(e?.message || "No se pudieron subir las fotografías.");
+    } finally {
+      setUploadingSource(false);
+    }
+  };
+
+  const saveRegions = async () => {
+    if (!activeImage) return { maskUrl: session?.mask_file_url || "", image: null };
+    setSavingRegions(true);
+    try {
+      const maskData = renderMaskDataUrl(regions, activeImage.width || 1200, activeImage.height || 900);
+      const maskFile = dataUrlToFile(maskData, `mascara-${sessionId}.png`);
+      const up = await base44.integrations.Core.UploadFile({ file: maskFile });
+
+      await base44.entities.EditRegion.deleteMany({ visual_session_id: sessionId, source_image_id: activeImage.id });
+      if (regions.length) {
+        await base44.entities.EditRegion.bulkCreate(regions.map((r, i) => ({
+          visual_session_id: sessionId,
+          source_image_id: activeImage.id,
+          client_email: session?.client_email || "",
+          type: r.type,
+          shape: r.shape,
+          points: r.points,
+          label: r.label || "",
+          order_index: i,
+        })));
+      }
+      await base44.entities.VisualSession.update(sessionId, {
+        mask_file_url: up.file_url,
+        regions_count: regions.length,
+        active_source_image_id: activeImage.id,
+        active_source_image_url: activeImage.file_url,
+        intervention_type: interventionType,
+        instructions,
+        status: session?.status === "captura" ? "edicion" : session?.status,
+      });
+      setSavedAt(new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" }));
+      queryClient.invalidateQueries({ queryKey: ["visual-session", sessionId] });
+      return { maskUrl: up.file_url, image: activeImage };
+    } finally {
+      setSavingRegions(false);
+    }
+  };
+
+  const handleSave = async () => {
+    try {
+      await saveRegions();
+      toast({ title: "Zona guardada", description: `${regions.length} marca(s) y su máscara quedaron guardadas.` });
+    } catch (e) {
+      setError(e?.message || "No se pudo guardar la zona.");
+    }
+  };
+
+  const handleBidai = async () => {
+    setBidaiLoading(true);
+    setError("");
+    try {
+      const res = await base44.functions.invoke("visualStudioBidai", {
+        instructions,
+        intervention_type: interventionType,
+      });
+      const data = res?.data ?? res;
+      if (data?.error) throw new Error(data.error);
+      setInterventionType(data.intervention_type || interventionType);
+      if (data.materials?.length) {
+        setMaterials(data.materials.map((m) => ({ name: m.name, color_hex: m.color_hex || "#9CA3AF", finish: m.finish || "" })));
+      }
+      if (data.preserve?.length) setPreserve(data.preserve.join(", "));
+      setMeasurements({
+        width_m: data.measurements?.width_m || 0,
+        height_m: data.measurements?.height_m || 0,
+        depth_m: data.measurements?.depth_m || 0,
+      });
+      setHints(data.missing_info || []);
+      if (data.work_description && data.work_description !== instructions) {
+        setInstructions((prev) => (prev.trim() ? prev : data.work_description));
+      }
+    } catch (e) {
+      setError(e?.response?.data?.error || e?.message || "BIDAI no pudo interpretar la instrucción.");
+    } finally {
+      setBidaiLoading(false);
+    }
+  };
+
+  const handleGenerate = async () => {
+    if (!activeImage) {
+      setError("Sube una fotografía antes de generar.");
+      return;
+    }
+    if (!regions.length) {
+      setError("Marca al menos una zona sobre la fotografía.");
+      return;
+    }
+    if (!instructions.trim()) {
+      setError("Escribe qué quieres cambiar.");
+      return;
+    }
+    setGenerating(true);
+    setError("");
+    try {
+      const saved = await saveRegions();
+      if (!saved.maskUrl) throw new Error("No se pudo preparar la máscara de edición.");
+
+      const summary = regionSummary(regions);
+      const variantLabel = `Propuesta ${String.fromCharCode(65 + variants.length)}`;
+      const res = await base44.functions.invoke("visualStudioGenerar", {
+        session_id: sessionId,
+        visual_project_id: session?.visual_project_id || "",
+        client_email: session?.client_email || "",
+        source_image_url: activeImage.file_url,
+        mask_url: saved.maskUrl,
+        intervention_type: interventionType,
+        instructions,
+        materials,
+        preserve: preserve.split(",").map((s) => s.trim()).filter(Boolean),
+        measurements,
+        variant_label: variantLabel,
+        zone: session?.zone_name || "",
+      });
+      const data = res?.data ?? res;
+      if (data?.error) {
+        throw new Error(data.detail ? `${data.error}: ${data.detail}` : data.error);
+      }
+      await base44.entities.VisualSession.update(sessionId, {
+        status: "generada",
+        last_generated_at: new Date().toISOString(),
+        regions_count: summary.total,
+      });
+      queryClient.invalidateQueries({ queryKey: ["visual-variants", sessionId] });
+      queryClient.invalidateQueries({ queryKey: ["visual-session", sessionId] });
+      toast({ title: "Visualización generada", description: `${variantLabel} lista para comparar y aprobar.` });
+    } catch (e) {
+      setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo generar la visualización.");
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const confirmApprove = async () => {
+    const v = approveTarget;
+    if (!v) return;
+    setBusyId(v.id);
+    try {
+      const user = await base44.auth.me().catch(() => null);
+      await base44.entities.VisualVariant.update(v.id, {
+        status: "aprobada",
+        approved_at: new Date().toISOString(),
+        approved_by_name: user?.full_name || user?.email || "",
+      });
+      await base44.entities.VisualApproval.create({
+        visual_variant_id: v.id,
+        visual_project_id: v.visual_project_id || "",
+        client_email: v.client_email || "",
+        decision: "aprobada",
+        approved_by_name: user?.full_name || user?.email || "",
+        approved_by_email: user?.email || "",
+        approved_by_role: user?.role || "user",
+        decided_at: new Date().toISOString(),
+      });
+      if (project) {
+        await base44.entities.VisualProject.update(project.id, {
+          status: "aprobado",
+          approved_variant_url: v.image_url,
+          cover_image_url: project.cover_image_url || v.source_image_url || v.image_url,
+        });
+        queryClient.invalidateQueries({ queryKey: ["visual-project", project.id] });
+      }
+      await base44.entities.VisualSession.update(sessionId, { status: "aprobada" });
+      queryClient.invalidateQueries({ queryKey: ["visual-variants", sessionId] });
+      queryClient.invalidateQueries({ queryKey: ["visual-session", sessionId] });
+      setApproveTarget(null);
+      toast({ title: "Propuesta aprobada", description: `${v.variant_label} queda como referencia de la obra.` });
+    } catch (e) {
+      setError(e?.message || "No se pudo aprobar la propuesta.");
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const duplicateVariant = async (v) => {
+    setBusyId(v.id);
+    try {
+      await base44.entities.VisualVariant.create({
+        visual_session_id: v.visual_session_id,
+        visual_project_id: v.visual_project_id || "",
+        client_email: v.client_email || "",
+        variant_label: `${v.variant_label} (copia)`,
+        image_url: v.image_url,
+        source_image_url: v.source_image_url,
+        mask_url: v.mask_url || "",
+        intervention_type: v.intervention_type,
+        instructions: v.instructions || "",
+        materials: v.materials || [],
+        preserve_items: v.preserve_items || [],
+        measurements: v.measurements || {},
+        status: "pendiente",
+        model: v.model || "automatic",
+        prompt: v.prompt || "",
+        generation_round: (v.generation_round || 1) + 1,
+      });
+      queryClient.invalidateQueries({ queryKey: ["visual-variants", sessionId] });
+      toast({ title: "Variante duplicada", description: "Ajusta la instrucción y vuelve a generar." });
+    } catch (e) {
+      setError(e?.message || "No se pudo duplicar la variante.");
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const deleteVariant = async (v) => {
+    setBusyId(v.id);
+    try {
+      await base44.entities.VisualVariant.delete(v.id);
+      queryClient.invalidateQueries({ queryKey: ["visual-variants", sessionId] });
+    } catch (e) {
+      setError(e?.message || "No se pudo eliminar la variante.");
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const requestQuote = async (v) => {
+    setBusyId(v.id);
+    try {
+      const res = await base44.functions.invoke("visualStudioCotizacion", { variant_id: v.id });
+      const data = res?.data ?? res;
+      if (data?.error) throw new Error(data.error);
+      setQuoteResult(data);
+      queryClient.invalidateQueries({ queryKey: ["visual-variants", sessionId] });
+      toast({ title: "Solicitud de cotización creada", description: `Folio ${data.folio}` });
+    } catch (e) {
+      setError(e?.response?.data?.error || e?.message || "No se pudo crear la cotización.");
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const uploadPhotos = async (files, stage) => {
+    setUploadingPhotos(true);
+    try {
+      const user = await base44.auth.me().catch(() => null);
+      for (const file of files) {
+        const up = await base44.integrations.Core.UploadFile({ file });
+        await base44.entities.ProgressPhoto.create({
+          visual_project_id: project?.id || "",
+          variant_id: approvedVariant?.id || "",
+          client_email: session?.client_email || "",
+          file_url: up.file_url,
+          stage,
+          taken_by_name: user?.full_name || user?.email || "",
+          taken_at: new Date().toISOString(),
+        });
+      }
+      queryClient.invalidateQueries({ queryKey: ["visual-progress", project?.id] });
+      toast({ title: stage === "final" ? "Fotografía final registrada" : "Avance registrado" });
+    } catch (e) {
+      setError(e?.message || "No se pudo subir la fotografía.");
+    } finally {
+      setUploadingPhotos(false);
+    }
+  };
+
+  if (!sessionId) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F4F6F8]">
+        <Link to="/visual-studio" className="text-sm font-bold text-[#013144]">Abrir BID Visual Studio AI</Link>
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <div className="min-h-screen flex items-center justify-center bg-[#F4F6F8]"><Loader2 className="w-6 h-6 animate-spin text-gray-400" /></div>;
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F4F6F8] pb-24">
+      <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-4">
+        <div className="flex items-center gap-2 mb-3">
+          <Link to="/visual-studio" className="flex items-center gap-1 text-xs font-semibold text-gray-500">
+            <ChevronLeft className="w-4 h-4" /> Visual Studio
+          </Link>
+        </div>
+
+        <div className="mb-3">
+          <h1 className="text-lg sm:text-xl font-extrabold text-gray-900 leading-tight">{session.zone_name}</h1>
+          <p className="text-xs text-gray-500">
+            {project?.title || "Propuesta visual"}{project?.property_address ? ` · ${project.property_address}` : ""}
+          </p>
+        </div>
+
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_380px] gap-3 items-start">
+          {/* Editor */}
+          <div className="space-y-3">
+            <SourceStrip
+              images={images}
+              activeId={activeImage?.id || ""}
+              uploading={uploadingSource}
+              onSelect={(img) => setActiveImageId(img.id)}
+              onAdd={uploadFiles}
+            />
+
+            {activeImage ? (
+              <>
+                <CanvasEditor
+                  imageUrl={activeImage.file_url}
+                  regions={regions}
+                  tool={tool}
+                  regionType={regionType}
+                  selectedIndex={selectedIndex}
+                  onSelect={setSelectedIndex}
+                  onChange={applyRegions}
+                  onBeginDrag={beginDrag}
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] text-gray-500">
+                    {regions.length} marca(s){savedAt ? ` · guardado ${savedAt}` : ""}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={savingRegions}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#013144] disabled:opacity-50"
+                  >
+                    {savingRegions ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Guardar zona
+                  </button>
+                </div>
+                <EditorToolbar
+                  tool={tool}
+                  setTool={setTool}
+                  regionType={regionType}
+                  setRegionType={setRegionType}
+                  canUndo={undoStack.length > 0}
+                  canRedo={redoStack.length > 0}
+                  onUndo={undo}
+                  onRedo={redo}
+                  selectedIndex={selectedIndex}
+                  onDeleteSelected={deleteSelected}
+                />
+              </>
+            ) : (
+              <div className="bg-white rounded-2xl border border-gray-200 p-6 text-center">
+                <Layers className="w-7 h-7 text-gray-300 mx-auto mb-2" />
+                <p className="text-sm font-bold text-gray-700">Captura la zona a intervenir</p>
+                <p className="text-xs text-gray-500 mt-1">Toma una foto con la cámara o sube una imagen existente.</p>
+              </div>
+            )}
+          </div>
+
+          {/* Paneles */}
+          <div className="space-y-3">
+            {quoteResult && (
+              <div className="rounded-2xl bg-green-50 border border-green-200 p-3">
+                <p className="flex items-center gap-1.5 text-xs font-bold text-green-800">
+                  <CheckCircle2 className="w-4 h-4" /> Cotización {quoteResult.folio} creada
+                </p>
+                <a href={quoteResult.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[11px] font-bold text-green-700 mt-1 underline">
+                  Ver cotización <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            )}
+
+            <InterventionPanel
+              interventionType={interventionType}
+              setInterventionType={setInterventionType}
+              instructions={instructions}
+              setInstructions={setInstructions}
+              materials={materials}
+              setMaterials={setMaterials}
+              measurements={measurements}
+              setMeasurements={setMeasurements}
+              preserve={preserve}
+              setPreserve={setPreserve}
+              onBidai={handleBidai}
+              bidaiLoading={bidaiLoading}
+              bidaiHints={hints}
+              onGenerate={handleGenerate}
+              generating={generating}
+              canGenerate={!!activeImage && regions.length > 0 && instructions.trim().length > 0}
+              error={error}
+              hasRegions={regions.length > 0}
+            />
+
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Variantes ({variants.length})</p>
+              <VariantsPanel
+                variants={variants}
+                busyId={busyId}
+                onApprove={setApproveTarget}
+                onDuplicate={duplicateVariant}
+                onDelete={deleteVariant}
+                onQuote={requestQuote}
+                onCompare={(v) => setCompare({ beforeUrl: v.source_image_url, afterUrl: v.image_url, beforeLabel: "Original", afterLabel: v.variant_label })}
+              />
+            </div>
+
+            <ProgressPanel
+              project={project}
+              session={session}
+              approvedVariant={approvedVariant}
+              photos={photos}
+              uploading={uploadingPhotos}
+              onUpload={uploadPhotos}
+              onCompare={setCompare}
+            />
+
+            <div className="flex items-start gap-2 rounded-2xl bg-amber-50 border border-amber-200 p-3">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <p className="text-[10px] leading-snug text-amber-800">
+                Visualización conceptual. El resultado final puede variar y está sujeto a validación técnica, materiales, medidas y condiciones de obra. No es un plano ni una representación dimensionalmente exacta.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <Dialog open={!!compare} onOpenChange={(o) => !o && setCompare(null)}>
+        <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Comparador</DialogTitle></DialogHeader>
+          {compare && (
+            <BeforeAfter
+              beforeUrl={compare.beforeUrl}
+              afterUrl={compare.afterUrl}
+              beforeLabel={compare.beforeLabel}
+              afterLabel={compare.afterLabel}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!approveTarget} onOpenChange={(o) => !o && setApproveTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Aprobar propuesta</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            {approveTarget && <img src={approveTarget.image_url} alt={approveTarget.variant_label} className="w-full rounded-xl" />}
+            <p className="text-sm text-gray-700">
+              Confirmas <strong>{approveTarget?.variant_label}</strong> como propuesta aprobada. Quedará vinculada al proyecto para compararla con la obra terminada.
+            </p>
+            <p className="text-[11px] text-gray-500">
+              Visualización conceptual sujeta a validación técnica, materiales, medidas y condiciones de obra.
+            </p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setApproveTarget(null)} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600">
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={confirmApprove}
+                disabled={busyId === approveTarget?.id}
+                className="flex-1 py-2.5 rounded-xl text-sm font-bold text-white disabled:opacity-60"
+                style={{ backgroundColor: "#2E9E5B" }}
+              >
+                Aprobar diseño
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,173 @@
+{
+  "name": "EditRegion",
+  "type": "object",
+  "properties": {
+    "visual_session_id": {
+      "type": "string"
+    },
+    "source_image_id": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "construccion",
+        "demolicion",
+        "remodelacion",
+        "reparacion",
+        "conservar"
+      ],
+      "enumColors": [
+        "blue",
+        "red",
+        "purple",
+        "yellow",
+        "green"
+      ],
+      "default": "remodelacion"
+    },
+    "shape": {
+      "type": "string",
+      "enum": [
+        "brush",
+        "rect",
+        "polygon",
+        "line"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "purple",
+        "yellow"
+      ],
+      "default": "brush"
+    },
+    "points": {
+      "type": "array",
+      "description": "Coordenadas normalizadas (0 a 1) relativas a la imagen original",
+      "items": {
+        "type": "object",
+        "properties": {
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "label": {
+      "type": "string",
+      "description": "Nombre de la zona o elemento marcado"
+    },
+    "material": {
+      "type": "string"
+    },
+    "color_hex": {
+      "type": "string"
+    },
+    "width_m": {
+      "type": "number",
+      "description": "Medida declarada por el usuario (ancho)"
+    },
+    "height_m": {
+      "type": "number",
+      "description": "Medida declarada por el usuario (alto)"
+    },
+    "depth_m": {
+      "type": "number",
+      "description": "Medida declarada por el usuario (profundidad)"
+    },
+    "order_index": {
+      "type": "number",
+      "default": 0
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "visual_session_id",
+    "type",
+    "shape",
+    "points"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,9 +1,9 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Camera, ArrowRight, Zap, Shield, Tag,
-  DoorOpen, Palette, Bolt, Droplets, Home, Leaf, Sparkles, Plus
+  DoorOpen, Palette, Bolt, Droplets, Home, Leaf, Sparkles, Plus, Layers
 } from "lucide-react";
 import HomeButton from "../components/HomeButton";
 
@@ -94,6 +94,14 @@ export default function HomeScanLanding() {
                 <ArrowRight className="w-5 h-5" />
               </button>
               <p className="text-center text-xs text-gray-500 mt-3">Sin tarjeta requerida · 100% gratis</p>
+
+              <Link
+                to="/visual-studio"
+                className="mt-3 w-full h-12 rounded-2xl border border-white/15 text-white/80 text-sm font-semibold flex items-center justify-center gap-2 hover:bg-white/5 transition-all"
+              >
+                <Layers className="w-4 h-4" />
+                Visualizar una remodelación antes de contratar
+              </Link>
             </div>
 
             {/* Features */}

@@ -13,7 +13,7 @@ import OpsBitacora from "@/components/ops/OpsBitacora";
 import ReportesVisitaList from "@/components/arquitecto/ReportesVisitaList";
 import TabDocumentos from "@/components/ops/TabDocumentos";
 import AvisoAnalisisBidai from "@/components/ops/AvisoAnalisisBidai";
-import { Truck } from "lucide-react";
+import { Truck, Sparkles } from "lucide-react";
 
 const TABS = ["Etapas", "Personal", "Materiales", "Costos", "Documentos", "Expediente", "Bitácora"];
 
@@ -78,9 +78,12 @@ export default function OpsProjectDetail() {
       <AdminSidebar />
       <main className="flex-1 md:ml-[220px] pt-16 md:pt-0 overflow-auto">
         <ProjectHeader project={project} onUpdate={invalidate} />
-        <div className="px-6 pt-3">
+        <div className="px-6 pt-3 flex flex-wrap gap-2">
           <button onClick={() => navigate(`/cotizacion-proveedores?project_id=${projectId}`)} className="flex items-center gap-2 px-3 py-2 rounded-xl font-bold text-sm" style={{ backgroundColor: "#013144", color: "#FFCC16", minHeight: 40 }}>
             <Truck className="w-4 h-4" /> Cotizar materiales con proveedores
+          </button>
+          <button onClick={() => navigate(`/visual-studio?project_id=${projectId}`)} className="flex items-center gap-2 px-3 py-2 rounded-xl font-bold text-sm bg-white border border-gray-200" style={{ color: "#013144", minHeight: 40 }}>
+            <Sparkles className="w-4 h-4" /> Visual Studio AI
           </button>
         </div>
 
