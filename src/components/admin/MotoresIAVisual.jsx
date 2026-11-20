@@ -105,6 +105,15 @@ export default function MotoresIAVisual() {
             {data.credentials?.comfyui_api_key ? "✓" : "—"}
           </Row>
 
+          {!(data.credentials?.comfyui_base_url && data.credentials?.comfyui_api_key) && (
+            <p className="text-[11px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-2">
+              Sin servidor externo la app trabaja con el motor Base44. Mientras no se conecte,
+              «Eliminar» es aproximado y no reconstruye el muro. Para habilitarlo: guarda
+              COMFYUI_BASE_URL y COMFYUI_API_KEY en los secretos del backend y registra la
+              configuración del motor visual con proveedor ComfyUI.
+            </p>
+          )}
+
           <div className="mt-4">
             <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Operaciones y modelo</p>
             <div className="space-y-1.5">
