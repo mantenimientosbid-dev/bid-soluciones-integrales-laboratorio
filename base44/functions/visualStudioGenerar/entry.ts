@@ -5,7 +5,7 @@ import {
 } from '../../shared/visualStudioAccess.js';
 import {
   loadEngineConfig, submitJob, OPERATIONS, OPERATION_BY_INTERVENTION, INTERVENTION_BY_OPERATION,
-  providerSupportsOperation, OPERATIONS_BY_PROVIDER, OPERATION_LABELS,
+  operationRoute, OPERATIONS_BY_PROVIDER, OPERATION_LABELS,
 } from '../../shared/visualEngine/index.js';
 import { storePrivateImage, variantPayloadFromJob } from '../../shared/visualEngine/result.js';
 import { checkGenerationQuota } from '../../shared/visualEngine/quota.js';
@@ -89,25 +89,31 @@ export default async function (req) {
     if (!engine.enabled) {
       return Response.json({ error: 'El motor de IA visual está desactivado en Configuración.' }, { status: 503 });
     }
-    if (!engine.configured) {
-      const detail = engine.provider === 'replicate_api'
-        ? 'Falta el secreto REPLICATE_API_TOKEN. Mientras tanto, usa el motor Base44.'
-        : 'Faltan los secretos COMFYUI_BASE_URL y COMFYUI_API_KEY. Mientras tanto, usa el motor Base44.';
+
+    // Enrutamiento híbrido: cada operación tiene su propio proveedor.
+    // Eliminar → Replicate (máscara binaria real); Construir, Acabados y Reparar
+    // → motor Base44. Si el proveedor de la operación falla, el error se devuelve
+    // tal cual: no se reenvía a otro motor ni se consumen créditos adicionales.
+    const route = operationRoute(engine, operation);
+
+    // Cada motor declara sus operaciones reales. Replicate solo ejecuta Eliminar.
+    if (!route.supported) {
       return Response.json({
-        error: 'El motor externo no está configurado todavía.',
-        detail,
-        provider: engine.provider,
-      }, { status: 503 });
+        error: 'Esta operación no está habilitada en el motor asignado.',
+        detail: `${OPERATION_LABELS[operation] || operation} usa ${route.provider}, que solo ejecuta: ${(OPERATIONS_BY_PROVIDER[route.provider] || []).map((key) => OPERATION_LABELS[key] || key).join(', ')}.`,
+        provider: route.provider,
+      }, { status: 400 });
     }
 
-    // Cada motor declara sus operaciones reales. Replicate arranca solo con
-    // Eliminar: no se envían construcciones ni acabados a este proveedor.
-    if (!providerSupportsOperation(engine.provider, operation)) {
+    if (!route.configured) {
+      const detail = route.provider === 'replicate_api'
+        ? 'Falta el secreto REPLICATE_API_TOKEN. La eliminación con máscara real no puede ejecutarse hasta que se configure.'
+        : 'Faltan los secretos COMFYUI_BASE_URL y COMFYUI_API_KEY.';
       return Response.json({
-        error: 'Esta operación no está habilitada en el motor activo.',
-        detail: `El motor activo solo ejecuta: ${(OPERATIONS_BY_PROVIDER[engine.provider] || []).map((key) => OPERATION_LABELS[key] || key).join(', ')}.`,
-        provider: engine.provider,
-      }, { status: 400 });
+        error: 'El motor asignado a esta operación no está configurado todavía.',
+        detail,
+        provider: route.provider,
+      }, { status: 503 });
     }
 
     // Control de créditos: un trabajo activo por sesión.
@@ -124,7 +130,7 @@ export default async function (req) {
     }
 
     // Cuota y gasto: se revisan ANTES de enviar nada al proveedor.
-    const quota = await checkGenerationQuota({ sr, user, config: engine, provider: engine.provider });
+    const quota = await checkGenerationQuota({ sr, user, config: engine, provider: route.provider });
     if (!quota.allowed) {
       return Response.json(
         { error: quota.message, code: quota.code, usage: quota.usage },
@@ -133,7 +139,7 @@ export default async function (req) {
     }
 
     // El motor externo necesita la máscara real; sin ella no hay inpainting.
-    if (engine.provider !== 'base44_native' && !mask_uri && !mask_url) {
+    if (route.provider !== 'base44_native' && !mask_uri && !mask_url) {
       return Response.json({ error: 'La máscara binaria es obligatoria para el motor externo.' }, { status: 400 });
     }
 
@@ -151,7 +157,7 @@ export default async function (req) {
     if (!providerMaskUrl && mask_uri) {
       providerMaskUrl = await signVisualFile(base44, mask_uri, 900);
     }
-    if (engine.provider !== 'base44_native' && !providerMaskUrl) {
+    if (route.provider !== 'base44_native' && !providerMaskUrl) {
       return Response.json({ error: 'No se pudo preparar la máscara binaria para el motor externo.' }, { status: 400 });
     }
 
@@ -165,10 +171,10 @@ export default async function (req) {
       zone,
     });
 
-    const modelForOperation = engine.provider === 'replicate_api'
+    const modelForOperation = route.provider === 'replicate_api'
       ? engine.models?.[operation] || engine.replicate_model || model || ''
       : engine.models?.[operation] || model || '';
-    const modelVersion = engine.provider === 'replicate_api' ? engine.replicate_version || '' : '';
+    const modelVersion = route.provider === 'replicate_api' ? engine.replicate_version || '' : '';
     const startedAt = new Date().toISOString();
     const engineMeta = {
       visual_project_id: visualProjectId,
@@ -186,14 +192,14 @@ export default async function (req) {
       mask_width: Number(mask_width) || 0,
       mask_height: Number(mask_height) || 0,
       mask_polarity: engine.mask_polarity || 'white_is_hole',
-      engine_provider: engine.provider,
+      engine_provider: route.provider,
     };
 
     const job = await base44.entities.AIProcessingJob.create({
       visual_session_id: session_id,
       client_email,
       status: 'procesando',
-      provider: engine.provider,
+      provider: route.provider,
       model: modelForOperation,
       model_version: modelVersion,
       operation,
@@ -209,6 +215,7 @@ export default async function (req) {
     const outcome = await submitJob({
       base44,
       config: engine,
+      provider: route.provider,
       request: {
         prompt,
         imageUrl: providerSourceUrl,
@@ -250,7 +257,7 @@ export default async function (req) {
       return Response.json({
         job_id: job.id,
         status: 'procesando',
-        provider: engine.provider,
+        provider: route.provider,
       });
     }
 
@@ -259,7 +266,7 @@ export default async function (req) {
       base44,
       outcome.result_url,
       `render-${session_id || Date.now()}`,
-      { headers: engine.provider === 'replicate_api' ? downloadHeaders() : {} },
+      { headers: route.provider === 'replicate_api' ? downloadHeaders() : {} },
     );
     const variant = await base44.entities.VisualVariant.create(
       variantPayloadFromJob({ ...job, model: outcome.model || modelForOperation, engine_meta: engineMeta }, imageUri),
@@ -284,11 +291,11 @@ export default async function (req) {
       cost_note: cost.note || '',
     });
 
-    const warning = operation === 'remove' && engine.provider === 'base44_native'
+    const warning = operation === 'remove' && route.provider === 'base44_native'
       ? 'El motor Base44 no recibe máscaras reales: la eliminación es aproximada y puede repintar el elemento en lugar de reconstruir el fondo.'
       : '';
 
-    return Response.json({ variant, job_id: job.id, status: 'completado', provider: engine.provider, warning });
+    return Response.json({ variant, job_id: job.id, status: 'completado', provider: route.provider, warning });
   } catch (error) {
     return Response.json({ error: sanitizeMessage(error?.message || error, 400) }, { status: 500 });
   }

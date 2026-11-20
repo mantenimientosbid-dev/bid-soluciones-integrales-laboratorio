@@ -1,6 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import {
-  loadEngineConfig, OPERATIONS, OPERATION_LABELS, OPERATION_QUALITY,
+  loadEngineConfig, OPERATIONS, OPERATION_LABELS, OPERATION_QUALITY, providerForOperation,
 } from '../../shared/visualEngine/index.js';
 import { healthCheck, credentialsStatus } from '../../shared/visualEngine/comfyui.js';
 import {
@@ -99,7 +99,7 @@ export default async function (req) {
     const replicate = {
       configured: replicateCreds.token,
       connection: replicateConnection,
-      active: engine.provider === 'replicate_api',
+      active: Object.values(engine.operation_providers || {}).includes('replicate_api'),
       model: engine.models?.remove || engine.replicate_model || REPLICATE_MODEL,
       version: engine.replicate_version || REPLICATE_VERSION,
       hardware: REPLICATE_HARDWARE,
@@ -128,20 +128,25 @@ export default async function (req) {
       privacy: REPLICATE_PRIVACY,
     };
 
-    const quality = OPERATION_QUALITY[engine.provider] || {};
-
     return Response.json({
       provider: engine.provider,
       enabled: engine.enabled,
       configured: engine.configured,
       models: engine.models || {},
       notes: engine.notes || '',
-      operations: OPERATIONS.map((key) => ({
-        key,
-        label: OPERATION_LABELS[key],
-        model: engine.models?.[key] || '',
-        quality: quality[key] || 'guided',
-      })),
+      // Enrutamiento híbrido: qué proveedor ejecuta cada operación.
+      operation_providers: engine.operation_providers || {},
+      operations: OPERATIONS.map((key) => {
+        const provider = providerForOperation(engine, key);
+        return {
+          key,
+          label: OPERATION_LABELS[key],
+          provider,
+          model: engine.models?.[key]
+            || (provider === 'replicate_api' ? engine.replicate_model || '' : ''),
+          quality: OPERATION_QUALITY[provider]?.[key] || 'guided',
+        };
+      }),
       credentials: {
         comfyui_base_url: credentials.base_url,
         comfyui_api_key: credentials.api_key,

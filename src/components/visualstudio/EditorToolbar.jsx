@@ -24,7 +24,7 @@ export default function EditorToolbar({
         <span className="flex items-center gap-1.5 text-[11px] font-extrabold" style={{ color: "#013144" }}>
           <span className="w-2 h-2 rounded-full" style={{ backgroundColor: REGION_TYPES.find(t => t.key === regionType)?.color || "#013144" }} />
           {operationLabel || "—"}
-          {operation === "remove" && <span className="font-bold text-amber-700">· aproximado</span>}
+          {operation === "remove" && <span className="font-bold text-emerald-700">· con máscara</span>}
         </span>
       </div>
 

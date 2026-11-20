@@ -66,6 +66,48 @@ export const OPERATION_QUALITY = {
   },
 };
 
+// Enrutamiento híbrido por operación.
+// La configuración global (`provider`) sigue existiendo como respaldo, pero cada
+// operación puede enviarse a un proveedor distinto: Eliminar a Replicate (máscara
+// binaria real) y Construir, Acabados y Reparar al motor Base44.
+// No hay respaldo automático: si el proveedor de una operación falla, el error se
+// muestra tal cual y la operación NO se reenvía a otro motor.
+export const DEFAULT_OPERATION_PROVIDERS = {
+  remove: "replicate_api",
+  finish: "base44_native",
+  construct: "base44_native",
+  repair: "base44_native",
+};
+
+export function resolveOperationProviders(record) {
+  const saved = record?.operation_providers || {};
+  const globalProvider = PROVIDERS.includes(record?.provider) ? record.provider : "base44_native";
+  const resolved = {};
+  OPERATIONS.forEach((operation) => {
+    const chosen = PROVIDERS.includes(saved[operation]) ? saved[operation] : "";
+    resolved[operation] = chosen || DEFAULT_OPERATION_PROVIDERS[operation] || globalProvider;
+  });
+  return resolved;
+}
+
+export function providerForOperation(config, operation) {
+  const map = config?.operation_providers || {};
+  return PROVIDERS.includes(map[operation]) ? map[operation] : config?.provider || "base44_native";
+}
+
+// Ruta completa de una operación: proveedor, adaptador, soporte real y calidad.
+export function operationRoute(config, operation) {
+  const provider = providerForOperation(config, operation);
+  return {
+    provider,
+    operation,
+    adapter: adapterFor(provider),
+    supported: providerSupportsOperation(provider, operation),
+    configured: isProviderConfigured(provider),
+    quality: OPERATION_QUALITY[provider]?.[operation] || "guided",
+  };
+}
+
 const ADAPTERS = {
   base44_native: nativeEngine,
   comfyui_self_hosted: comfyEngine,
@@ -92,6 +134,7 @@ export async function loadEngineConfig(base44) {
   const provider = PROVIDERS.includes(record?.provider) ? record.provider : "base44_native";
   return {
     provider,
+    operation_providers: resolveOperationProviders(record),
     enabled: record?.enabled !== false,
     models: record?.models || {},
     config_id: record?.id || "",
@@ -112,17 +155,20 @@ export async function loadEngineConfig(base44) {
   };
 }
 
-export async function submitJob({ base44, config, request }) {
-  const engine = adapterFor(config?.provider);
+// El proveedor se decide por operación y se pasa explícitamente.
+export async function submitJob({ base44, config, request, provider }) {
+  const engine = adapterFor(provider || config?.provider);
   return engine.submit({ base44, request });
 }
 
+// Para consultar o cancelar manda el proveedor con el que se envió el trabajo
+// (guardado en el registro), no el proveedor global actual.
 export async function pollJob({ config, job }) {
-  const engine = adapterFor(config?.provider || job?.provider);
+  const engine = adapterFor(job?.provider || config?.provider);
   return engine.poll({ jobId: job?.provider_job_id || "" });
 }
 
 export async function cancelJob({ config, job }) {
-  const engine = adapterFor(config?.provider || job?.provider);
+  const engine = adapterFor(job?.provider || config?.provider);
   return engine.cancel({ jobId: job?.provider_job_id || "" });
 }

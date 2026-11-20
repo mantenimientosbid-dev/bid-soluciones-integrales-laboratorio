@@ -15,7 +15,45 @@
         "green"
       ],
       "default": "base44_native",
-      "description": "Motor activo de BID Visual Studio AI. base44_native = Core.GenerateImage. comfyui_self_hosted = servidor propio de inferencia. replicate_api = Replicate (solo operaci\u00f3n Eliminar)."
+      "description": "Motor global de BID Visual Studio AI (respaldo). base44_native = Core.GenerateImage. comfyui_self_hosted = servidor propio de inferencia. replicate_api = Replicate (solo operaci\u00f3n Eliminar)."
+    },
+    "operation_providers": {
+      "type": "object",
+      "description": "Enrutamiento h\u00edbrido: proveedor por operaci\u00f3n { remove, finish, construct, repair }. Por defecto Eliminar va a Replicate (m\u00e1scara real) y Construir, Acabados y Reparar al motor Base44. No hay respaldo autom\u00e1tico entre proveedores.",
+      "properties": {
+        "remove": {
+          "type": "string",
+          "enum": [
+            "base44_native",
+            "comfyui_self_hosted",
+            "replicate_api"
+          ]
+        },
+        "finish": {
+          "type": "string",
+          "enum": [
+            "base44_native",
+            "comfyui_self_hosted",
+            "replicate_api"
+          ]
+        },
+        "construct": {
+          "type": "string",
+          "enum": [
+            "base44_native",
+            "comfyui_self_hosted",
+            "replicate_api"
+          ]
+        },
+        "repair": {
+          "type": "string",
+          "enum": [
+            "base44_native",
+            "comfyui_self_hosted",
+            "replicate_api"
+          ]
+        }
+      }
     },
     "enabled": {
       "type": "boolean",

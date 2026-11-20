@@ -91,7 +91,7 @@ export default function MotoresIAVisual() {
         <p className="text-xs text-red-600 py-2">{error}</p>
       ) : (
         <>
-          <Row label="Proveedor activo">
+          <Row label="Proveedor global (respaldo)">
             <span className="flex items-center gap-1.5 justify-end">
               <CheckCircle2 className="w-3.5 h-3.5" style={{ color: "#15803D" }} />
               {PROVIDER_LABEL[data.provider] || data.provider}
@@ -113,10 +113,11 @@ export default function MotoresIAVisual() {
 
           {!(data.credentials?.comfyui_base_url && data.credentials?.comfyui_api_key) && (
             <p className="text-[11px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-2">
-              Sin servidor externo la app trabaja con el motor Base44. Mientras no se conecte,
-              «Eliminar» es aproximado y no reconstruye el muro. Para habilitarlo: guarda
-              COMFYUI_BASE_URL y COMFYUI_API_KEY en los secretos del backend y registra la
-              configuración del motor visual con proveedor ComfyUI.
+              El servidor ComfyUI propio no está conectado. Cada operación usa el proveedor que
+              indica su lista: «Eliminar» va a Replicate con máscara binaria real y Construir,
+              Acabados y Reparar al motor Base44. Para habilitar ComfyUI: guarda
+              COMFYUI_BASE_URL y COMFYUI_API_KEY en los secretos del backend y asígnalo a las
+              operaciones que lo necesiten.
             </p>
           )}
 
@@ -124,15 +125,19 @@ export default function MotoresIAVisual() {
             <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Operaciones y modelo</p>
             <div className="space-y-1.5">
               {(data.operations || []).map((op) => (
-                <div key={op.key} className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2" style={{ backgroundColor: "#F8FAFC" }}>
-                  <span className="text-xs font-bold text-gray-800">{op.label}</span>
-                  <span className="text-[11px] text-gray-500 truncate">{op.model || "modelo automático"}</span>
-                  <span
-                    className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
-                    style={{ backgroundColor: `${QUALITY_COLOR[op.quality] || "#6B7280"}18`, color: QUALITY_COLOR[op.quality] || "#6B7280" }}
-                  >
-                    {QUALITY_LABEL[op.quality] || op.quality}
-                  </span>
+                <div key={op.key} className="rounded-lg px-2.5 py-2" style={{ backgroundColor: "#F8FAFC" }}>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-gray-800">{op.label}</span>
+                    <span
+                      className="text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0"
+                      style={{ backgroundColor: `${QUALITY_COLOR[op.quality] || "#6B7280"}18`, color: QUALITY_COLOR[op.quality] || "#6B7280" }}
+                    >
+                      {QUALITY_LABEL[op.quality] || op.quality}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-gray-500 mt-0.5 truncate">
+                    {PROVIDER_LABEL[op.provider] || op.provider || "—"} · {op.model || "modelo automático"}
+                  </p>
                 </div>
               ))}
             </div>

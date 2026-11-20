@@ -1,5 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-import { PROVIDERS, loadEngineConfig } from '../../shared/visualEngine/index.js';
+import { PROVIDERS, OPERATIONS, loadEngineConfig } from '../../shared/visualEngine/index.js';
 
 // Guardado de la configuración del motor visual (solo administradores).
 //
@@ -35,9 +35,20 @@ export default async function (req) {
       }, { status: 409 });
     }
 
+    // Enrutamiento por operación: solo se aceptan proveedores conocidos. Si no se
+    // envía, se conserva el enrutamiento vigente.
+    const operationProviders = { ...(current.operation_providers || {}) };
+    if (body?.operation_providers && typeof body.operation_providers === 'object') {
+      OPERATIONS.forEach((operation) => {
+        const chosen = body.operation_providers[operation];
+        if (PROVIDERS.includes(chosen)) operationProviders[operation] = chosen;
+      });
+    }
+
     const removeModel = String(body?.models_remove ?? current.models?.remove ?? current.replicate_model ?? '').trim();
     const payload = {
       provider,
+      operation_providers: operationProviders,
       enabled: current.enabled !== false,
       models: { ...(current.models || {}), remove: removeModel },
       replicate_model: removeModel,
