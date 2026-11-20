@@ -6,14 +6,16 @@
       "type": "string",
       "enum": [
         "base44_native",
-        "comfyui_self_hosted"
+        "comfyui_self_hosted",
+        "replicate_api"
       ],
       "enumColors": [
         "blue",
-        "purple"
+        "purple",
+        "green"
       ],
       "default": "base44_native",
-      "description": "Motor activo de BID Visual Studio AI. base44_native = Core.GenerateImage. comfyui_self_hosted = servidor propio de inferencia (requiere secretos COMFYUI_BASE_URL y COMFYUI_API_KEY)."
+      "description": "Motor activo de BID Visual Studio AI. base44_native = Core.GenerateImage. comfyui_self_hosted = servidor propio de inferencia. replicate_api = Replicate (solo operaci\u00f3n Eliminar)."
     },
     "enabled": {
       "type": "boolean",
@@ -37,6 +39,42 @@
           "type": "string"
         }
       }
+    },
+    "replicate_model": {
+      "type": "string",
+      "description": "Modelo de Replicate para Eliminar, formato owner/name. Por defecto allenhooo/lama."
+    },
+    "replicate_version": {
+      "type": "string",
+      "description": "Versi\u00f3n (hash) del modelo de Replicate. Fija la versi\u00f3n exacta para que el mapeo de entradas no cambie solo."
+    },
+    "mask_polarity": {
+      "type": "string",
+      "enum": [
+        "white_is_hole",
+        "black_is_hole"
+      ],
+      "enumColors": [
+        "green",
+        "yellow"
+      ],
+      "default": "white_is_hole",
+      "description": "Polaridad de la m\u00e1scara que espera el modelo: white_is_hole = blanco se reconstruye (est\u00e1ndar LaMa). Debe verificarse en la primera prueba real."
+    },
+    "monthly_generations_per_user": {
+      "type": "number",
+      "default": 10,
+      "description": "L\u00edmite de generaciones con motor externo por usuario y por mes. 0 = sin l\u00edmite."
+    },
+    "monthly_spend_limit_usd": {
+      "type": "number",
+      "default": 5,
+      "description": "L\u00edmite mensual de gasto estimado en USD para el motor externo. 0 = sin l\u00edmite. Se bloquea la solicitud antes de consumir recursos del proveedor."
+    },
+    "gpu_price_per_second": {
+      "type": "number",
+      "default": 0.000225,
+      "description": "Precio por segundo de hardware con el que se estima el costo (T4 de Replicate = 0.000225 USD/s). Solo se usa para la estimaci\u00f3n; nunca sustituye un costo reportado por el proveedor."
     },
     "notes": {
       "type": "string"

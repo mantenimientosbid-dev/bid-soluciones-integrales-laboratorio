@@ -2,8 +2,8 @@
 // resultado en almacenamiento privado y construir la variante visual con el
 // mismo contrato que ya usa el editor.
 
-export async function storePrivateImage(base44, sourceUrl, name) {
-  const resp = await fetch(sourceUrl, { signal: AbortSignal.timeout(90000) });
+export async function storePrivateImage(base44, sourceUrl, name, { headers = {} } = {}) {
+  const resp = await fetch(sourceUrl, { headers, signal: AbortSignal.timeout(90000) });
   if (!resp.ok) throw new Error(`No se pudo descargar el render generado (${resp.status})`);
   const buf = await resp.arrayBuffer();
   const type = resp.headers.get("content-type") || "image/png";

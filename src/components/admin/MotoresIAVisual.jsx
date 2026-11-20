@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { Loader2, Cpu, CheckCircle2, AlertTriangle, Clock, Plug, Activity } from "lucide-react";
+import ReplicateMotorCard from "./ReplicateMotorCard";
 
 const PROVIDER_LABEL = {
   base44_native: "Base44 nativo (Core.GenerateImage)",
@@ -54,23 +55,28 @@ export default function MotoresIAVisual() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true);
     base44.functions
       .invoke("visualStudioMotorEstado", {})
       .then((res) => {
         const payload = res?.data ?? res;
         if (payload?.error) throw new Error(payload.error);
         setData(payload);
+        setError("");
       })
       .catch((e) => setError(e?.response?.data?.error || e?.message || "No se pudo consultar el motor."))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => { load(); }, [load]);
 
   const stats = data?.stats || {};
   const byStatus = stats.by_status || {};
   const costSamples = (stats.cost_samples || []).map(fmtCost).filter(Boolean);
 
   return (
+    <>
     <div className="bg-white rounded-xl p-5" style={{ boxShadow: "0 1px 8px rgba(0,0,0,0.07)", borderRadius: 12 }}>
       <div className="flex items-center gap-2 mb-3">
         <Cpu className="w-4 h-4 text-gray-400" />
@@ -187,10 +193,17 @@ export default function MotoresIAVisual() {
           )}
 
           <p className="text-[10px] text-gray-400 mt-4 leading-snug">
-            Las credenciales se guardan solo en el backend (secretos). Esta sección únicamente consulta: para cambiar de motor se edita el registro de configuración del motor visual.
+            Las credenciales se guardan solo en el backend (secretos). El proveedor activo se cambia en el registro de configuración del motor visual; aquí solo se ajustan modelo y límites.
           </p>
         </>
       )}
     </div>
+
+    {data?.replicate && (
+      <div className="mt-4">
+        <ReplicateMotorCard replicate={data.replicate} provider={data.provider} onRefresh={load} />
+      </div>
+    )}
+    </>
   );
 }

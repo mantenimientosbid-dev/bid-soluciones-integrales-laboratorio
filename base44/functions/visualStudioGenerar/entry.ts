@@ -5,8 +5,11 @@ import {
 } from '../../shared/visualStudioAccess.js';
 import {
   loadEngineConfig, submitJob, OPERATIONS, OPERATION_BY_INTERVENTION, INTERVENTION_BY_OPERATION,
+  providerSupportsOperation, OPERATIONS_BY_PROVIDER, OPERATION_LABELS,
 } from '../../shared/visualEngine/index.js';
 import { storePrivateImage, variantPayloadFromJob } from '../../shared/visualEngine/result.js';
+import { checkGenerationQuota } from '../../shared/visualEngine/quota.js';
+import { downloadHeaders, estimateCost } from '../../shared/visualEngine/replicate.js';
 
 // BID Visual Studio AI — generación con motor intercambiable.
 //
@@ -87,11 +90,24 @@ export default async function (req) {
       return Response.json({ error: 'El motor de IA visual está desactivado en Configuración.' }, { status: 503 });
     }
     if (!engine.configured) {
+      const detail = engine.provider === 'replicate_api'
+        ? 'Falta el secreto REPLICATE_API_TOKEN. Mientras tanto, usa el motor Base44.'
+        : 'Faltan los secretos COMFYUI_BASE_URL y COMFYUI_API_KEY. Mientras tanto, usa el motor Base44.';
       return Response.json({
         error: 'El motor externo no está configurado todavía.',
-        detail: 'Faltan los secretos COMFYUI_BASE_URL y COMFYUI_API_KEY. Mientras tanto, usa el motor Base44.',
+        detail,
         provider: engine.provider,
       }, { status: 503 });
+    }
+
+    // Cada motor declara sus operaciones reales. Replicate arranca solo con
+    // Eliminar: no se envían construcciones ni acabados a este proveedor.
+    if (!providerSupportsOperation(engine.provider, operation)) {
+      return Response.json({
+        error: 'Esta operación no está habilitada en el motor activo.',
+        detail: `El motor activo solo ejecuta: ${(OPERATIONS_BY_PROVIDER[engine.provider] || []).map((key) => OPERATION_LABELS[key] || key).join(', ')}.`,
+        provider: engine.provider,
+      }, { status: 400 });
     }
 
     // Control de créditos: un trabajo activo por sesión.
@@ -107,15 +123,25 @@ export default async function (req) {
       }
     }
 
+    // Cuota y gasto: se revisan ANTES de enviar nada al proveedor.
+    const quota = await checkGenerationQuota({ sr, user, config: engine, provider: engine.provider });
+    if (!quota.allowed) {
+      return Response.json(
+        { error: quota.message, code: quota.code, usage: quota.usage },
+        { status: 429 },
+      );
+    }
+
     // El motor externo necesita la máscara real; sin ella no hay inpainting.
     if (engine.provider !== 'base44_native' && !mask_uri && !mask_url) {
       return Response.json({ error: 'La máscara binaria es obligatoria para el motor externo.' }, { status: 400 });
     }
 
     // Al proveedor solo se le entrega acceso temporal a los archivos privados.
+    // 15 minutos: suficiente para que el proveedor descargue al iniciar el trabajo.
     let providerSourceUrl = source_image_url || '';
     if (!providerSourceUrl && source_image_uri) {
-      providerSourceUrl = await signVisualFile(base44, source_image_uri, 600);
+      providerSourceUrl = await signVisualFile(base44, source_image_uri, 900);
     }
     if (!providerSourceUrl) {
       return Response.json({ error: 'No se pudo preparar la fotografía original' }, { status: 400 });
@@ -123,7 +149,10 @@ export default async function (req) {
 
     let providerMaskUrl = mask_url || '';
     if (!providerMaskUrl && mask_uri) {
-      providerMaskUrl = await signVisualFile(base44, mask_uri, 600);
+      providerMaskUrl = await signVisualFile(base44, mask_uri, 900);
+    }
+    if (engine.provider !== 'base44_native' && !providerMaskUrl) {
+      return Response.json({ error: 'No se pudo preparar la máscara binaria para el motor externo.' }, { status: 400 });
     }
 
     const prompt = buildVisualPrompt({
@@ -136,7 +165,10 @@ export default async function (req) {
       zone,
     });
 
-    const modelForOperation = engine.models?.[operation] || model || '';
+    const modelForOperation = engine.provider === 'replicate_api'
+      ? engine.models?.[operation] || engine.replicate_model || model || ''
+      : engine.models?.[operation] || model || '';
+    const modelVersion = engine.provider === 'replicate_api' ? engine.replicate_version || '' : '';
     const startedAt = new Date().toISOString();
     const engineMeta = {
       visual_project_id: visualProjectId,
@@ -153,6 +185,7 @@ export default async function (req) {
       mask_operation: mask_operation || operation,
       mask_width: Number(mask_width) || 0,
       mask_height: Number(mask_height) || 0,
+      mask_polarity: engine.mask_polarity || 'white_is_hole',
       engine_provider: engine.provider,
     };
 
@@ -162,6 +195,7 @@ export default async function (req) {
       status: 'procesando',
       provider: engine.provider,
       model: modelForOperation,
+      model_version: modelVersion,
       operation,
       prompt,
       input_image_url: source_image_uri || source_image_url,
@@ -181,6 +215,8 @@ export default async function (req) {
         maskUrl: providerMaskUrl,
         operation,
         model: modelForOperation,
+        modelVersion,
+        maskPolarity: engine.mask_polarity || 'white_is_hole',
         projectId: visualProjectId,
         sessionId: session_id || '',
       },
@@ -207,6 +243,7 @@ export default async function (req) {
         status: 'procesando',
         provider_job_id: outcome.provider_job_id || '',
         model: outcome.model || modelForOperation,
+        model_version: outcome.model_version || modelVersion,
         duration_ms: duration,
         engine_meta: { ...engineMeta, provider_meta: outcome.meta || {} },
       });
@@ -218,21 +255,31 @@ export default async function (req) {
     }
 
     // Motor síncrono: el resultado ya está listo.
-    const imageUri = await storePrivateImage(base44, outcome.result_url, `render-${session_id || Date.now()}`);
+    const imageUri = await storePrivateImage(
+      base44,
+      outcome.result_url,
+      `render-${session_id || Date.now()}`,
+      { headers: engine.provider === 'replicate_api' ? downloadHeaders() : {} },
+    );
     const variant = await base44.entities.VisualVariant.create(
       variantPayloadFromJob({ ...job, model: outcome.model || modelForOperation, engine_meta: engineMeta }, imageUri),
     );
 
     const cost = outcome.cost || {};
+    const gpuSeconds = Number(outcome.gpu_seconds);
     await base44.entities.AIProcessingJob.update(job.id, {
       status: 'completado',
       visual_variant_id: variant.id,
       output_uri: imageUri,
       model: outcome.model || modelForOperation,
+      model_version: outcome.model_version || modelVersion,
       duration_ms: duration,
+      gpu_seconds: Number.isFinite(gpuSeconds) ? gpuSeconds : undefined,
       cost_value: typeof cost.value === 'number' ? cost.value : undefined,
       cost_unit: cost.unit || '',
       cost_currency: cost.currency || '',
+      cost_estimate_value: estimateCost(gpuSeconds, engine.gpu_price_per_second) ?? undefined,
+      cost_estimate_currency: 'USD',
       finished_at: new Date().toISOString(),
       cost_note: cost.note || '',
     });

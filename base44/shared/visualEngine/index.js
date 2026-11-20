@@ -5,8 +5,21 @@
 
 import * as nativeEngine from "./base44Native.js";
 import * as comfyEngine from "./comfyui.js";
+import * as replicateEngine from "./replicate.js";
 
-export const PROVIDERS = ["base44_native", "comfyui_self_hosted"];
+export const PROVIDERS = ["base44_native", "comfyui_self_hosted", "replicate_api"];
+
+// Operaciones habilitadas por motor. Replicate arranca solo con `remove` hasta
+// validar el resultado real de la máscara.
+export const OPERATIONS_BY_PROVIDER = {
+  base44_native: ["remove", "finish", "construct", "repair"],
+  comfyui_self_hosted: ["remove", "finish", "construct", "repair"],
+  replicate_api: ["remove"],
+};
+
+export function providerSupportsOperation(provider, operation) {
+  return (OPERATIONS_BY_PROVIDER[provider] || OPERATIONS).includes(operation);
+}
 
 export const OPERATIONS = ["remove", "finish", "construct", "repair"];
 
@@ -48,11 +61,15 @@ export const OPERATION_QUALITY = {
     construct: "mask",
     repair: "mask",
   },
+  replicate_api: {
+    remove: "mask",
+  },
 };
 
 const ADAPTERS = {
   base44_native: nativeEngine,
   comfyui_self_hosted: comfyEngine,
+  replicate_api: replicateEngine,
 };
 
 export function adapterFor(provider) {
@@ -80,6 +97,18 @@ export async function loadEngineConfig(base44) {
     config_id: record?.id || "",
     notes: record?.notes || "",
     configured: isProviderConfigured(provider),
+    replicate_model: record?.replicate_model || replicateEngine.DEFAULT_MODEL,
+    replicate_version: record?.replicate_version || replicateEngine.DEFAULT_VERSION,
+    mask_polarity: record?.mask_polarity || "white_is_hole",
+    // Sin registro guardado aplican límites prudentes; un 0 explícito significa sin tope.
+    monthly_generations_per_user: record
+      ? Number(record.monthly_generations_per_user) || 0
+      : 10,
+    monthly_spend_limit_usd: record
+      ? Number(record.monthly_spend_limit_usd) || 0
+      : 5,
+    // Precio por segundo de GPU para la estimación (T4 de Replicate por defecto).
+    gpu_price_per_second: Number(record?.gpu_price_per_second) || 0.000225,
   };
 }
 

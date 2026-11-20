@@ -32,11 +32,15 @@
     },
     "provider": {
       "type": "string",
-      "description": "Motor que ejecut\u00f3 el trabajo: base44_native o comfyui_self_hosted."
+      "description": "Motor que ejecut\u00f3 el trabajo: base44_native, comfyui_self_hosted o replicate_api."
     },
     "model": {
       "type": "string",
       "description": "Modelo usado. En base44_native la plataforma no expone el modelo real."
+    },
+    "model_version": {
+      "type": "string",
+      "description": "Versi\u00f3n exacta del modelo en el proveedor (hash de Replicate). Vac\u00edo cuando el proveedor no versiona."
     },
     "operation": {
       "type": "string",
@@ -83,6 +87,10 @@
       "type": "number",
       "description": "Duraci\u00f3n real medida entre el inicio y el fin del trabajo."
     },
+    "gpu_seconds": {
+      "type": "number",
+      "description": "Segundos de c\u00f3mputo facturables reportados por el proveedor (metrics.predict_time). Vac\u00edo si no se reportan."
+    },
     "cost_value": {
       "type": "number",
       "description": "Costo num\u00e9rico SOLO cuando el proveedor lo reporta. Vac\u00edo si no se conoce: nunca se registra un costo supuesto."
@@ -94,6 +102,19 @@
     "cost_currency": {
       "type": "string",
       "description": "Moneda ISO del costo, cuando aplica."
+    },
+    "cost_estimate_value": {
+      "type": "number",
+      "description": "Estimaci\u00f3n de costo calculada por BID (gpu_seconds \u00d7 precio configurado). Nunca se presenta como costo real del proveedor."
+    },
+    "cost_estimate_currency": {
+      "type": "string",
+      "description": "Moneda de la estimaci\u00f3n (USD por defecto)."
+    },
+    "is_test": {
+      "type": "boolean",
+      "default": false,
+      "description": "True cuando el registro es una prueba t\u00e9cnica simulada (validaci\u00f3n de integraci\u00f3n). No cuenta como generaci\u00f3n real ni entra al resumen de consumo."
     },
     "engine_meta": {
       "type": "object",

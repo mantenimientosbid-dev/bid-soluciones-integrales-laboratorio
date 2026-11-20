@@ -3,7 +3,11 @@ import {
   loadAccessProfile, canAccessVisual, sanitizeMessage,
 } from '../../shared/visualStudioAccess.js';
 import { loadEngineConfig, pollJob, cancelJob } from '../../shared/visualEngine/index.js';
-import { storePrivateImage, variantPayloadFromJob } from '../../shared/visualEngine/result.js';
+import { storePrivateImage, variantPayloadFromJob, durationMs } from '../../shared/visualEngine/result.js';
+import { downloadHeaders, estimateCost } from '../../shared/visualEngine/replicate.js';
+
+// Consultas fallidas del proveedor antes de dar el trabajo por perdido.
+const MAX_POLL_ATTEMPTS = 6;
 
 // Consulta y cierre de un trabajo asíncrono del motor externo.
 //   action = "status" (por defecto) → consulta el proveedor y, si terminó,
@@ -66,6 +70,24 @@ export default async function (req) {
 
     const outcome = await pollJob({ config: engine, job });
 
+    // Error transitorio del proveedor (5xx, red, 429): se reintenta la consulta
+    // un número limitado de veces antes de marcar el trabajo como fallido.
+    if (outcome.transient) {
+      const attempts = (Number(job.attempts) || 1) + 1;
+      if (attempts > MAX_POLL_ATTEMPTS) {
+        const message = 'No se pudo confirmar el estado del trabajo con el proveedor después de varios intentos.';
+        await base44.entities.AIProcessingJob.update(job.id, {
+          status: 'error',
+          error_message: message,
+          attempts,
+          finished_at: new Date().toISOString(),
+        });
+        return Response.json({ job_id: job.id, status: 'error', error: message });
+      }
+      await base44.entities.AIProcessingJob.update(job.id, { attempts });
+      return Response.json({ job_id: job.id, status: 'procesando', attempts });
+    }
+
     if (outcome.status === 'failed') {
       const message = sanitizeMessage(outcome.error || 'El motor reportó un fallo', 900);
       await base44.entities.AIProcessingJob.update(job.id, {
@@ -76,28 +98,46 @@ export default async function (req) {
       return Response.json({ job_id: job.id, status: 'error', error: message });
     }
 
+    if (outcome.status === 'cancelled') {
+      await base44.entities.AIProcessingJob.update(job.id, {
+        status: 'cancelado',
+        finished_at: new Date().toISOString(),
+      });
+      return Response.json({ job_id: job.id, status: 'cancelado' });
+    }
+
     if (outcome.status !== 'completed') {
       return Response.json({ job_id: job.id, status: 'procesando' });
     }
 
+    // El resultado se guarda de inmediato en almacenamiento privado. La salida
+    // de Replicate exige el token solo para descargarla, nunca después.
     const imageUri = await storePrivateImage(
       base44,
       outcome.result_url,
       `render-${job.visual_session_id || job.id}`,
+      { headers: job.provider === 'replicate_api' ? downloadHeaders() : {} },
     );
     const variant = await base44.entities.VisualVariant.create(
       variantPayloadFromJob({ ...job, model: outcome.model || job.model }, imageUri),
     );
 
     const cost = outcome.cost || {};
+    const gpuSeconds = Number(outcome.gpu_seconds);
     await base44.entities.AIProcessingJob.update(job.id, {
       status: 'completado',
       visual_variant_id: variant.id,
       output_uri: imageUri,
       model: outcome.model || job.model || '',
+      model_version: outcome.model_version || job.model_version || '',
+      duration_ms: durationMs(job.started_at),
+      gpu_seconds: Number.isFinite(gpuSeconds) ? gpuSeconds : undefined,
       cost_value: typeof cost.value === 'number' ? cost.value : undefined,
       cost_unit: cost.unit || '',
       cost_currency: cost.currency || '',
+      cost_estimate_value: estimateCost(gpuSeconds, engine.gpu_price_per_second) ?? undefined,
+      cost_estimate_currency: 'USD',
+      cost_note: cost.note || job.cost_note || '',
       finished_at: new Date().toISOString(),
     });
 
