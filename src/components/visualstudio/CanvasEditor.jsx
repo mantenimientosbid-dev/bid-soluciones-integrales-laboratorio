@@ -146,8 +146,8 @@ export default function CanvasEditor({
     <div className={`relative ${className}`}>
       <div
         ref={wrapRef}
-        className="relative overflow-hidden rounded-2xl bg-[#0A1628] select-none"
-        style={{ touchAction: "none" }}
+        className="relative overflow-hidden rounded-2xl bg-[#0A1628] select-none flex items-center justify-center"
+        style={{ touchAction: "pan-y" }}
       >
         <div
           className="relative origin-center transition-transform duration-150"
@@ -158,7 +158,7 @@ export default function CanvasEditor({
             alt="Fotografía del inmueble"
             onLoad={handleImageLoad}
             draggable={false}
-            className="block w-full h-auto"
+            className="block w-auto max-w-full h-auto max-h-[46vh] md:max-h-[70vh]"
           />
           <canvas
             ref={canvasRef}

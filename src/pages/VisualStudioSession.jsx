@@ -483,7 +483,7 @@ export default function VisualStudioSession() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F6F8] pb-24">
+    <div className="min-h-[100dvh] bg-[#F4F6F8] pb-28 overflow-x-hidden">
       <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-4">
         <div className="flex items-center gap-2 mb-3">
           <Link to="/visual-studio" className="flex items-center gap-1 text-xs font-semibold text-gray-500">
