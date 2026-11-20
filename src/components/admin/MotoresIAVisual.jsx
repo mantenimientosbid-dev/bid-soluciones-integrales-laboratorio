@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
-import { Loader2, Cpu, CheckCircle2, AlertTriangle, Clock, Plug, Activity } from "lucide-react";
+import { Loader2, Cpu, CheckCircle2, AlertTriangle, Clock, Plug, Activity, Microscope } from "lucide-react";
 import ReplicateMotorCard from "./ReplicateMotorCard";
 
 const PROVIDER_LABEL = {
@@ -203,6 +204,14 @@ export default function MotoresIAVisual() {
         </>
       )}
     </div>
+
+    <Link
+      to="/visual-studio/diagnostico"
+      className="mt-3 inline-flex items-center gap-1.5 text-[11px] font-bold hover:underline"
+      style={{ color: "#013144" }}
+    >
+      <Microscope className="w-3.5 h-3.5" /> Diagnóstico de máscara (sin créditos)
+    </Link>
 
     {data?.replicate && (
       <div className="mt-4">

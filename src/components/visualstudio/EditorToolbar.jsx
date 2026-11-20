@@ -6,7 +6,7 @@ const TOOLS = [
   { key: "pincel", label: "Pincel", icon: Brush },
   { key: "rect", label: "Rectángulo", icon: Square },
   { key: "poligono", label: "Polígono", icon: Pentagon },
-  { key: "linea", label: "Línea", icon: Slash },
+  { key: "line", label: "Línea", icon: Slash },
   { key: "seleccionar", label: "Mover zona", icon: MousePointer2 },
   { key: "borrar", label: "Borrar", icon: Eraser },
   { key: "mover", label: "Desplazar", icon: Hand },

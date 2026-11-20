@@ -79,6 +79,7 @@ import About from './pages/About';
 import Contact from './pages/Contact';
 import VisualStudio from './pages/VisualStudio';
 import VisualStudioSession from './pages/VisualStudioSession';
+import VisualStudioDiagnostico from './pages/VisualStudioDiagnostico';
 // WorkProofCapture is an alias route for TechWorkProof
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import FloatingWhatsApp from './components/FloatingWhatsApp';
@@ -274,6 +275,7 @@ const AuthenticatedApp = () => {
       <Route path="/cronograma" element={<CronogramaFirma />} />
       <Route path="/visual-studio" element={<LayoutWrapper currentPageName="VisualStudio"><VisualStudio /></LayoutWrapper>} />
       <Route path="/visual-studio/sesion" element={<LayoutWrapper currentPageName="VisualStudioSession"><VisualStudioSession /></LayoutWrapper>} />
+      <Route path="/visual-studio/diagnostico" element={<LayoutWrapper currentPageName="VisualStudioDiagnostico"><VisualStudioDiagnostico /></LayoutWrapper>} />
       <Route path="*" element={<PageNotFound />} />
     </Routes>
     </PublicErrorBoundary>

@@ -13,7 +13,7 @@ import VariantsPanel from "@/components/visualstudio/VariantsPanel";
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
 import {
-  renderMaskDataUrl, dataUrlToFile, regionSummary,
+  renderMaskDataUrl, dataUrlToFile, regionSummary, measureMaskCoverage, normalizeShape,
   OPERATION_LABELS, OPERATION_BY_REGION, REGION_BY_OPERATION,
   operationForRegion, interventionForOperation,
 } from "@/lib/visualStudio";
@@ -241,7 +241,7 @@ export default function VisualStudioSession() {
           source_image_id: activeImage.id,
           client_email: session?.client_email || "",
           type: r.type,
-          shape: r.shape,
+          shape: normalizeShape(r.shape),
           points: r.points,
           label: r.label || "",
           order_index: i,
@@ -342,6 +342,16 @@ export default function VisualStudioSession() {
       const maskWidth = activeImage.width || 1200;
       const maskHeight = activeImage.height || 900;
       const operationMask = renderMaskDataUrl(regions, maskWidth, maskHeight, { operation });
+
+      // Salvaguarda: una máscara vacía no tiene nada que reconstruir. Se detiene
+      // antes de subir el archivo y antes de consumir créditos del proveedor.
+      const maskCoverage = await measureMaskCoverage(operationMask);
+      if (operation === "remove" && maskCoverage <= 0) {
+        throw new Error(
+          "La marca no generó máscara: dibuja la zona a intervenir con Pincel, Rectángulo o Polígono antes de generar.",
+        );
+      }
+
       const maskFile = dataUrlToFile(operationMask, `mascara-${operation}-${sessionId}.png`);
       const maskUp = await base44.integrations.Core.UploadPrivateFile({ file: maskFile });
 

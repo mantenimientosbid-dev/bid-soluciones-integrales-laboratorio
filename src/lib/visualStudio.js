@@ -117,17 +117,35 @@ export function regionBounds(region) {
   return { x: minX, y: minY, w: Math.max(...xs) - minX, h: Math.max(...ys) - minY };
 }
 
+// Los nombres de forma deben ser uno solo. La herramienta «Línea» guardaba
+// "linea" y el dibujo/máscara esperaban "line": esas marcas no pintaban nada y
+// la máscara salía vacía. Se normaliza también al leer registros antiguos.
+const SHAPE_ALIASES = {
+  linea: "line",
+  pincel: "brush",
+  rectangulo: "rect",
+  rectángulo: "rect",
+  poligono: "polygon",
+  polígono: "polygon",
+};
+
+export function normalizeShape(shape) {
+  const key = String(shape || "").toLowerCase();
+  return SHAPE_ALIASES[key] || key;
+}
+
 export function pathFor(ctx, region, w, h) {
   const pts = region.points || [];
   if (!pts.length) return;
+  const shape = normalizeShape(region.shape);
   ctx.beginPath();
-  if (region.shape === "rect" && pts.length >= 2) {
+  if (shape === "rect" && pts.length >= 2) {
     const a = pts[0];
     const b = pts[1];
     ctx.rect(a.x * w, a.y * h, (b.x - a.x) * w, (b.y - a.y) * h);
     return;
   }
-  if (region.shape === "line" && pts.length >= 2) {
+  if (shape === "line" && pts.length >= 2) {
     ctx.moveTo(pts[0].x * w, pts[0].y * h);
     ctx.lineTo(pts[1].x * w, pts[1].y * h);
     return;
@@ -138,7 +156,7 @@ export function pathFor(ctx, region, w, h) {
     if (i === 0) ctx.moveTo(x, y);
     else ctx.lineTo(x, y);
   });
-  if (region.shape === "polygon") ctx.closePath();
+  if (shape === "polygon") ctx.closePath();
 }
 
 export function drawRegions(ctx, regions, w, h, { draft, selectedIndex } = {}) {
@@ -148,13 +166,14 @@ export function drawRegions(ctx, regions, w, h, { draft, selectedIndex } = {}) {
     const color = REGION_COLOR[region.type] || "#2563EB";
     const pts = region.points || [];
     if (!pts.length) return;
+    const shape = normalizeShape(region.shape);
 
-    if (region.shape === "brush" || region.shape === "line") {
+    if (shape === "brush" || shape === "line") {
       pathFor(ctx, region, w, h);
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
       ctx.strokeStyle = isDraft ? `${color}99` : color;
-      ctx.lineWidth = region.shape === "line" ? Math.max(3, h * 0.006) : Math.max(8, h * 0.035);
+      ctx.lineWidth = shape === "line" ? Math.max(3, h * 0.006) : Math.max(8, h * 0.035);
       ctx.stroke();
       return;
     }
@@ -216,11 +235,12 @@ export function renderMaskDataUrl(regions, width, height, { operation = null } =
     if (region.type === "conservar") return;
     if (operation && OPERATION_BY_REGION[region.type] !== operation) return;
     if (!(region.points || []).length) return;
-    pathFor(ctx, region, w, h);
-    if (region.shape === "brush" || region.shape === "line") {
+    const shape = normalizeShape(region.shape);
+    pathFor(ctx, { ...region, shape }, w, h);
+    if (shape === "brush" || shape === "line") {
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
-      ctx.lineWidth = region.shape === "line" ? Math.max(3, h * 0.008) : Math.max(10, h * 0.04);
+      ctx.lineWidth = shape === "line" ? Math.max(3, h * 0.008) : Math.max(10, h * 0.04);
       ctx.stroke();
     } else {
       ctx.fill();
@@ -228,6 +248,30 @@ export function renderMaskDataUrl(regions, width, height, { operation = null } =
   });
 
   return canvas.toDataURL("image/png");
+}
+
+// Cobertura real de la máscara: porcentaje de píxeles blancos (zona a intervenir).
+// Se usa como salvaguarda antes de enviar un trabajo a un motor externo: una
+// máscara vacía no tiene nada que reconstruir y solo consumiría créditos.
+export async function measureMaskCoverage(dataUrl) {
+  const img = await new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("No se pudo leer la máscara"));
+    image.src = dataUrl;
+  });
+  const scale = Math.min(1, 400 / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+  canvas.height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  let white = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] > 128) white += 1;
+  }
+  return Number(((100 * white) / (canvas.width * canvas.height)).toFixed(3));
 }
 
 export function dataUrlToFile(dataUrl, filename) {
