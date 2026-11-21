@@ -153,6 +153,10 @@ async function releaseReservation(sr, eventId, reason) {
 }
 
 export default async function (req) {
+  // Estado del reclamo en curso: si algo falla a mitad de la ejecución (por
+  // ejemplo, un límite de consultas) el plan se libera en lugar de quedar
+  // colgado en "en cola" sin trabajo, imposible de reanudar.
+  let claimState: any = null;
   try {
     const base44 = createClientFromRequest(req);
     const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
@@ -459,6 +463,17 @@ export default async function (req) {
       return Response.json({ error: userQuota.message, code: userQuota.code, usage: userQuota.usage }, { status: 429 });
     }
 
+    // 4b. Reclamo huérfano: el plan se tomó pero nunca se creó el trabajo (la
+    // ejecución se interrumpió antes de enviar). Nada llegó al proveedor, así
+    // que se libera para poder reanudar sin reservar dos veces.
+    if (!plan.execution_job_id && plan.execution_status === 'en_cola') {
+      await sr.entities.RenderPlan.update(plan.id, {
+        execution_status: 'planificado',
+        remote_state: 'sin_enviar',
+        execution_claim: '',
+      }).catch(() => null);
+    }
+
     // 5. Reclamo contra doble clic y solicitudes simultáneas.
     const claim = crypto.randomUUID();
     const attempts = Number(plan.execution_attempts) || 0;
@@ -477,6 +492,14 @@ export default async function (req) {
         detail: 'No se reservó otra unidad. Espera a que termine esa ejecución.',
       }, { status: 409 });
     }
+
+    claimState = {
+      plan_id: plan.id,
+      stage_id: plan.stage_id || '',
+      job_id: '',
+      usage_event_id: '',
+      sent: false,
+    };
 
     // 6. Reserva de la cuota global: una unidad por generación enviada.
     // En simulación se puede usar un periodo de prueba para no tocar el real.
@@ -517,6 +540,7 @@ export default async function (req) {
       );
     }
     const usageEventId = reservation.event?.id || '';
+    if (claimState) claimState.usage_event_id = usageEventId;
     await sr.entities.RenderPlan.update(plan.id, { execution_usage_event_id: usageEventId }).catch(() => null);
 
     // 7. Acceso temporal a los archivos privados (solo para el proveedor).
@@ -586,6 +610,8 @@ export default async function (req) {
       created_by_name: user.full_name || user.email || '',
     });
 
+    if (claimState) claimState.job_id = job.id;
+
     await sr.entities.RenderPlan.update(plan.id, {
       execution_job_id: job.id,
       execution_status: 'ejecutando',
@@ -636,6 +662,9 @@ export default async function (req) {
         cost: { note: 'Simulación técnica: sin ejecución real ni cargo.' },
       };
     } else {
+      // A partir de aquí el proveedor puede facturar: si algo falla, el estado
+      // remoto queda desconocido y no se reenvía solo.
+      if (claimState) claimState.sent = true;
       outcome = await submitJob({
         base44,
         config: engine,
@@ -720,6 +749,58 @@ export default async function (req) {
       quota: await quotaSnapshot(sr),
     });
   } catch (error) {
-    return Response.json({ error: sanitizeMessage(error?.message || error, 500), code: 'error_interno' }, { status: 500 });
+    const message = sanitizeMessage(error?.message || error, 500);
+
+    // Un fallo a mitad de la ejecución nunca deja el plan colgado: si no llegó
+    // al proveedor se libera el reclamo y la unidad reservada; si pudo llegar,
+    // la unidad queda como potencialmente facturada y no se reenvía sola.
+    if (claimState) {
+      const base44 = createClientFromRequest(req);
+      const sr = base44.asServiceRole;
+
+      if (claimState.job_id) {
+        await sr.entities.AIProcessingJob.update(claimState.job_id, {
+          status: claimState.sent ? 'error' : 'cancelado',
+          error_message: message,
+          finished_at: new Date().toISOString(),
+        }).catch(() => null);
+      }
+
+      if (claimState.sent) {
+        if (claimState.usage_event_id) {
+          await markUnknownBilling(sr, claimState.usage_event_id, { message }).catch(() => null);
+        }
+        await sr.entities.RenderPlan.update(claimState.plan_id, {
+          execution_status: 'error',
+          remote_state: 'desconocido',
+          last_error: message,
+          execution_claim: '',
+        }).catch(() => null);
+      } else {
+        if (claimState.usage_event_id) {
+          await markCancelled(sr, claimState.usage_event_id, {
+            reason: 'fallo_antes_de_enviar',
+            remoteStateKnown: true,
+          }).catch(() => null);
+        }
+        await sr.entities.RenderPlan.update(claimState.plan_id, {
+          execution_status: 'planificado',
+          remote_state: 'sin_enviar',
+          last_error: message,
+          execution_claim: '',
+        }).catch(() => null);
+        if (claimState.stage_id) {
+          await sr.entities.VisualStage.update(claimState.stage_id, {
+            status: 'pendiente',
+            error_message: '',
+          }).catch(() => null);
+        }
+      }
+    }
+
+    return Response.json({
+      error: message,
+      code: claimState?.sent ? 'estado_remoto_desconocido' : 'error_interno',
+    }, { status: 500 });
   }
 }

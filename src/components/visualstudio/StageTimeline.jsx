@@ -2,24 +2,40 @@ import React from "react";
 import { Loader2, Image as ImageIcon, RotateCcw } from "lucide-react";
 import { useVisualFiles, pickFile, visualKey } from "@/lib/visualStudioFiles";
 
-const STATUS = {
-  pendiente: { label: "Pendiente", color: "#6B7280", bg: "#F3F4F6" },
-  generando: { label: "Generando", color: "#1D4ED8", bg: "#DBEAFE" },
-  completado: { label: "Lista", color: "#047857", bg: "#D1FAE5" },
-  error: { label: "Error", color: "#B91C1C", bg: "#FEE2E2" },
-};
+const NEUTRAL = { color: "#6B7280", bg: "#F3F4F6" };
+const BLUE = { color: "#1D4ED8", bg: "#DBEAFE" };
+const GREEN = { color: "#047857", bg: "#D1FAE5" };
+const RED = { color: "#B91C1C", bg: "#FEE2E2" };
+const AMBER = { color: "#B45309", bg: "#FEF3C7" };
 
-// Timeline de etapas: se desplaza en horizontal y marca la etapa actual.
 const PLAN_BADGES = {
-  desactualizado: { label: "Desactualizado", color: "#B45309", bg: "#FEF3C7" },
-  aprobada: { label: "Aprobado", color: "#047857", bg: "#D1FAE5" },
-  planificado: { label: "Plan listo", color: "#374151", bg: "#E5E7EB" },
+  desactualizado: { label: "Desactualizado", ...AMBER },
+  aprobada: { label: "Aprobado", ...GREEN },
+  planificado: { label: "Plan listo", ...NEUTRAL },
 };
 
+// Estado real de una etapa. "Lista" solo se muestra cuando la imagen privada ya
+// se entregó: una etapa con archivo guardado pero sin URL firmada es una
+// visualización en curso (o un error de visualización), nunca "Lista".
+function stageState(stage, plan, url, fileFailed) {
+  if (stage.status === "completado") {
+    if (url) return { label: "Lista", ...GREEN };
+    if (fileFailed) return { label: "Error de visualización", ...RED };
+    return { label: "Cargando visualización", ...BLUE };
+  }
+  if (stage.status === "error") return { label: "Error de generación", ...RED };
+  if (stage.status === "generando") return { label: "Generando", ...BLUE };
+  if (plan?.execution_status === "en_cola") return { label: "En cola", ...BLUE };
+  if (plan?.execution_status === "ejecutando") return { label: "Generando", ...BLUE };
+  if (plan?.last_error && /rate limit|retry after/i.test(plan.last_error)) {
+    return { label: "Límite de consultas", ...AMBER };
+  }
+  return { label: "Planificada", ...NEUTRAL };
+}
+
+// Timeline de etapas: se desplaza solo dentro de su contenedor, nunca la página.
 export default function StageTimeline({ stages, currentId, onOpen, onCompareFinal, plansByStage = {} }) {
-  // Solo se piden URLs firmadas de etapas que ya tienen archivo. Pedirlas para
-  // una etapa todavía pendiente la marcaba como fallida y, al generarse, su
-  // miniatura no aparecía hasta recargar la página.
+  // Solo se piden URLs firmadas de etapas que ya tienen archivo.
   const refs = (stages || [])
     .filter((stage) => stage.image_uri)
     .map((stage) => ({ kind: "stage", id: stage.id, version: stage.image_uri }));
@@ -28,15 +44,15 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
   if (!stages?.length) return null;
 
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
+    <div className="w-full max-w-full min-w-0 flex gap-2 overflow-x-auto overscroll-x-contain pb-1 -mx-1 px-1">
       {stages.map((stage) => {
-        const st = STATUS[stage.status] || STATUS.pendiente;
         const url = pickFile(map, "stage", stage.id, stage.image_url, stage.image_uri);
         const fileFailed = !!stage.image_uri && !url
           && failedKeys.includes(visualKey("stage", stage.id, stage.image_uri));
         const fileLoading = !!stage.image_uri && !url && !fileFailed;
         const active = stage.id === currentId;
         const plan = plansByStage[stage.id];
+        const state = stageState(stage, plan, url, fileFailed);
         const planBadge = plan?.execution_status === "desactualizado"
           ? PLAN_BADGES.desactualizado
           : plan?.approval_status === "aprobada"
@@ -57,7 +73,12 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
               className="block w-full"
             >
               {url ? (
-                <img src={url} alt={stage.stage_name} className="w-full h-24 object-cover" />
+                <img
+                  src={url}
+                  alt={stage.stage_name}
+                  loading="lazy"
+                  className="w-full h-24 object-cover"
+                />
               ) : (
                 <div className="w-full h-24 flex items-center justify-center bg-[#F8FAFC] text-gray-400">
                   {stage.status === "generando" || fileLoading
@@ -72,9 +93,9 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
               <p className="text-[11px] font-bold text-gray-800 leading-tight line-clamp-2">{stage.stage_name}</p>
               <span
                 className="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-bold"
-                style={{ color: st.color, backgroundColor: st.bg }}
+                style={{ color: state.color, backgroundColor: state.bg }}
               >
-                {st.label}
+                {state.label}
               </span>
               {planBadge && (
                 <span
@@ -100,7 +121,7 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
                   onClick={retry}
                   className="flex items-center gap-1 text-[9px] font-bold text-red-600 underline"
                 >
-                  <RotateCcw className="w-3 h-3" /> Reintentar carga
+                  <RotateCcw className="w-3 h-3" /> Recuperar visualización
                 </button>
               )}
               {stage.status === "error" && stage.error_message && (

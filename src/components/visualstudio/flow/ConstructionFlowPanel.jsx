@@ -10,6 +10,7 @@ import GenerateStagesDialog from "./GenerateStagesDialog";
 import AdvancedSection from "./AdvancedSection";
 import { FLOW_STATUS } from "./labels";
 import { ensureStageSequence } from "@/lib/stageSequence";
+import { useRenderResume } from "@/hooks/useRenderResume";
 
 const byOrder = (list) => (list || []).slice().sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
 
@@ -112,6 +113,16 @@ export default function ConstructionFlowPanel({
     (planData?.plans || []).forEach((plan) => { map[plan.stage_id] = plan; });
     return map;
   }, [planData]);
+
+  // Una etapa que sigue en el motor se resuelve sin recargar la página.
+  useRenderResume({
+    plans: planData?.plans || [],
+    enabled: !!sequence?.id,
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["visual-stages"] });
+      queryClient.invalidateQueries({ queryKey: ["render-plans"] });
+    },
+  });
 
   const allStages = useMemo(
     () => byOrder(stages.length ? stages : freshStages),

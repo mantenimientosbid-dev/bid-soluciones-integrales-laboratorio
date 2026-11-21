@@ -3,6 +3,7 @@ import { Loader2, Sparkles } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { pollPlanStatus } from "@/lib/renderPlanPolling";
+import { retryAfterMs } from "@/lib/retryAfter";
 import { PROVIDER_LABELS } from "./labels";
 
 // Confirmación de generación de las etapas seleccionadas.
@@ -35,7 +36,7 @@ export default function GenerateStagesDialog({ open, onClose, plans = [], quota,
   const run = async () => {
     setBusy(true);
     setError("");
-    const summary = { total: pending.length, completed: 0, failed: 0, pending: 0 };
+    const summary = { total: pending.length, completed: 0, failed: 0, pending: 0, paused: false };
 
     for (let index = 0; index < pending.length; index += 1) {
       if (!alive.current) break;
@@ -51,6 +52,16 @@ export default function GenerateStagesDialog({ open, onClose, plans = [], quota,
         data = res?.data ?? res;
         if (data?.error) throw new Error(data.detail || data.error);
       } catch (e) {
+        const wait = retryAfterMs(e);
+        if (wait) {
+          // Límite de consultas: la secuencia se pausa en lugar de insistir.
+          summary.paused = true;
+          setError(
+            `Límite de consultas alcanzado. La secuencia quedó pausada: espera ${Math.ceil(wait / 1000)} s y vuelve a generar. Las etapas ya completadas no se repiten.`,
+          );
+          onStageUpdate?.(plan.stage_id);
+          break;
+        }
         summary.failed += 1;
         setError(`${plan.stage_name}: ${detailOf(e)}`);
         onStageUpdate?.(plan.stage_id);
@@ -68,13 +79,32 @@ export default function GenerateStagesDialog({ open, onClose, plans = [], quota,
             onProgress: (attempt) => setProgress(
               `Etapa ${plan.stage_order}: esperando al motor (consulta ${attempt})`,
             ),
+            // Un límite de consultas detiene el sondeo: no se insiste en bucle.
+            onRateLimit: () => {},
           });
         } catch (e) {
+          const wait = retryAfterMs(e);
+          if (wait) {
+            summary.paused = true;
+            setError(
+              `Límite de consultas al consultar el motor. La secuencia quedó pausada: espera ${Math.ceil(wait / 1000)} s y vuelve a consultar. No se reenvió ninguna inferencia.`,
+            );
+            onStageUpdate?.(plan.stage_id);
+            break;
+          }
           summary.failed += 1;
           setError(`${plan.stage_name}: ${detailOf(e)}`);
           onStageUpdate?.(plan.stage_id);
           continue;
         }
+      }
+
+      if (data.status === "pausado") {
+        summary.paused = true;
+        setError(
+          `Límite de consultas al consultar el motor. La secuencia quedó pausada: espera ${Math.ceil((data.retry_after_ms || 15000) / 1000)} s y vuelve a consultar. No se reenvió ninguna inferencia.`,
+        );
+        break;
       }
 
       if (data.status === "completado" && data.image_uri) {
@@ -93,7 +123,7 @@ export default function GenerateStagesDialog({ open, onClose, plans = [], quota,
     onDone?.(summary);
     setBusy(false);
     setProgress("");
-    if (!summary.failed && !summary.pending) onClose?.();
+    if (!summary.failed && !summary.pending && !summary.paused) onClose?.();
   };
 
   return (
