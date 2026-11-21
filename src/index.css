@@ -85,6 +85,50 @@
   }
 }
 
+/* Hoja móvil de formularios en diálogo.
+   En iPhone el teclado no reduce 100vh ni 100dvh, así que el alto y el
+   desplazamiento se toman de visualViewport (--bid-vv-*). El encabezado queda
+   fijo y solo el cuerpo se desplaza, para que el campo enfocado sea visible. */
+@media (max-width: 639px) {
+  .bid-sheet-movil {
+    left: 0;
+    right: 0;
+    top: var(--bid-vv-top, 0px);
+    bottom: auto;
+    width: 100%;
+    max-width: none;
+    height: var(--bid-vv-height, 100dvh);
+    max-height: var(--bid-vv-height, 100dvh);
+    transform: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    overflow: hidden;
+    overflow-y: hidden;
+    overscroll-behavior: contain;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    z-index: 10000;
+  }
+
+  .bid-sheet-cabecera {
+    flex: 0 0 auto;
+    padding: 1rem 3.5rem 0.5rem 1rem;
+    border-bottom: 1px solid hsl(var(--border));
+    text-align: left;
+  }
+
+  .bid-sheet-cuerpo {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding: 0.75rem 1rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 @media print {
   body * { visibility: hidden; }
   .printable-receipt, .printable-receipt * { visibility: visible; }

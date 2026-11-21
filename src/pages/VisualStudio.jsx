@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Plus, Layers, ChevronRight, Loader2, AlertTriangle, Sparkles } from "lucide-react";
 import { TYPE_LABEL } from "@/lib/visualStudio";
 import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
+import useVisualViewport from "@/hooks/useVisualViewport";
 
 const STATUS_STYLE = {
   captura: { label: "Captura", bg: "#E5E7EB", color: "#374151" },
@@ -27,6 +28,9 @@ export default function VisualStudio() {
     title: "", zone_name: "", zone_description: "", location_hint: "",
     project_id: projectIdParam, client_name: "", client_email: "", property_address: "",
   });
+
+  // Alto y desplazamiento reales del área visible mientras el formulario está abierto.
+  useVisualViewport(open);
 
   const { data: sessions = [], isLoading } = useQuery({
     queryKey: ["visual-sessions"],
@@ -193,47 +197,47 @@ export default function VisualStudio() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto bid-sheet-movil">
+          <DialogHeader className="bid-sheet-cabecera">
             <DialogTitle>Nueva propuesta visual</DialogTitle>
           </DialogHeader>
-          <div className="space-y-2.5">
+          <div className="space-y-2.5 bid-sheet-cuerpo">
             <div>
               <label className="text-[11px] font-bold text-gray-500">Nombre de la propuesta *</label>
-              <input value={form.title} onChange={set("title")} placeholder="Ej. Fachada principal" className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm mt-1" />
+              <input value={form.title} onChange={set("title")} placeholder="Ej. Fachada principal" className="w-full h-10 px-3 rounded-xl border border-gray-200 text-base sm:text-sm mt-1" />
             </div>
             <div>
               <label className="text-[11px] font-bold text-gray-500">Proyecto / obra asociada</label>
-              <select value={form.project_id} onChange={set("project_id")} className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm mt-1 bg-white">
+              <select value={form.project_id} onChange={set("project_id")} className="w-full h-10 px-3 rounded-xl border border-gray-200 text-base sm:text-sm mt-1 bg-white">
                 <option value="">Sin proyecto (propuesta independiente)</option>
                 {obras.map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
               </select>
             </div>
             <div>
               <label className="text-[11px] font-bold text-gray-500">Zona del inmueble *</label>
-              <input value={form.zone_name} onChange={set("zone_name")} placeholder="Ej. Sala, baño, patio" className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm mt-1" />
+              <input value={form.zone_name} onChange={set("zone_name")} placeholder="Ej. Sala, baño, patio" className="w-full h-10 px-3 rounded-xl border border-gray-200 text-base sm:text-sm mt-1" />
             </div>
             <div>
               <label className="text-[11px] font-bold text-gray-500">Descripción de la zona</label>
-              <textarea value={form.zone_description} onChange={set("zone_description")} rows={2} className="w-full p-3 rounded-xl border border-gray-200 text-sm mt-1 resize-none" />
+              <textarea value={form.zone_description} onChange={set("zone_description")} rows={2} className="w-full p-3 rounded-xl border border-gray-200 text-base sm:text-sm mt-1 resize-none" />
             </div>
             <div>
               <label className="text-[11px] font-bold text-gray-500">Ubicación dentro del inmueble</label>
-              <input value={form.location_hint} onChange={set("location_hint")} placeholder="Ej. Planta baja, ala norte" className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm mt-1" />
+              <input value={form.location_hint} onChange={set("location_hint")} placeholder="Ej. Planta baja, ala norte" className="w-full h-10 px-3 rounded-xl border border-gray-200 text-base sm:text-sm mt-1" />
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="text-[11px] font-bold text-gray-500">Cliente</label>
-                <input value={form.client_name} onChange={set("client_name")} className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm mt-1" />
+                <input value={form.client_name} onChange={set("client_name")} className="w-full h-10 px-3 rounded-xl border border-gray-200 text-base sm:text-sm mt-1" />
               </div>
               <div>
                 <label className="text-[11px] font-bold text-gray-500">Correo del cliente</label>
-                <input value={form.client_email} onChange={set("client_email")} className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm mt-1" />
+                <input value={form.client_email} onChange={set("client_email")} className="w-full h-10 px-3 rounded-xl border border-gray-200 text-base sm:text-sm mt-1" />
               </div>
             </div>
             <div>
               <label className="text-[11px] font-bold text-gray-500">Dirección del inmueble</label>
-              <input value={form.property_address} onChange={set("property_address")} className="w-full h-10 px-3 rounded-xl border border-gray-200 text-sm mt-1" />
+              <input value={form.property_address} onChange={set("property_address")} className="w-full h-10 px-3 rounded-xl border border-gray-200 text-base sm:text-sm mt-1" />
             </div>
             {error && <p className="text-xs text-red-600">{error}</p>}
             <button
