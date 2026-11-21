@@ -1,0 +1,162 @@
+{
+  "name": "VisualUsagePeriod",
+  "type": "object",
+  "properties": {
+    "period_key": {
+      "type": "string",
+      "description": "Clave del periodo por mes calendario en America/Mexico_City (2026-11). Una sola cuota por periodo."
+    },
+    "period_label": {
+      "type": "string",
+      "description": "Nombre visible del periodo (noviembre 2026)."
+    },
+    "timezone": {
+      "type": "string",
+      "default": "America/Mexico_City",
+      "description": "Zona horaria con la que se cierra el periodo. Fija en America/Mexico_City."
+    },
+    "period_start": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "period_end": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "abierto",
+        "cerrado"
+      ],
+      "enumColors": [
+        "green",
+        "gray"
+      ],
+      "default": "abierto"
+    },
+    "max_generations": {
+      "type": "number",
+      "default": 100,
+      "description": "M\u00e1ximo de generaciones del periodo, compartido por todos los perfiles. 0 = sin l\u00edmite."
+    },
+    "replicate_budget_usd": {
+      "type": "number",
+      "default": 0.5,
+      "description": "Presupuesto interno mensual en USD para Replicate. No es un saldo de la cuenta de Replicate ni bloquea su facturaci\u00f3n."
+    },
+    "reserve_estimate_usd_per_generation": {
+      "type": "number",
+      "default": 0.02,
+      "description": "Estimaci\u00f3n conservadora en USD que se aparta por cada generaci\u00f3n de Replicate en proceso, para no comprometer de m\u00e1s."
+    },
+    "alert_threshold_pct": {
+      "type": "number",
+      "default": 80,
+      "description": "Porcentaje de consumo (cuota o presupuesto) a partir del cual se muestra alerta."
+    },
+    "paused": {
+      "type": "boolean",
+      "default": false,
+      "description": "Si est\u00e1 activo, no se aceptan generaciones nuevas en ning\u00fan perfil."
+    },
+    "paused_reason": {
+      "type": "string"
+    },
+    "paused_by_name": {
+      "type": "string"
+    },
+    "paused_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "consumed_generations": {
+      "type": "number",
+      "default": 0,
+      "description": "Generaciones que cuentan como consumidas: completadas, potencialmente facturadas y fallidas posteriores al env\u00edo."
+    },
+    "reserved_generations": {
+      "type": "number",
+      "default": 0,
+      "description": "Solicitudes reservadas o enviadas que todav\u00eda no se resuelven."
+    },
+    "completed_generations": {
+      "type": "number",
+      "default": 0
+    },
+    "failed_generations": {
+      "type": "number",
+      "default": 0
+    },
+    "cancelled_generations": {
+      "type": "number",
+      "default": 0
+    },
+    "billable_generations": {
+      "type": "number",
+      "default": 0,
+      "description": "Generaciones potencialmente facturadas por el proveedor."
+    },
+    "unknown_billing_generations": {
+      "type": "number",
+      "default": 0,
+      "description": "Solicitudes enviadas cuyo estado remoto o cobro no se pudo confirmar. No se liberan solas."
+    },
+    "total_requests": {
+      "type": "number",
+      "default": 0
+    },
+    "estimated_spend_usd": {
+      "type": "number",
+      "default": 0,
+      "description": "Estimaci\u00f3n propia (segundos de c\u00f3mputo \u00d7 precio configurado). No es un importe facturado."
+    },
+    "observed_spend_usd": {
+      "type": "number",
+      "default": 0,
+      "description": "Costo en USD reportado por el proveedor. 0 cuando no lo reporta."
+    },
+    "committed_spend_usd": {
+      "type": "number",
+      "default": 0,
+      "description": "Compromiso calculado: costo observado cuando existe, si no la estimaci\u00f3n, m\u00e1s la reserva de lo que est\u00e1 en proceso."
+    },
+    "last_recount_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "is_test": {
+      "type": "boolean",
+      "default": false,
+      "description": "Periodo de simulaci\u00f3n t\u00e9cnica. No aparece en el historial ni bloquea generaciones reales."
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "period_key"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -9,6 +9,9 @@ import {
 } from '../../shared/visualEngine/index.js';
 import { storePrivateImage, variantPayloadFromJob } from '../../shared/visualEngine/result.js';
 import { checkGenerationQuota } from '../../shared/visualEngine/quota.js';
+import {
+  reserveGeneration, markSent, markCompleted, markFailed,
+} from '../../shared/visualEngine/usageBudget.js';
 import { downloadHeaders, estimateCost } from '../../shared/visualEngine/replicate.js';
 
 // BID Visual Studio AI — generación con motor intercambiable.
@@ -129,7 +132,7 @@ export default async function (req) {
       }
     }
 
-    // Cuota y gasto: se revisan ANTES de enviar nada al proveedor.
+    // Cuota y gasto por usuario: control SECUNDARIO, se conserva tal cual.
     const quota = await checkGenerationQuota({ sr, user, config: engine, provider: route.provider });
     if (!quota.allowed) {
       return Response.json(
@@ -195,6 +198,25 @@ export default async function (req) {
       engine_provider: route.provider,
     };
 
+    // Cuota GLOBAL del mes: una sola bolsa compartida por todos los perfiles.
+    // Se reserva justo antes de enviar; si algo falla antes, no se aparta nada.
+    const reservation = await reserveGeneration({
+      sr,
+      user,
+      provider: route.provider,
+      operation,
+      kind: body?.request_kind || 'generate_image',
+      model: modelForOperation,
+      refs: { visual_project_id: visualProjectId, visual_session_id: session_id || '' },
+    });
+    if (!reservation.allowed) {
+      return Response.json(
+        { error: reservation.message, code: reservation.code, usage: reservation.usage },
+        { status: 429 },
+      );
+    }
+    const usageEventId = reservation.event?.id || '';
+
     const job = await base44.entities.AIProcessingJob.create({
       visual_session_id: session_id,
       client_email,
@@ -208,7 +230,7 @@ export default async function (req) {
       mask_url: mask_uri || mask_url || '',
       attempts: 1,
       started_at: startedAt,
-      engine_meta: engineMeta,
+      engine_meta: { ...engineMeta, usage_event_id: usageEventId },
       created_by_name: user.full_name || user.email,
     });
 
@@ -239,6 +261,8 @@ export default async function (req) {
         duration_ms: duration,
         finished_at: new Date().toISOString(),
       });
+      // El proveedor recibió la solicitud: puede facturarse aunque falle.
+      await markFailed(sr, usageEventId, { message, billable: true }).catch(() => null);
       return Response.json(
         { error: 'No se pudo generar la visualización', detail: message, job_id: job.id },
         { status: 502 },
@@ -246,6 +270,10 @@ export default async function (req) {
     }
 
     if (outcome.status === 'processing') {
+      await markSent(sr, usageEventId, {
+        providerJobId: outcome.provider_job_id || '',
+        model: outcome.model || modelForOperation,
+      }).catch(() => null);
       await base44.entities.AIProcessingJob.update(job.id, {
         status: 'procesando',
         provider_job_id: outcome.provider_job_id || '',
@@ -290,6 +318,13 @@ export default async function (req) {
       finished_at: new Date().toISOString(),
       cost_note: cost.note || '',
     });
+
+    await markCompleted(sr, usageEventId, {
+      estimatedUsd: estimateCost(gpuSeconds, engine.gpu_price_per_second) ?? undefined,
+      observedUsd: cost.currency === 'USD' && typeof cost.value === 'number' ? cost.value : undefined,
+      gpuSeconds: Number.isFinite(gpuSeconds) ? gpuSeconds : undefined,
+      model: outcome.model || modelForOperation,
+    }).catch(() => null);
 
     const warning = operation === 'remove' && route.provider === 'base44_native'
       ? 'El motor Base44 no recibe máscaras reales: la eliminación es aproximada y puede repintar el elemento en lugar de reconstruir el fondo.'

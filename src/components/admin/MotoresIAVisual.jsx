@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
 import { Loader2, Cpu, CheckCircle2, AlertTriangle, Clock, Plug, Activity, Microscope } from "lucide-react";
 import ReplicateMotorCard from "./ReplicateMotorCard";
+import ConsumoGlobalPanel from "./ConsumoGlobalPanel";
 
 const PROVIDER_LABEL = {
   base44_native: "Base44 nativo (Core.GenerateImage)",
@@ -218,6 +219,10 @@ export default function MotoresIAVisual() {
         <ReplicateMotorCard replicate={data.replicate} provider={data.provider} onRefresh={load} />
       </div>
     )}
+
+    <div className="mt-4">
+      <ConsumoGlobalPanel />
+    </div>
     </>
   );
 }

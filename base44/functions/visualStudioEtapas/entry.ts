@@ -8,6 +8,9 @@ import {
 } from '../../shared/visualEngine/index.js';
 import { storePrivateImage } from '../../shared/visualEngine/result.js';
 import { checkGenerationQuota } from '../../shared/visualEngine/quota.js';
+import {
+  reserveGeneration, markCompleted, markFailed, markSent, markUnknownBilling,
+} from '../../shared/visualEngine/usageBudget.js';
 import { estimateCost } from '../../shared/visualEngine/replicate.js';
 
 // BID Visual Studio AI — etapas constructivas.
@@ -288,6 +291,30 @@ export default async function (req) {
       const modelVersion = route.provider === 'replicate_api' ? engine.replicate_version || '' : '';
       const startedAt = new Date().toISOString();
 
+      // Cuota GLOBAL: cada etapa es una generación real. Una secuencia de cuatro
+      // etapas consume cuatro unidades, no una. Se reserva justo antes de enviar.
+      const reservation = await reserveGeneration({
+        sr,
+        user,
+        provider: route.provider,
+        operation,
+        kind: 'stage',
+        model: modelForOperation,
+        refs: {
+          visual_project_id: sequence.visual_project_id || '',
+          visual_session_id: sequence.visual_session_id || '',
+          stage_sequence_id: sequence.id,
+          visual_stage_id: stage.id,
+        },
+      });
+      if (!reservation.allowed) {
+        return Response.json(
+          { error: reservation.message, code: reservation.code, usage: reservation.usage },
+          { status: 429 },
+        );
+      }
+      const usageEventId = reservation.event?.id || '';
+
       await sr.entities.VisualStage.update(stage.id, {
         status: 'generando',
         prompt,
@@ -325,6 +352,7 @@ export default async function (req) {
           duration_ms: duration,
           finished_at: new Date().toISOString(),
         });
+        await markFailed(sr, usageEventId, { message, billable: true }).catch(() => null);
         await refreshSequence(sr, sequence.id);
         return Response.json({ error: 'No se pudo generar la etapa', detail: message, stage_id: stage.id }, { status: 502 });
       }
@@ -338,6 +366,9 @@ export default async function (req) {
           duration_ms: duration,
           finished_at: new Date().toISOString(),
         });
+        // El trabajo ya viajó al proveedor: no se libera la unidad.
+        await markSent(sr, usageEventId, { providerJobId: outcome.provider_job_id || '' }).catch(() => null);
+        await markUnknownBilling(sr, usageEventId, { message }).catch(() => null);
         await refreshSequence(sr, sequence.id);
         return Response.json({ error: message, stage_id: stage.id }, { status: 501 });
       }
@@ -367,6 +398,13 @@ export default async function (req) {
         finished_at: new Date().toISOString(),
         error_message: '',
       });
+
+      await markCompleted(sr, usageEventId, {
+        estimatedUsd: estimateCost(gpuSeconds, engine.gpu_price_per_second) ?? undefined,
+        observedUsd: cost.currency === 'USD' && typeof cost.value === 'number' ? cost.value : undefined,
+        gpuSeconds: Number.isFinite(gpuSeconds) ? gpuSeconds : undefined,
+        model: outcome.model || modelForOperation,
+      }).catch(() => null);
 
       const summary = await refreshSequence(sr, sequence.id);
 

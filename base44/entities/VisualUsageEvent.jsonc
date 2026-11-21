@@ -1,0 +1,167 @@
+{
+  "name": "VisualUsageEvent",
+  "type": "object",
+  "properties": {
+    "period_key": {
+      "type": "string",
+      "description": "Periodo mensual al que se carga la solicitud."
+    },
+    "period_label": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "reservada",
+        "enviada",
+        "completada",
+        "fallida",
+        "cancelada",
+        "facturable_desconocida"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "green",
+        "red",
+        "purple",
+        "yellow"
+      ],
+      "default": "reservada",
+      "description": "reservada = capacidad apartada sin enviar \u00b7 enviada = en el proveedor \u00b7 completada = imagen obtenida \u00b7 fallida = error conocido \u00b7 cancelada = liberada sin cargo conocido \u00b7 facturable_desconocida = enviada sin confirmar cobro, no se libera."
+    },
+    "counts_as_generation": {
+      "type": "boolean",
+      "default": false,
+      "description": "Verdadero cuando la solicitud consume una unidad de la cuota global."
+    },
+    "billable": {
+      "type": "boolean",
+      "default": false,
+      "description": "Verdadero cuando existe posibilidad real de que el proveedor cobre la ejecuci\u00f3n."
+    },
+    "request_kind": {
+      "type": "string",
+      "enum": [
+        "generate_image",
+        "variant",
+        "regeneration",
+        "stage",
+        "render_plan",
+        "retry"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "yellow",
+        "green",
+        "gray",
+        "red"
+      ],
+      "default": "generate_image",
+      "description": "Origen de la solicitud. render_plan se reserva solo al ejecutar, nunca al crear el plan."
+    },
+    "provider": {
+      "type": "string",
+      "description": "Motor que ejecuta: base44_native, replicate_api o comfyui_self_hosted."
+    },
+    "operation": {
+      "type": "string",
+      "description": "remove, finish, construct o repair."
+    },
+    "model": {
+      "type": "string"
+    },
+    "user_email": {
+      "type": "string"
+    },
+    "user_name": {
+      "type": "string"
+    },
+    "visual_project_id": {
+      "type": "string"
+    },
+    "visual_session_id": {
+      "type": "string"
+    },
+    "stage_sequence_id": {
+      "type": "string"
+    },
+    "visual_stage_id": {
+      "type": "string"
+    },
+    "render_plan_id": {
+      "type": "string"
+    },
+    "ai_job_id": {
+      "type": "string"
+    },
+    "provider_job_id": {
+      "type": "string"
+    },
+    "estimated_cost_usd": {
+      "type": "number",
+      "description": "Estimaci\u00f3n propia. Nunca se presenta como importe facturado."
+    },
+    "observed_cost_usd": {
+      "type": "number",
+      "description": "Solo cuando el proveedor lo reporta en USD."
+    },
+    "gpu_seconds": {
+      "type": "number"
+    },
+    "error_message": {
+      "type": "string"
+    },
+    "release_reason": {
+      "type": "string",
+      "description": "Motivo por el que una reserva se libera o queda como facturable desconocida."
+    },
+    "reserved_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sent_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finished_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "is_test": {
+      "type": "boolean",
+      "default": false,
+      "description": "Evento de simulaci\u00f3n t\u00e9cnica. No cuenta en la cuota real."
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "period_key",
+    "status"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

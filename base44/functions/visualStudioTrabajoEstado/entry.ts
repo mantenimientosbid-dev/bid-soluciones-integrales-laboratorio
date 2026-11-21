@@ -4,6 +4,9 @@ import {
 } from '../../shared/visualStudioAccess.js';
 import { loadEngineConfig, pollJob, cancelJob } from '../../shared/visualEngine/index.js';
 import { storePrivateImage, variantPayloadFromJob, durationMs } from '../../shared/visualEngine/result.js';
+import {
+  markSent, markCompleted, markFailed, markCancelled, markUnknownBilling,
+} from '../../shared/visualEngine/usageBudget.js';
 import { downloadHeaders, estimateCost } from '../../shared/visualEngine/replicate.js';
 
 // Consultas fallidas del proveedor antes de dar el trabajo por perdido.
@@ -28,6 +31,9 @@ export default async function (req) {
     const sr = base44.asServiceRole;
     const job = await sr.entities.AIProcessingJob.get(job_id).catch((e) => (e.status === 404 ? null : Promise.reject(e)));
     if (!job) return Response.json({ error: 'Trabajo no encontrado' }, { status: 404 });
+
+    // Evento de cuota global asociado al trabajo (se guarda al reservar).
+    const usageEventId = job.engine_meta?.usage_event_id || '';
 
     const session = job.visual_session_id
       ? await sr.entities.VisualSession.get(job.visual_session_id).catch(() => null)
@@ -65,6 +71,12 @@ export default async function (req) {
         status: 'cancelado',
         finished_at: new Date().toISOString(),
       });
+      // El proveedor ya recibió el trabajo: el cobro no está confirmado, así que
+      // la unidad NO se libera automáticamente.
+      await markCancelled(sr, usageEventId, {
+        reason: 'cancelacion_solicitada_por_el_usuario',
+        remoteStateKnown: false,
+      }).catch(() => null);
       return Response.json({ job_id: job.id, status: 'cancelado' });
     }
 
@@ -82,6 +94,8 @@ export default async function (req) {
           attempts,
           finished_at: new Date().toISOString(),
         });
+        // Estado remoto desconocido: puede estar facturándose. No se libera.
+        await markUnknownBilling(sr, usageEventId, { message }).catch(() => null);
         return Response.json({ job_id: job.id, status: 'error', error: message });
       }
       await base44.entities.AIProcessingJob.update(job.id, { attempts });
@@ -95,6 +109,7 @@ export default async function (req) {
         error_message: message,
         finished_at: new Date().toISOString(),
       });
+      await markFailed(sr, usageEventId, { message, billable: true }).catch(() => null);
       return Response.json({ job_id: job.id, status: 'error', error: message });
     }
 
@@ -103,6 +118,10 @@ export default async function (req) {
         status: 'cancelado',
         finished_at: new Date().toISOString(),
       });
+      await markCancelled(sr, usageEventId, {
+        reason: 'cancelado_por_el_proveedor',
+        remoteStateKnown: false,
+      }).catch(() => null);
       return Response.json({ job_id: job.id, status: 'cancelado' });
     }
 
@@ -140,6 +159,13 @@ export default async function (req) {
       cost_note: cost.note || job.cost_note || '',
       finished_at: new Date().toISOString(),
     });
+
+    await markCompleted(sr, usageEventId, {
+      estimatedUsd: estimateCost(gpuSeconds, engine.gpu_price_per_second) ?? undefined,
+      observedUsd: cost.currency === 'USD' && typeof cost.value === 'number' ? cost.value : undefined,
+      gpuSeconds: Number.isFinite(gpuSeconds) ? gpuSeconds : undefined,
+      model: outcome.model || job.model || '',
+    }).catch(() => null);
 
     return Response.json({ job_id: job.id, status: 'completado', variant });
   } catch (error) {
