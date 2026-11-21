@@ -469,8 +469,19 @@ export default function ConstructionFlowPanel({
         plans={generatePlans}
         quota={quota}
         onClose={() => setGenerateOpen(false)}
-        onDone={() => {
-          setNotice("Etapas generadas: las imágenes quedaron vinculadas a su plan.");
+        onStageUpdate={() => {
+          // Cada etapa se refresca por separado: su miniatura aparece en cuanto
+          // el backend confirma la imagen, sin esperar a las demás ni recargar.
+          queryClient.invalidateQueries({ queryKey: ["visual-stages"] });
+          queryClient.invalidateQueries({ queryKey: ["render-plans"] });
+        }}
+        onDone={(summary) => {
+          const completed = Number(summary?.completed) || 0;
+          const failed = Number(summary?.failed) || 0;
+          const inFlight = Number(summary?.pending) || 0;
+          setNotice(completed ? `${completed} etapa(s) generadas: la imagen ya está vinculada a su plan.` : "");
+          setError(failed ? `${failed} etapa(s) no se generaron. El detalle está en el diálogo.` : "");
+          if (inFlight) setNotice(`${inFlight} etapa(s) siguen generándose en el motor.`);
           queryClient.invalidateQueries({ queryKey: ["visual-stages"] });
           queryClient.invalidateQueries({ queryKey: ["render-plans"] });
           queryClient.invalidateQueries({ queryKey: ["usage-quota"] });

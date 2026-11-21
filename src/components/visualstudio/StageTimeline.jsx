@@ -1,6 +1,6 @@
 import React from "react";
-import { Loader2, Image as ImageIcon } from "lucide-react";
-import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
+import { Loader2, Image as ImageIcon, RotateCcw } from "lucide-react";
+import { useVisualFiles, pickFile, visualKey } from "@/lib/visualStudioFiles";
 
 const STATUS = {
   pendiente: { label: "Pendiente", color: "#6B7280", bg: "#F3F4F6" },
@@ -17,8 +17,13 @@ const PLAN_BADGES = {
 };
 
 export default function StageTimeline({ stages, currentId, onOpen, onCompareFinal, plansByStage = {} }) {
-  const refs = (stages || []).map((s) => ({ kind: "stage", id: s.id }));
-  const { map } = useVisualFiles(refs);
+  // Solo se piden URLs firmadas de etapas que ya tienen archivo. Pedirlas para
+  // una etapa todavía pendiente la marcaba como fallida y, al generarse, su
+  // miniatura no aparecía hasta recargar la página.
+  const refs = (stages || [])
+    .filter((stage) => stage.image_uri)
+    .map((stage) => ({ kind: "stage", id: stage.id, version: stage.image_uri }));
+  const { map, failedKeys, retry } = useVisualFiles(refs);
 
   if (!stages?.length) return null;
 
@@ -26,7 +31,10 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
     <div className="flex gap-2 overflow-x-auto pb-1 -mx-1 px-1">
       {stages.map((stage) => {
         const st = STATUS[stage.status] || STATUS.pendiente;
-        const url = pickFile(map, "stage", stage.id, stage.image_url);
+        const url = pickFile(map, "stage", stage.id, stage.image_url, stage.image_uri);
+        const fileFailed = !!stage.image_uri && !url
+          && failedKeys.includes(visualKey("stage", stage.id, stage.image_uri));
+        const fileLoading = !!stage.image_uri && !url && !fileFailed;
         const active = stage.id === currentId;
         const plan = plansByStage[stage.id];
         const planBadge = plan?.execution_status === "desactualizado"
@@ -52,7 +60,7 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
                 <img src={url} alt={stage.stage_name} className="w-full h-24 object-cover" />
               ) : (
                 <div className="w-full h-24 flex items-center justify-center bg-[#F8FAFC] text-gray-400">
-                  {stage.status === "generando"
+                  {stage.status === "generando" || fileLoading
                     ? <Loader2 className="w-4 h-4 animate-spin" />
                     : <ImageIcon className="w-4 h-4" />}
                 </div>
@@ -84,6 +92,15 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
                   className="block text-[9px] font-bold text-[#013144] underline"
                 >
                   Comparar con final
+                </button>
+              )}
+              {fileFailed && (
+                <button
+                  type="button"
+                  onClick={retry}
+                  className="flex items-center gap-1 text-[9px] font-bold text-red-600 underline"
+                >
+                  <RotateCcw className="w-3 h-3" /> Reintentar carga
                 </button>
               )}
               {stage.status === "error" && stage.error_message && (

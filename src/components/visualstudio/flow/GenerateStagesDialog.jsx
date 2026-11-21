@@ -1,16 +1,27 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { pollPlanStatus } from "@/lib/renderPlanPolling";
 import { PROVIDER_LABELS } from "./labels";
 
 // Confirmación de generación de las etapas seleccionadas.
 // Cada etapa se ejecuta con su RenderPlan ya compilado: el backend valida
 // permisos, cuota y aprobación. Este diálogo no decide nada por su cuenta.
-export default function GenerateStagesDialog({ open, onClose, plans = [], quota, onDone }) {
+//
+// Una etapa solo se anuncia como generada cuando el backend confirma que la
+// imagen quedó guardada y vinculada. Mientras el trabajo sigue en el motor se
+// consulta su estado; una etapa con problema no detiene a las demás.
+export default function GenerateStagesDialog({ open, onClose, plans = [], quota, onDone, onStageUpdate }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [error, setError] = useState("");
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
 
   const pending = plans.filter((plan) => !plan.result_image_uri && plan.execution_status !== "completado");
   const providers = [...new Set(pending.map((plan) => plan.provider_id))]
@@ -18,28 +29,71 @@ export default function GenerateStagesDialog({ open, onClose, plans = [], quota,
     .join(", ");
   const estimated = pending.reduce((sum, plan) => sum + (Number(plan.estimated_cost) || 0), 0);
 
+  const detailOf = (e) => e?.response?.data?.detail || e?.response?.data?.error
+    || e?.message || "No se pudo generar la etapa.";
+
   const run = async () => {
     setBusy(true);
     setError("");
-    try {
-      for (let index = 0; index < pending.length; index += 1) {
-        const plan = pending[index];
-        setProgress(`Etapa ${plan.stage_order} de ${pending.length}: ${plan.stage_name}`);
+    const summary = { total: pending.length, completed: 0, failed: 0, pending: 0 };
+
+    for (let index = 0; index < pending.length; index += 1) {
+      if (!alive.current) break;
+      const plan = pending[index];
+      setProgress(`Etapa ${plan.stage_order}: ${plan.stage_name}`);
+
+      let data = null;
+      try {
         const res = await base44.functions.invoke("renderPlanExecute", {
           action: "execute",
           plan_id: plan.id,
         });
-        const data = res?.data ?? res;
+        data = res?.data ?? res;
         if (data?.error) throw new Error(data.detail || data.error);
+      } catch (e) {
+        summary.failed += 1;
+        setError(`${plan.stage_name}: ${detailOf(e)}`);
+        onStageUpdate?.(plan.stage_id);
+        continue;
       }
-      onDone?.();
-      onClose?.();
-    } catch (e) {
-      setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudieron generar las etapas.");
-    } finally {
-      setBusy(false);
-      setProgress("");
+
+      // La etapa ya quedó "generando" en el backend: se refleja de inmediato.
+      onStageUpdate?.(plan.stage_id);
+
+      if (data.status === "procesando") {
+        setProgress(`Etapa ${plan.stage_order}: generando en el motor…`);
+        try {
+          data = await pollPlanStatus(plan.id, {
+            isAlive: () => alive.current,
+            onProgress: (attempt) => setProgress(
+              `Etapa ${plan.stage_order}: esperando al motor (consulta ${attempt})`,
+            ),
+          });
+        } catch (e) {
+          summary.failed += 1;
+          setError(`${plan.stage_name}: ${detailOf(e)}`);
+          onStageUpdate?.(plan.stage_id);
+          continue;
+        }
+      }
+
+      if (data.status === "completado" && data.image_uri) {
+        summary.completed += 1;
+      } else if (data.status === "sin_confirmar" || data.status === "abandonado") {
+        summary.pending += 1;
+        setError(`${plan.stage_name}: el trabajo sigue en el motor. Consulta el plan más tarde: no se reenviará solo.`);
+      } else {
+        summary.failed += 1;
+        setError(`${plan.stage_name}: ${data.error || "la generación no terminó correctamente."}`);
+      }
+
+      onStageUpdate?.(plan.stage_id);
     }
+
+    onDone?.(summary);
+    setBusy(false);
+    setProgress("");
+    if (!summary.failed && !summary.pending) onClose?.();
   };
 
   return (

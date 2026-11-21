@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Loader2, Play, X } from "lucide-react";
 import { base44 } from "@/api/base44Client";
+import { pollPlanStatus } from "@/lib/renderPlanPolling";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 // Confirmación y progreso de la ejecución de UN RenderPlan (una etapa).
@@ -18,8 +19,6 @@ const OPERATION_LABELS = {
   construct: "Construir",
   repair: "Reparar",
 };
-
-const MAX_POLLS = 30;
 
 export default function ExecutePlanDialog({ open, plan, quota, onClose, onDone }) {
   const [phase, setPhase] = useState("confirm");
@@ -42,36 +41,30 @@ export default function ExecutePlanDialog({ open, plan, quota, onClose, onDone }
     if (timer.current) clearTimeout(timer.current);
   }, [open, plan?.id]);
 
-  const poll = (planId, attempt = 0) => {
-    timer.current = setTimeout(async () => {
-      if (!alive.current) return;
-      try {
-        const res = await base44.functions.invoke("renderPlanExecute", { action: "status", plan_id: planId });
-        const data = res?.data ?? res;
-        if (data?.error) throw new Error(data.detail || data.error);
-        if (data.status === "completado") {
-          setPhase("done");
-          setProgress("");
-          onDone?.(data);
-          return;
-        }
-        if (data.status === "error" || data.status === "cancelado") {
-          setError(data.error || "La generación no terminó correctamente.");
-          setPhase("error");
-          return;
-        }
-        if (attempt + 1 >= MAX_POLLS) {
-          setError("El trabajo sigue en el proveedor. Cierra esta ventana y consulta el plan más tarde: no se reenviará solo.");
-          setPhase("error");
-          return;
-        }
-        setProgress(`Trabajo en el proveedor · consulta ${attempt + 1}`);
-        poll(planId, attempt + 1);
-      } catch (e) {
-        setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo consultar el trabajo.");
-        setPhase("error");
+  const poll = async (planId) => {
+    try {
+      const data = await pollPlanStatus(planId, {
+        isAlive: () => alive.current,
+        onProgress: (attempt) => setProgress(`Trabajo en el proveedor · consulta ${attempt}`),
+      });
+      if (data.status === "abandonado") return;
+      if (data.status === "completado") {
+        setPhase("done");
+        setProgress("");
+        onDone?.(data);
+        return;
       }
-    }, 4000);
+      if (data.status === "error" || data.status === "cancelado") {
+        setError(data.error || "La generación no terminó correctamente.");
+        setPhase("error");
+        return;
+      }
+      setError("El trabajo sigue en el proveedor. Cierra esta ventana y consulta el plan más tarde: no se reenviará solo.");
+      setPhase("error");
+    } catch (e) {
+      setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo consultar el trabajo.");
+      setPhase("error");
+    }
   };
 
   const run = async () => {
