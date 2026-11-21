@@ -10,9 +10,7 @@ import EditorToolbar from "@/components/visualstudio/EditorToolbar";
 import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
 import VariantsPanel from "@/components/visualstudio/VariantsPanel";
-import StagePanel from "@/components/visualstudio/StagePanel";
-import RenderPlanPanel from "@/components/visualstudio/RenderPlanPanel";
-import SceneElementsPanel from "@/components/visualstudio/scene/SceneElementsPanel";
+import ConstructionFlowPanel from "@/components/visualstudio/flow/ConstructionFlowPanel";
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
 import {
@@ -111,11 +109,13 @@ export default function VisualStudioSession() {
 
   const activeImage = images.find((i) => i.id === activeImageId) || images[0];
   const approvedVariant = variants.find((v) => v.status === "aprobada");
+  const finalVariant = approvedVariant || variants[0];
 
   // Fotografías y renders son privados: se resuelven con URL firmada temporal.
   const { map: fileMap } = useVisualFiles([
     ...(activeImage?.id ? [{ kind: "source", id: activeImage.id }] : []),
     ...(approveTarget?.id ? [{ kind: "variant", id: approveTarget.id }] : []),
+    ...(finalVariant?.id ? [{ kind: "variant", id: finalVariant.id }] : []),
   ]);
 
   useEffect(() => {
@@ -679,32 +679,20 @@ export default function VisualStudioSession() {
               />
             </div>
 
-            <SceneElementsPanel
-              sessionId={sessionId}
-              activeImage={activeImage}
-              regions={regions}
-              selectedIndex={selectedIndex}
-            />
-
-            <StagePanel
+            <ConstructionFlowPanel
               sessionId={sessionId}
               session={session}
               activeImage={activeImage}
               regions={regions}
-              finalVariant={approvedVariant || variants[0]}
+              finalVariant={finalVariant}
               instructions={instructions}
               materials={materials}
               preserve={preserve}
               measurements={measurements}
               sourceUrl={pickFile(fileMap, "source", activeImage?.id, activeImage?.file_url)}
+              finalUrl={pickFile(fileMap, "variant", finalVariant?.id, finalVariant?.image_url)}
               onCompare={setCompare}
-            />
-
-            <RenderPlanPanel
-              sessionId={sessionId}
-              session={session}
-              activeImage={activeImage}
-              finalVariant={approvedVariant || variants[0]}
+              onSaveRegions={saveRegions}
             />
 
             <ProgressPanel

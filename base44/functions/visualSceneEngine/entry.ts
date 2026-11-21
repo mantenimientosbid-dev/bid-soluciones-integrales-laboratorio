@@ -10,6 +10,7 @@ import {
   diffRegions, summarizeDiff, hasChanges, outdatedElements, affectedStageOrders, regionsSignature,
 } from '../../shared/sceneEngine/sync.js';
 import { buildSceneExport } from '../../shared/sceneEngine/contracts.js';
+import { buildAutoProposal, autoKey } from '../../shared/sceneEngine/autoScene.js';
 
 // BID Scene Engine — Fase 2.
 //
@@ -381,6 +382,226 @@ export default async function (req) {
       }
 
       return Response.json({ ok: true, scene: sceneSummary(updatedScene) });
+    }
+
+    // ── auto_prepare: escena automática desde la fotografía y las regiones ──
+    //
+    // Sin `confirm` solo propone: no crea escena, elementos ni etapas. Con
+    // `confirm` crea de forma idempotente lo que falte, sin tocar elementos
+    // manuales ni sobrescribir geometría editada. Nunca genera imágenes ni
+    // consume cuota de IA.
+    if (action === 'auto_prepare') {
+      const access = await resolveVisualTarget(base44, user, body?.session_id || '', { write: true });
+      if (access.error) return Response.json({ error: access.error }, { status: access.status });
+      const { session } = access;
+
+      const sourceImageId = body?.source_image_id || session.active_source_image_id || '';
+      const sourceImage = sourceImageId
+        ? await sr.entities.SourceImage.get(sourceImageId).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+        : null;
+      if (!sourceImage || sourceImage.visual_session_id !== session.id) {
+        return Response.json({ error: 'La fotografía no pertenece a esta sesión' }, { status: 400 });
+      }
+
+      const regions = await editorRegions(sr, session.id, sourceImage.id);
+      if (!regions.intervention.length) {
+        return Response.json({ error: 'Marca primero la zona de la obra sobre la fotografía.' }, { status: 409 });
+      }
+
+      // Sistema: solo versiones publicadas. Sin sistema la escena se prepara sin
+      // elementos, que es un estado válido (solo se usa la zona marcada).
+      const requestedId = String(body?.system_id || '');
+      const requestedKey = String(body?.system_key || '');
+      let system = requestedId
+        ? await sr.entities.ConstructionSystem.get(requestedId).catch(() => null)
+        : null;
+      if (!system && requestedKey) {
+        const rows = await sr.entities.ConstructionSystem
+          .filter({ system_key: requestedKey, status: 'publicado' }, { sort: '-version', limit: 1 })
+          .catch(() => []);
+        system = asList(rows)[0] || null;
+      }
+      if (system && system.status !== 'publicado') system = null;
+
+      const systemKey = String(system?.system_key || requestedKey);
+      const templates = system
+        ? asList(await sr.entities.ConstructionStageTemplate
+          .filter({ system_id: system.id, active: true }, { sort: 'stage_order', limit: 100 })
+          .catch(() => []))
+        : asList(await sr.entities.ConstructionStageTemplate
+          .filter({ system_key: systemKey, active: true }, { sort: 'stage_order', limit: 100 })
+          .catch(() => []));
+
+      const definitions = system
+        ? asList(await sr.entities.ConstructionSystemElement
+          .filter({ system_id: system.id }, { sort: 'element_key', limit: 300 })
+          .catch(() => []))
+        : [];
+
+      const scene = await sceneForImage(sr, session.id, sourceImage.id);
+      const siblings = scene ? await sceneElements(sr, scene.id) : [];
+      const proposal = buildAutoProposal({
+        regions: regions.intervention,
+        systemElements: definitions,
+        templates,
+        existingElements: siblings,
+      });
+
+      let sync = null;
+      if (scene) {
+        const diff = diffRegions(scene.intervention_regions || [], regions.intervention);
+        const summary = {
+          added: diff.added?.length || 0,
+          removed: diff.removed?.length || 0,
+          changed: diff.changed?.length || 0,
+        };
+        sync = {
+          version: Number(scene.version) || 1,
+          status: scene.sync_status || 'sincronizada',
+          summary,
+          needs_review: hasChanges(summary),
+        };
+      }
+
+      const systemPayload = system
+        ? { id: system.id, name: system.name, version: Number(system.version) || 1, key: system.system_key }
+        : null;
+
+      if (!body?.confirm) {
+        return Response.json({
+          prepared: false,
+          scene: scene ? sceneSummary(scene) : null,
+          will_create_scene: !scene,
+          system: systemPayload,
+          stages_count: templates.length,
+          proposal: {
+            elements: proposal.proposals.map((item) => ({
+              element_key: item.element_key,
+              label: item.label,
+              element_type: item.element_type,
+              region_index: item.region_index,
+              appears_stage: item.appears_stage,
+            })),
+            count: proposal.proposals.length,
+            reused: proposal.skipped.filter((item) => item.reason === 'existente').length,
+            manual: proposal.skipped.filter((item) => item.reason === 'manual').length,
+            ambiguities: proposal.ambiguities,
+          },
+          sync,
+          needs_confirmation: proposal.proposals.length > 0 || proposal.ambiguities.length > 0,
+          note: 'Vista previa: no se creó nada y no se consumió ninguna generación.',
+        });
+      }
+
+      // ── creación idempotente ─────────────────────────────────────────────
+      const targetScene = scene || await ensureScene(base44, user, session, sourceImage);
+      const idByKey = new Map(siblings.filter((e) => e.element_key).map((e) => [String(e.element_key), e.id]));
+      const createdRows = [];
+      let reused = 0;
+
+      for (const item of proposal.proposals) {
+        const key = autoKey(item.element_key, item.region_index);
+        const already = siblings.find((e) => String(e?.technical_meta?.auto_key || '') === key);
+        if (already) { reused += 1; continue; }
+
+        const region = regions.intervention[item.region_index];
+        if (!region) continue;
+
+        const summary = geometrySummary({
+          shape: region.shape,
+          points: region.points,
+          imageWidth: targetScene.image_width,
+          imageHeight: targetScene.image_height,
+          pixelsPerMeter: targetScene?.scale?.pixels_per_meter,
+        });
+
+        const payload = elementPayload({
+          scene: targetScene,
+          session,
+          user,
+          element: {
+            element_type: item.element_type,
+            element_key: item.element_key,
+            label: item.label,
+            system_key: systemKey,
+            system_label: system?.name || '',
+            geometry: { shape: region.shape, points: region.points },
+            material: item.material,
+            appears_stage: item.appears_stage,
+            partial_stage: item.partial_stage,
+            closes_stage: item.closes_stage,
+            removed_stage: item.removed_stage,
+            region_index: item.region_index,
+            technical_meta: {
+              auto_key: key,
+              auto_created: true,
+              system_version: Number(system?.version) || 0,
+            },
+          },
+          summary,
+        });
+
+        const count = await sr.entities.BuildingElement
+          .count({ visual_scene_id: targetScene.id, is_deleted: { $ne: true } })
+          .catch(() => 0);
+        const saved = await base44.entities.BuildingElement.create({
+          ...payload,
+          element_code: `EL-${String((Number(count) || 0) + 1).padStart(2, '0')}`,
+          status: 'propuesto',
+          version: 1,
+          is_deleted: false,
+        });
+        createdRows.push({ saved, item });
+        idByKey.set(item.element_key, saved.id);
+      }
+
+      // Relaciones: solo en los elementos recién creados y solo hacia elementos
+      // que existen en la escena. Nada se reescribe en los elementos manuales.
+      for (const { saved, item } of createdRows) {
+        const relations = (item.relations || [])
+          .map((relation) => ({ type: relation.type, target_id: idByKey.get(relation.target_key) }))
+          .filter((relation) => relation.target_id && relation.target_id !== saved.id);
+        if (!relations.length) continue;
+        await base44.entities.BuildingElement.update(saved.id, { relations });
+      }
+
+      const updatedScene = createdRows.length
+        ? await bumpScene(
+          base44, sr, targetScene, user, 'escena_automatica',
+          `Preparación automática: ${createdRows.length} elemento(s) desde ${system?.name || 'la zona marcada'}`,
+        )
+        : targetScene;
+
+      if (createdRows.length) {
+        await recordVersion(base44, user, {
+          scene: updatedScene,
+          changeType: 'elemento_agregado',
+          reason: 'Escena preparada desde la fotografía y las regiones',
+          elementsAffected: createdRows.map((row) => row.saved.id),
+        });
+      }
+
+      return Response.json({
+        prepared: true,
+        scene: sceneSummary(updatedScene),
+        system: systemPayload,
+        stages_count: templates.length,
+        created: createdRows.length,
+        reused: reused + proposal.skipped.filter((item) => item.reason === 'existente').length,
+        manual_kept: proposal.skipped.filter((item) => item.reason === 'manual').length,
+        elements: createdRows.map((row) => ({
+          id: row.saved.id,
+          code: row.saved.element_code,
+          label: row.saved.label,
+          element_type: row.saved.element_type,
+          appears_stage: row.saved.appears_stage,
+        })),
+        ambiguities: proposal.ambiguities,
+        sync,
+        note: createdRows.length
+          ? 'Escena preparada. No se generó ninguna imagen ni se consumió cuota.'
+          : 'La escena ya estaba preparada: no se duplicó nada.',
+      });
     }
 
     // ── sync_preview: diferencias sin escribir nada ─────────────────────────
