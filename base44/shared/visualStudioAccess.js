@@ -141,3 +141,34 @@ export function sanitizeMessage(message, max = 600) {
     .replace(/token=[^\s&"']+/gi, "token=[omitido]")
     .slice(0, max);
 }
+
+// Resuelve sesión → proyecto visual → obra y aplica las mismas reglas de acceso
+// del módulo. Devuelve { session, project, obra } o { error, status }.
+// Se usa desde las funciones nuevas (escena maestra) sin duplicar la lógica.
+export async function resolveVisualTarget(base44, user, sessionId, opts = {}) {
+  const sr = base44.asServiceRole;
+  const session = sessionId
+    ? await sr.entities.VisualSession.get(sessionId).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+    : null;
+  if (!session) return { error: "Sesión visual no encontrada", status: 404 };
+
+  const project = session.visual_project_id
+    ? await sr.entities.VisualProject.get(session.visual_project_id).catch(() => null)
+    : null;
+  const obra = project?.project_id
+    ? await sr.entities.OpProject.get(project.project_id).catch(() => null)
+    : null;
+
+  const profile = await loadAccessProfile(base44, user);
+  const allowed = await canAccessVisual(base44, user, profile, {
+    is_deleted: !!session.is_deleted,
+    project_is_deleted: !!project?.is_deleted,
+    project_created_by_id: project?.created_by_id || "",
+    client_email: project?.client_email || "",
+    project_id: project?.project_id || "",
+    responsible_email: obra?.responsible_email || "",
+  }, { write: !!opts.write });
+
+  if (!allowed) return { error: "Forbidden", status: 403 };
+  return { session, project, obra };
+}

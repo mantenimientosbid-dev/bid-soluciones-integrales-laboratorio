@@ -1,0 +1,332 @@
+{
+  "name": "VisualScene",
+  "type": "object",
+  "properties": {
+    "visual_session_id": {
+      "type": "string",
+      "description": "Sesi\u00f3n visual a la que pertenece la escena maestra."
+    },
+    "visual_project_id": {
+      "type": "string",
+      "description": "Proyecto visual asociado."
+    },
+    "client_email": {
+      "type": "string",
+      "description": "Correo del cliente registrado en el proyecto (solo lectura de su proyecto)."
+    },
+    "scene_code": {
+      "type": "string",
+      "description": "C\u00f3digo legible de la escena (ESC-...)."
+    },
+    "version": {
+      "type": "number",
+      "default": 1,
+      "description": "Revisi\u00f3n de la escena: sube cada vez que cambian sus regiones o sus elementos."
+    },
+    "source_image_id": {
+      "type": "string",
+      "description": "Fotograf\u00eda maestra de la escena. La fotograf\u00eda original nunca se sobrescribe."
+    },
+    "source_image_uri": {
+      "type": "string",
+      "description": "Referencia privada de la fotograf\u00eda maestra (requiere URL firmada)."
+    },
+    "image_width": {
+      "type": "number",
+      "description": "Resoluci\u00f3n original en p\u00edxeles (ancho)."
+    },
+    "image_height": {
+      "type": "number",
+      "description": "Resoluci\u00f3n original en p\u00edxeles (alto)."
+    },
+    "image_orientation": {
+      "type": "string",
+      "enum": [
+        "horizontal",
+        "vertical",
+        "cuadrada"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "gray"
+      ],
+      "description": "Orientaci\u00f3n de la imagen maestra."
+    },
+    "coordinate_system": {
+      "type": "string",
+      "enum": [
+        "normalized_0_1"
+      ],
+      "enumColors": [
+        "green"
+      ],
+      "default": "normalized_0_1",
+      "description": "Sistema de coordenadas de la escena: 0 a 1 relativo a la imagen original."
+    },
+    "scale": {
+      "type": "object",
+      "description": "Datos de escala. Sin referencia de escala la escena no deduce medidas reales.",
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "sin_escala",
+            "declarada",
+            "calibrada"
+          ],
+          "enumColors": [
+            "gray",
+            "yellow",
+            "green"
+          ],
+          "default": "sin_escala"
+        },
+        "reference_length_m": {
+          "type": "number"
+        },
+        "reference_pixels": {
+          "type": "number"
+        },
+        "pixels_per_meter": {
+          "type": "number"
+        },
+        "confidence": {
+          "type": "string",
+          "enum": [
+            "sin_dato",
+            "baja",
+            "media",
+            "alta"
+          ],
+          "enumColors": [
+            "gray",
+            "yellow",
+            "blue",
+            "green"
+          ],
+          "default": "sin_dato"
+        }
+      }
+    },
+    "intervention_regions": {
+      "type": "array",
+      "description": "Regiones de intervenci\u00f3n de la escena (coordenadas normalizadas).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "protected_regions": {
+      "type": "array",
+      "description": "Regiones protegidas: deben permanecer intactas en cualquier etapa.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "identified_objects": {
+      "type": "array",
+      "description": "Objetos y superficies identificados en la fotograf\u00eda (no son elementos constructivos).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "objeto",
+              "superficie",
+              "estructura"
+            ]
+          },
+          "confidence": {
+            "type": "string"
+          },
+          "region_index": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "extra_source_image_ids": {
+      "type": "array",
+      "description": "Fotograf\u00edas adicionales de la misma escena (otros \u00e1ngulos).",
+      "items": {
+        "type": "string"
+      }
+    },
+    "history": {
+      "type": "array",
+      "description": "Historial de modificaciones de la escena (\u00faltimos movimientos).",
+      "items": {
+        "type": "object",
+        "properties": {
+          "when": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "elements_count": {
+      "type": "number",
+      "default": 0,
+      "description": "N\u00famero de elementos constructivos vigentes."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "borrador",
+        "activa",
+        "archivada"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "purple"
+      ],
+      "default": "borrador"
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "visual_session_id",
+    "source_image_id"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

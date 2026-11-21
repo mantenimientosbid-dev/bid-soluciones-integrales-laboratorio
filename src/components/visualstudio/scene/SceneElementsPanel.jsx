@@ -1,0 +1,221 @@
+import React, { useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Boxes, Plus } from "lucide-react";
+import { base44 } from "@/api/base44Client";
+import ElementForm from "./ElementForm";
+import ElementRow from "./ElementRow";
+import { MEASUREMENT_SOURCE_LABEL } from "@/lib/buildingElements";
+
+// Escena maestra de la sesión: elementos constructivos reales con su etapa de
+// aparición y de cierre. La escena se crea sola al guardar el primer elemento.
+// No genera imágenes: solo estructura los datos que después usará el motor.
+export default function SceneElementsPanel({ sessionId, activeImage, regions, selectedIndex }) {
+  const queryClient = useQueryClient();
+  const [adding, setAdding] = useState(false);
+  const [busyId, setBusyId] = useState("");
+  const [error, setError] = useState("");
+
+  const { data: scenes = [] } = useQuery({
+    queryKey: ["visual-scenes", sessionId],
+    queryFn: () => base44.entities.VisualScene.filter({ visual_session_id: sessionId }, "-created_date"),
+    enabled: !!sessionId,
+  });
+
+  const scene = useMemo(() => {
+    const list = scenes || [];
+    const forImage = activeImage ? list.filter((s) => s.source_image_id === activeImage.id) : [];
+    return forImage[0] || list[0] || null;
+  }, [scenes, activeImage]);
+
+  const { data: elements = [] } = useQuery({
+    queryKey: ["scene-elements", scene?.id],
+    queryFn: () => base44.entities.BuildingElement.filter({ visual_scene_id: scene.id, is_deleted: { $ne: true } }, "created_date"),
+    enabled: !!scene?.id,
+  });
+
+  const { data: sequences = [] } = useQuery({
+    queryKey: ["stage-sequences", sessionId],
+    queryFn: () => base44.entities.StageSequence.filter({ visual_session_id: sessionId }, "-created_date"),
+    enabled: !!sessionId,
+  });
+  const sequence = (sequences || [])[0] || null;
+
+  const { data: states } = useQuery({
+    queryKey: ["scene-states", sequence?.id],
+    queryFn: async () => {
+      const res = await base44.functions.invoke("visualSceneEngine", { action: "states", sequence_id: sequence.id });
+      return res?.data ?? res;
+    },
+    enabled: !!sequence?.id,
+  });
+
+  const { data: templates = [] } = useQuery({
+    queryKey: ["stage-templates"],
+    queryFn: () => base44.entities.ConstructionStageTemplate.filter({ active: true }, "stage_order"),
+  });
+
+  const systems = useMemo(() => {
+    const seen = new Map();
+    (templates || []).forEach((t) => {
+      if (!t?.system_key || seen.has(t.system_key)) return;
+      seen.set(t.system_key, { key: t.system_key, label: t.system_label || t.system_key });
+    });
+    return [...seen.values()];
+  }, [templates]);
+
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["visual-scenes", sessionId] });
+    queryClient.invalidateQueries({ queryKey: ["scene-elements"] });
+    queryClient.invalidateQueries({ queryKey: ["scene-states"] });
+  };
+
+  const saveElement = async (payload) => {
+    setError("");
+    setBusyId("new");
+    try {
+      const region = regions[payload.regionIndex] || regions[0];
+      if (!region) throw new Error("Marca primero la zona sobre la fotografía.");
+
+      const res = await base44.functions.invoke("visualSceneEngine", {
+        action: "save_element",
+        session_id: sessionId,
+        source_image_id: activeImage?.id || "",
+        element: {
+          element_type: payload.elementType,
+          label: payload.label || region.label || "",
+          system_key: payload.systemKey,
+          system_label: payload.systemLabel,
+          geometry: { shape: region.shape, points: region.points || [] },
+          dimensions: payload.dimensions,
+          measurement_source: payload.measurementSource,
+          material: payload.material,
+          appears_stage: payload.appearsStage,
+          closes_stage: payload.closesStage,
+        },
+      });
+      const data = res?.data ?? res;
+      if (data?.error) throw new Error(data.detail || data.error);
+
+      refresh();
+      setAdding(false);
+    } catch (e) {
+      setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo guardar el elemento.");
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const archiveElement = async (element) => {
+    setError("");
+    setBusyId(element.id);
+    try {
+      const res = await base44.functions.invoke("visualSceneEngine", {
+        action: "archive_element",
+        element_id: element.id,
+      });
+      const data = res?.data ?? res;
+      if (data?.error) throw new Error(data.detail || data.error);
+      refresh();
+    } catch (e) {
+      setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo quitar el elemento.");
+    } finally {
+      setBusyId("");
+    }
+  };
+
+  const stageStates = states?.stages || [];
+
+  return (
+    <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
+      <div>
+        <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
+          <Boxes className="w-3.5 h-3.5" /> Escena constructiva
+        </p>
+        <p className="text-[10px] text-gray-500 mt-1">
+          Elementos de la obra con etapa de aparición y cierre. Es la base de datos que ordena las etapas, no una imagen.
+        </p>
+      </div>
+
+      {scene ? (
+        <div className="flex items-center justify-between gap-2 text-[10px] text-gray-500">
+          <span className="font-bold text-[#013144]">{scene.scene_code}</span>
+          <span className="text-right">
+            v{scene.version} · {elements.length} elemento(s) · {MEASUREMENT_SOURCE_LABEL[scene?.scale?.source || "sin_escala"]}
+          </span>
+        </div>
+      ) : (
+        <p className="text-[10px] leading-snug text-gray-500 bg-[#F8FAFC] border border-gray-200 rounded-lg p-2">
+          La escena maestra se crea al guardar el primer elemento: conserva la fotografía original, su resolución y el sistema de coordenadas.
+        </p>
+      )}
+
+      {elements.length > 0 && (
+        <div className="space-y-1.5">
+          {elements.map((element) => (
+            <ElementRow
+              key={element.id}
+              element={element}
+              busy={busyId === element.id}
+              onArchive={archiveElement}
+            />
+          ))}
+        </div>
+      )}
+
+      {adding ? (
+        <ElementForm
+          regions={regions || []}
+          systems={systems}
+          defaultRegion={selectedIndex >= 0 ? selectedIndex : 0}
+          busy={busyId === "new"}
+          onCancel={() => setAdding(false)}
+          onSubmit={saveElement}
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          disabled={!activeImage || !regions?.length}
+          className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-50"
+          style={{ backgroundColor: "#013144" }}
+        >
+          <Plus className="w-3.5 h-3.5" /> Agregar elemento
+        </button>
+      )}
+
+      {!regions?.length && (
+        <p className="text-[10px] text-gray-500">Marca primero la zona sobre la fotografía para crear un elemento.</p>
+      )}
+
+      {busyId === "new" && <p className="text-[10px] text-center text-gray-400">Guardando elemento…</p>}
+
+      {error && (
+        <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-[11px] text-red-700">{error}</div>
+      )}
+
+      {stageStates.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Elementos por etapa</p>
+          {stageStates.map((state) => (
+            <div key={`${state.stage_order}-${state.stage_id}`} className="rounded-lg border border-gray-200 px-2 py-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-gray-700 truncate">
+                  {state.stage_order}. {state.stage_name}
+                </span>
+                <span className="text-[10px] text-gray-500 shrink-0">
+                  {state.visible.length} visible(s)
+                </span>
+              </div>
+              {state.appearing.length > 0 && (
+                <p className="text-[9px] text-gray-400 mt-0.5">Entra: {state.appearing.join(", ")}</p>
+              )}
+              {state.closing.length > 0 && (
+                <p className="text-[9px] text-gray-400">Se oculta: {state.closing.join(", ")}</p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

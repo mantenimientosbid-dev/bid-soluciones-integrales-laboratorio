@@ -1,0 +1,329 @@
+{
+  "name": "BuildingElement",
+  "type": "object",
+  "properties": {
+    "visual_scene_id": {
+      "type": "string",
+      "description": "Escena maestra a la que pertenece el elemento."
+    },
+    "visual_session_id": {
+      "type": "string"
+    },
+    "visual_project_id": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "element_code": {
+      "type": "string",
+      "description": "C\u00f3digo permanente del elemento (EL-01, EL-02...)."
+    },
+    "element_type": {
+      "type": "string",
+      "enum": [
+        "muro",
+        "perfil_metalico",
+        "panel_yeso",
+        "columna",
+        "viga",
+        "cubierta",
+        "piso",
+        "recubrimiento",
+        "puerta",
+        "ventana",
+        "demolicion",
+        "otro"
+      ],
+      "enumColors": [
+        "blue",
+        "gray",
+        "gray",
+        "blue",
+        "blue",
+        "purple",
+        "yellow",
+        "purple",
+        "green",
+        "green",
+        "red",
+        "gray"
+      ],
+      "description": "Tipo de elemento constructivo (distinto de una superficie visual)."
+    },
+    "label": {
+      "type": "string",
+      "description": "Nombre del elemento dentro de la escena."
+    },
+    "system_key": {
+      "type": "string",
+      "description": "Sistema constructivo al que pertenece (muro_tablaroca, barda_block...)."
+    },
+    "system_label": {
+      "type": "string"
+    },
+    "geometry": {
+      "type": "object",
+      "description": "Geometr\u00eda en coordenadas normalizadas, con su envolvente calculada.",
+      "properties": {
+        "shape": {
+          "type": "string",
+          "enum": [
+            "brush",
+            "rect",
+            "polygon",
+            "line"
+          ],
+          "enumColors": [
+            "gray",
+            "blue",
+            "purple",
+            "yellow"
+          ]
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "bounds": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            },
+            "w": {
+              "type": "number"
+            },
+            "h": {
+              "type": "number"
+            }
+          }
+        },
+        "area_norm": {
+          "type": "number"
+        },
+        "area_m2": {
+          "type": "number",
+          "description": "Solo cuando la escena tiene escala calibrada."
+        },
+        "perimeter_m": {
+          "type": "number",
+          "description": "Solo cuando la escena tiene escala calibrada."
+        },
+        "pixels_per_meter": {
+          "type": "number"
+        }
+      }
+    },
+    "dimensions": {
+      "type": "object",
+      "description": "Dimensiones declaradas o calibradas; nunca deducidas de una sola foto.",
+      "properties": {
+        "width_m": {
+          "type": "number"
+        },
+        "height_m": {
+          "type": "number"
+        },
+        "depth_m": {
+          "type": "number"
+        },
+        "thickness_m": {
+          "type": "number"
+        }
+      }
+    },
+    "measurement_source": {
+      "type": "string",
+      "enum": [
+        "sin_escala",
+        "declarada",
+        "calibrada"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "green"
+      ],
+      "default": "sin_escala",
+      "description": "Origen de las medidas: el usuario las declar\u00f3 o vienen de una calibraci\u00f3n."
+    },
+    "confidence": {
+      "type": "string",
+      "enum": [
+        "sin_dato",
+        "baja",
+        "media",
+        "alta"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "blue",
+        "green"
+      ],
+      "default": "sin_dato",
+      "description": "Nivel de confianza de las mediciones."
+    },
+    "material": {
+      "type": "string"
+    },
+    "finish": {
+      "type": "string"
+    },
+    "color_hex": {
+      "type": "string"
+    },
+    "appears_stage": {
+      "type": "number",
+      "default": 1,
+      "description": "Etapa en la que el elemento aparece (1 = primera)."
+    },
+    "closes_stage": {
+      "type": "number",
+      "default": 0,
+      "description": "Etapa en la que el elemento deja de verse. 0 = permanece hasta el final."
+    },
+    "depends_on": {
+      "type": "array",
+      "description": "IDs de elementos de los que depende constructivamente.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "propuesto",
+        "aprobado",
+        "ejecutado",
+        "archivado"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "blue",
+        "gray"
+      ],
+      "default": "propuesto"
+    },
+    "version": {
+      "type": "number",
+      "default": 1
+    },
+    "technical_meta": {
+      "type": "object",
+      "description": "Metadatos t\u00e9cnicos libres del elemento (calibre, separaci\u00f3n, acabado, etc.)."
+    },
+    "notes": {
+      "type": "string"
+    },
+    "is_deleted": {
+      "type": "boolean",
+      "default": false,
+      "description": "Eliminaci\u00f3n l\u00f3gica del elemento: deja de mostrarse y de contar en la escena."
+    },
+    "deleted_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "deleted_by": {
+      "type": "string"
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "visual_scene_id",
+    "element_type",
+    "geometry"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

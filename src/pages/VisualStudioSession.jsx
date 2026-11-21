@@ -11,6 +11,7 @@ import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
 import VariantsPanel from "@/components/visualstudio/VariantsPanel";
 import StagePanel from "@/components/visualstudio/StagePanel";
+import SceneElementsPanel from "@/components/visualstudio/scene/SceneElementsPanel";
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
 import {
@@ -676,6 +677,13 @@ export default function VisualStudioSession() {
                 })}
               />
             </div>
+
+            <SceneElementsPanel
+              sessionId={sessionId}
+              activeImage={activeImage}
+              regions={regions}
+              selectedIndex={selectedIndex}
+            />
 
             <StagePanel
               sessionId={sessionId}
