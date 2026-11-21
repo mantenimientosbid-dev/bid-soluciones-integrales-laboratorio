@@ -9,7 +9,7 @@ const labelCls = "block text-[10px] font-bold uppercase tracking-wider text-gray
 
 // Editor de una versión del sistema constructivo. Un borrador es editable;
 // una versión publicada solo se consulta o se duplica.
-export default function SystemEditor({ detail, isNew, busy, onSave, onPublish, onDuplicate, onArchive }) {
+export default function SystemEditor({ detail, isNew, busy, onSave, onPublish, onDuplicate, onArchive, conflict, onReload }) {
   const system = detail?.system || null;
   const readOnly = !isNew && system?.status !== "borrador";
 
@@ -82,6 +82,9 @@ export default function SystemEditor({ detail, isNew, busy, onSave, onPublish, o
   const submit = () => {
     onSave({
       system_id: system?.id || "",
+      // Revisión que este editor vio: si otro administrador guardó antes, el
+      // backend devuelve el conflicto en lugar de sobrescribir las etapas.
+      expected_revision: isNew ? null : Number(system?.edit_revision) || 0,
       system: {
         name,
         description,
@@ -129,6 +132,29 @@ export default function SystemEditor({ detail, isNew, busy, onSave, onPublish, o
         <label className={labelCls} htmlFor="sys-notes">Notas internas</label>
         <input id="sys-notes" value={notes} onChange={(e) => setNotes(e.target.value)} disabled={readOnly} className={fieldCls} />
       </div>
+
+      {conflict && (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-2.5 space-y-1">
+          <p className="flex items-center gap-1.5 text-[10px] font-bold text-red-800">
+            <ShieldCheck className="w-3.5 h-3.5" /> Otro administrador guardó este borrador
+          </p>
+          <p className="text-[9px] leading-snug text-red-700">
+            No se modificaron las etapas. Lo que hay guardado ahora:
+            {" "}{conflict.current?.stages_count || 0} etapas y {conflict.current?.elements_count || 0} elementos
+            {conflict.last_edit_by_name ? ` · ${conflict.last_edit_by_name}` : ""}.
+            Lo que intentabas guardar: {conflict.incoming?.stages_count || 0} etapas y {conflict.incoming?.elements_count || 0} elementos.
+          </p>
+          {onReload && (
+            <button
+              type="button"
+              onClick={onReload}
+              className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold border border-red-300 text-red-800"
+            >
+              Cargar la versión guardada
+            </button>
+          )}
+        </div>
+      )}
 
       {validation && (
         <div className={`rounded-xl border p-2.5 text-[10px] leading-snug ${validation.ok ? "bg-green-50 border-green-200 text-green-800" : "bg-amber-50 border-amber-200 text-amber-900"}`}>

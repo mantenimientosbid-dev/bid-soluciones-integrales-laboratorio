@@ -1,0 +1,504 @@
+{
+  "name": "RenderPlan",
+  "type": "object",
+  "properties": {
+    "render_plan_id": {
+      "type": "string",
+      "description": "Identificador determinista del plan (rp_ + huella de las entradas). Dos compilaciones con las mismas entradas producen el mismo identificador."
+    },
+    "schema_version": {
+      "type": "string",
+      "description": "Versi\u00f3n del contrato del plan. Actual: bid.renderplan.v1."
+    },
+    "visual_session_id": {
+      "type": "string"
+    },
+    "visual_project_id": {
+      "type": "string"
+    },
+    "client_email": {
+      "type": "string",
+      "description": "Correo del cliente del proyecto: permite lectura de su propio proyecto."
+    },
+    "project_id": {
+      "type": "string",
+      "description": "Obra (OpProject) asociada al proyecto visual, si existe."
+    },
+    "scene_id": {
+      "type": "string"
+    },
+    "scene_version": {
+      "type": "number",
+      "description": "Versi\u00f3n de la escena usada al compilar. Un plan nunca se recompila en silencio sobre otra versi\u00f3n."
+    },
+    "source_image_id": {
+      "type": "string"
+    },
+    "source_image_reference": {
+      "type": "string",
+      "description": "Referencia privada de la fotograf\u00eda. Nunca una URL firmada permanente."
+    },
+    "source_image_resolution": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        }
+      }
+    },
+    "stage_sequence_id": {
+      "type": "string"
+    },
+    "stage_id": {
+      "type": "string",
+      "description": "Etapa (VisualStage) que describe este plan."
+    },
+    "stage_key": {
+      "type": "string"
+    },
+    "stage_order": {
+      "type": "number"
+    },
+    "stage_name": {
+      "type": "string"
+    },
+    "construction_system_id": {
+      "type": "string"
+    },
+    "construction_system_version": {
+      "type": "number"
+    },
+    "construction_system_key": {
+      "type": "string"
+    },
+    "building_element_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "remove",
+        "finish",
+        "construct",
+        "repair"
+      ],
+      "enumColors": [
+        "red",
+        "purple",
+        "blue",
+        "yellow"
+      ]
+    },
+    "geometry": {
+      "type": "object",
+      "description": "Geometr\u00eda calculada del plan: envolvente de la zona y de cada elemento visible, en coordenadas normalizadas."
+    },
+    "intervention_regions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "protected_regions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "binary_mask_reference": {
+      "type": "string",
+      "description": "Referencia privada de la m\u00e1scara binaria. Se firma al momento de usarla, nunca se guarda firmada."
+    },
+    "binary_mask_size": {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number"
+        },
+        "height": {
+          "type": "number"
+        }
+      }
+    },
+    "stage_state": {
+      "type": "object",
+      "description": "Estado constructivo de la etapa: presencia y visibilidad de cada elemento."
+    },
+    "visible_elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "element_type": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string"
+          },
+          "finish": {
+            "type": "string"
+          },
+          "color_hex": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "physically_installed_elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "concealed_elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "hidden_by": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "removed_elements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "material_configuration": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "color_hex": {
+            "type": "string"
+          },
+          "finish": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "camera_constraints": {
+      "type": "object",
+      "description": "Perspectiva y composici\u00f3n declaradas. Nunca se deducen medidas reales de una sola fotograf\u00eda."
+    },
+    "visual_constraints": {
+      "type": "object"
+    },
+    "reference_images": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "provider_id": {
+      "type": "string"
+    },
+    "model_id": {
+      "type": "string"
+    },
+    "model_version": {
+      "type": "string"
+    },
+    "workflow_version": {
+      "type": "string",
+      "description": "Versi\u00f3n del flujo de planificaci\u00f3n usado al compilar."
+    },
+    "generation_parameters": {
+      "type": "object"
+    },
+    "estimated_cost": {
+      "type": "number",
+      "description": "Estimaci\u00f3n. Nunca se presenta como importe facturado."
+    },
+    "cost_currency": {
+      "type": "string"
+    },
+    "cost_basis": {
+      "type": "string",
+      "description": "Base de la estimaci\u00f3n: supuesto_Ns, proveedor_sin_precio_declarado, etc."
+    },
+    "cost_verifiable": {
+      "type": "boolean",
+      "default": false,
+      "description": "Falso cuando el proveedor no reporta un precio verificable antes de ejecutar."
+    },
+    "approval_status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "aprobada",
+        "rechazada",
+        "ajustes"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "red",
+        "blue"
+      ],
+      "default": "pendiente"
+    },
+    "approval_reason": {
+      "type": "string"
+    },
+    "approval_by_name": {
+      "type": "string"
+    },
+    "approval_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "execution_status": {
+      "type": "string",
+      "enum": [
+        "planificado",
+        "en_cola",
+        "ejecutando",
+        "completado",
+        "error",
+        "desactualizado",
+        "cancelado"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "blue",
+        "green",
+        "red",
+        "yellow",
+        "purple"
+      ],
+      "default": "planificado"
+    },
+    "idempotency_key": {
+      "type": "string",
+      "description": "Evita duplicar el mismo plan para la misma etapa con las mismas entradas."
+    },
+    "immutable_input_hash": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "created_by": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "prompt_text": {
+      "type": "string",
+      "description": "Prompt derivado del plan, no de texto libre del usuario."
+    },
+    "prompt_sections": {
+      "type": "object",
+      "description": "Secciones numeradas del prompt: escena, objetivo, aparece, no aparece, materiales, etapa, conservaci\u00f3n, perspectiva, proveedor."
+    },
+    "stale_reason": {
+      "type": "string"
+    },
+    "superseded_by_id": {
+      "type": "string",
+      "description": "Plan que reemplaza a este cuando queda desactualizado. El plan anterior nunca se borra."
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "render_plan_id",
+    "schema_version",
+    "stage_id",
+    "operation"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

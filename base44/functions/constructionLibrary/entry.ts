@@ -120,10 +120,25 @@ export default async function (req) {
           legacyMap.get(key).stages += 1;
         });
 
+      // Relación entre la biblioteca heredada y las versiones nuevas: una
+      // plantilla plana no se duplica ni se publica sola. Solo se informa si ya
+      // existe una versión publicada con la misma clave de sistema.
+      const publishedByKey = new Map(
+        systems.filter((s) => s.status === 'publicado').map((s) => [s.system_key, s]),
+      );
+
       return Response.json({
         systems: systems
           .sort((a, b) => String(a.family_key).localeCompare(String(b.family_key)) || Number(b.version) - Number(a.version)),
-        legacy: [...legacyMap.values()],
+        legacy: [...legacyMap.values()].map((item) => {
+          const versioned = publishedByKey.get(item.system_key);
+          return {
+            ...item,
+            versioned_system: versioned
+              ? { id: versioned.id, name: versioned.name, version: Number(versioned.version) || 1 }
+              : null,
+          };
+        }),
         can_manage: profile.isAdmin,
       });
     }
@@ -172,6 +187,37 @@ export default async function (req) {
             { status: 409 },
           );
         }
+
+        // Control optimista: quien edita declara la revisión que vio. Si otro
+        // administrador ya guardó, se devuelve el conflicto con el estado actual
+        // para revisar diferencias, en lugar de sobrescribir en silencio.
+        const currentRevision = Number(system.edit_revision) || 0;
+        const hasExpectation = body?.expected_revision !== undefined && body?.expected_revision !== null;
+        if (hasExpectation && Number(body.expected_revision) !== currentRevision) {
+          return Response.json(
+            {
+              error: 'Otro administrador guardó este borrador. Revisa las diferencias antes de volver a guardar.',
+              code: 'conflicto_revision',
+              conflict: {
+                expected_revision: Number(body.expected_revision),
+                current_revision: currentRevision,
+                last_edit_by_name: system.last_edit_by_name || '',
+                last_edit_at: system.last_edit_at || '',
+                current: {
+                  name: system.name,
+                  stages_count: Number(system.stages_count) || 0,
+                  elements_count: Number(system.elements_count) || 0,
+                },
+                incoming: {
+                  name,
+                  stages_count: stageInputs.length,
+                  elements_count: elementInputs.length,
+                },
+              },
+            },
+            { status: 409 },
+          );
+        }
       }
 
       const familyKey = String(input?.family_key || system?.family_key || input?.system_key || slugKey(name, 'sistema')).slice(0, 80);
@@ -199,11 +245,46 @@ export default async function (req) {
           notes: String(input?.notes || '').slice(0, 600),
         });
       } else {
-        system = await sr.entities.ConstructionSystem.update(system.id, {
+        // Reclamo de la revisión antes de tocar las etapas. La actualización de
+        // la plataforma NO es condicional-atómica: entre este reclamo y la
+        // escritura de etapas existe una ventana mínima. Se reduce con una
+        // verificación inmediata posterior y con la revisión esperada del
+        // cliente; la protección definitiva sigue siendo que una versión
+        // publicada es inmutable. Riesgo documentado: dos guardados simultáneos
+        // pueden dejar las etapas del último en ganar el reclamo.
+        const claimedRevision = (Number(system.edit_revision) || 0) + 1;
+        await sr.entities.ConstructionSystem.update(system.id, {
           name,
           description: String(input?.description || '').slice(0, 800),
           notes: String(input?.notes || '').slice(0, 600),
+          edit_revision: claimedRevision,
+          last_edit_by_name: user.full_name || user.email || '',
+          last_edit_at: new Date().toISOString(),
         });
+
+        const verified = await loadSystem(sr, system.id);
+        if ((Number(verified?.edit_revision) || 0) !== claimedRevision) {
+          return Response.json(
+            {
+              error: 'Otro administrador guardó este borrador al mismo tiempo. No se modificaron las etapas: recarga y revisa las diferencias.',
+              code: 'conflicto_revision',
+              conflict: {
+                expected_revision: Number(body?.expected_revision) || 0,
+                current_revision: Number(verified?.edit_revision) || 0,
+                last_edit_by_name: verified?.last_edit_by_name || '',
+                last_edit_at: verified?.last_edit_at || '',
+                current: {
+                  name: verified?.name || '',
+                  stages_count: Number(verified?.stages_count) || 0,
+                  elements_count: Number(verified?.elements_count) || 0,
+                },
+                incoming: { name, stages_count: stageInputs.length, elements_count: elementInputs.length },
+              },
+            },
+            { status: 409 },
+          );
+        }
+        system = verified;
       }
 
       // Reemplazo completo del borrador: borrador es editable por definición.

@@ -15,6 +15,7 @@ export default function AdminBibliotecaConstructiva() {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [conflict, setConflict] = useState(null);
 
   const isNew = selectedId === "new";
 
@@ -39,13 +40,16 @@ export default function AdminBibliotecaConstructiva() {
     setBusy(label);
     setError("");
     setNotice("");
+    setConflict(null);
     try {
       const res = await base44.functions.invoke("constructionLibrary", payload);
       const data = res?.data ?? res;
       if (data?.error) throw new Error(data.detail || data.error);
       return data;
     } catch (e) {
-      setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo completar la operación.");
+      const failure = e?.response?.data || {};
+      setConflict(failure.conflict || null);
+      setError(failure.detail || failure.error || e?.message || "No se pudo completar la operación.");
       return null;
     } finally {
       setBusy("");
@@ -154,6 +158,12 @@ export default function AdminBibliotecaConstructiva() {
                       onPublish={handlePublish}
                       onDuplicate={handleDuplicate}
                       onArchive={handleArchive}
+                      conflict={conflict}
+                      onReload={() => {
+                        setConflict(null);
+                        setError("");
+                        queryClient.invalidateQueries({ queryKey: ["construction-system", selectedId] });
+                      }}
                     />
                   )
                 ) : (

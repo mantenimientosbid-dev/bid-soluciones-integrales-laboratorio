@@ -77,6 +77,26 @@ export default function StagePanel({
     enabled: !!sequence?.id,
   });
 
+  // Estado de plan de render por etapa (Fase 3): solo lectura para el timeline.
+  const { data: renderPlanData } = useQuery({
+    queryKey: ["render-plans", sequence?.id],
+    queryFn: async () => {
+      const res = await base44.functions.invoke("renderPlanEngine", {
+        action: "list",
+        session_id: sessionId,
+        sequence_id: sequence.id,
+      });
+      return res?.data ?? res;
+    },
+    enabled: !!sequence?.id,
+  });
+
+  const plansByStage = useMemo(() => {
+    const map = {};
+    (renderPlanData?.plans || []).forEach((plan) => { map[plan.stage_id] = plan; });
+    return map;
+  }, [renderPlanData]);
+
   const ordered = useMemo(
     () => (stages || []).slice().sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0)),
     [stages],
@@ -251,6 +271,7 @@ export default function StagePanel({
                 currentId={current?.id || ""}
                 onOpen={openStage}
                 onCompareFinal={compareFinal}
+                plansByStage={plansByStage}
               />
 
               <StageProperties

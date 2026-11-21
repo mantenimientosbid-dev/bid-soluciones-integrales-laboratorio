@@ -10,7 +10,13 @@ const STATUS = {
 };
 
 // Timeline de etapas: se desplaza en horizontal y marca la etapa actual.
-export default function StageTimeline({ stages, currentId, onOpen, onCompareFinal }) {
+const PLAN_BADGES = {
+  desactualizado: { label: "Desactualizado", color: "#B45309", bg: "#FEF3C7" },
+  aprobada: { label: "Aprobado", color: "#047857", bg: "#D1FAE5" },
+  planificado: { label: "Plan listo", color: "#374151", bg: "#E5E7EB" },
+};
+
+export default function StageTimeline({ stages, currentId, onOpen, onCompareFinal, plansByStage = {} }) {
   const refs = (stages || []).map((s) => ({ kind: "stage", id: s.id }));
   const { map } = useVisualFiles(refs);
 
@@ -22,6 +28,14 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
         const st = STATUS[stage.status] || STATUS.pendiente;
         const url = pickFile(map, "stage", stage.id, stage.image_url);
         const active = stage.id === currentId;
+        const plan = plansByStage[stage.id];
+        const planBadge = plan?.execution_status === "desactualizado"
+          ? PLAN_BADGES.desactualizado
+          : plan?.approval_status === "aprobada"
+            ? PLAN_BADGES.aprobada
+            : plan?.execution_status === "planificado"
+              ? PLAN_BADGES.planificado
+              : null;
 
         return (
           <div
@@ -54,6 +68,14 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
               >
                 {st.label}
               </span>
+              {planBadge && (
+                <span
+                  className="inline-block px-1.5 py-0.5 rounded-full text-[8px] font-bold"
+                  style={{ color: planBadge.color, backgroundColor: planBadge.bg }}
+                >
+                  {planBadge.label}
+                </span>
+              )}
               {active && <p className="text-[9px] font-bold text-[#013144]">Etapa actual</p>}
               {url && (
                 <button

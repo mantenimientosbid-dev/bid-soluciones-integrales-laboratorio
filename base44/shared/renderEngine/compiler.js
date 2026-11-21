@@ -1,0 +1,436 @@
+// BID Render Engine — compilador de escenas.
+//
+// Recibe escena + elementos + sistema constructivo + secuencia + etapa y produce
+// un RenderPlan determinista. El plan es la fuente de verdad: el prompt se deriva
+// de él, no al revés.
+//
+// Lógica pura: no conoce Base44. El backend solo carga registros y guarda el
+// resultado; toda la decisión constructiva ocurre aquí.
+//
+// Principios:
+//  - Un elemento oculto sigue instalado; uno retirado deja de existir.
+//  - No se inventan medidas: si el elemento no tiene geometría declarada, se
+//    advierte y se planifica con la zona marcada.
+//  - Si falta información imprescindible se devuelve error estructurado, no un
+//    plan a medias.
+
+import { resolveStageStates } from "../sceneEngine/states.js";
+import { validateElementStageRules } from "../sceneEngine/dependencies.js";
+import { validateRelations } from "../sceneEngine/relations.js";
+import { buildPlanDocument, validatePlanDocument, RENDERPLAN_WORKFLOW_VERSION } from "./contracts.js";
+import { buildRenderPrompt } from "./prompt.js";
+import { applyEstimate } from "./budget.js";
+import { checkCapabilities, requirementsFromPlan } from "./capabilities.js";
+
+export const STAGE_OPERATIONS = ["construct", "finish", "repair", "remove"];
+
+function asArray(value) {
+  if (Array.isArray(value)) return value;
+  if (value && Array.isArray(value.items)) return value.items;
+  return [];
+}
+
+function stageOrderMap(stages = []) {
+  const map = new Map();
+  asArray(stages).forEach((stage, index) => {
+    const key = String(stage?.stage_key || "").trim();
+    if (key) map.set(key, Number(stage?.stage_order) || index + 1);
+  });
+  return map;
+}
+
+function pointsOf(geometry) {
+  if (Array.isArray(geometry?.points) && geometry.points.length) return geometry.points;
+  if (geometry?.bounds) {
+    const { x = 0, y = 0, w = 0, h = 0 } = geometry.bounds;
+    return [
+      { x, y },
+      { x: x + w, y },
+      { x: x + w, y: y + h },
+      { x, y: y + h },
+    ];
+  }
+  return [];
+}
+
+export function boundsOfPoints(points = []) {
+  const list = asArray(points).filter((p) => Number.isFinite(Number(p?.x)) && Number.isFinite(Number(p?.y)));
+  if (!list.length) return null;
+  const xs = list.map((p) => Number(p.x));
+  const ys = list.map((p) => Number(p.y));
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  const w = Math.max(...xs) - x;
+  const h = Math.max(...ys) - y;
+  return {
+    x: Number(x.toFixed(5)),
+    y: Number(y.toFixed(5)),
+    w: Number(w.toFixed(5)),
+    h: Number(h.toFixed(5)),
+  };
+}
+
+export function elementBounds(element) {
+  return boundsOfPoints(pointsOf(element?.geometry)) || element?.geometry?.bounds || null;
+}
+
+function unionBounds(boxes = []) {
+  const list = boxes.filter(Boolean);
+  if (!list.length) return null;
+  const x = Math.min(...list.map((b) => b.x));
+  const y = Math.min(...list.map((b) => b.y));
+  const right = Math.max(...list.map((b) => b.x + b.w));
+  const bottom = Math.max(...list.map((b) => b.y + b.h));
+  return {
+    x: Number(x.toFixed(5)),
+    y: Number(y.toFixed(5)),
+    w: Number((right - x).toFixed(5)),
+    h: Number((bottom - y).toFixed(5)),
+  };
+}
+
+function brief(element) {
+  return {
+    id: String(element?.id || ""),
+    key: String(element?.element_key || ""),
+    label: String(element?.label || element?.element_code || ""),
+    element_type: String(element?.element_type || ""),
+    material: String(element?.material || ""),
+    finish: String(element?.finish || ""),
+    color_hex: String(element?.color_hex || ""),
+  };
+}
+
+// ── Validación escena ↔ sistema (corrección 0.2 y 0.3 de Fase 2) ────────────
+//
+// No modifica nada: devuelve hallazgos para que el usuario decida.
+export function validateSceneAgainstSystem({ scene, elements = [], system = null, systemStages = [], systemElements = [] }) {
+  const errors = [];
+  const warnings = [];
+  const list = asArray(elements);
+  const stageList = asArray(systemStages);
+  const orders = stageList.map((s) => Number(s.stage_order) || 0).filter(Boolean);
+  const maxOrder = orders.length ? Math.max(...orders) : 0;
+  const orderByKey = stageOrderMap(stageList);
+
+  if (!scene) errors.push({ code: "escena_inexistente", message: "La escena no existe." });
+  if (!list.length) warnings.push({ code: "escena_sin_elementos", message: "La escena no tiene elementos constructivos: el plan solo usará la zona marcada." });
+
+  validateElementStageRules(list).forEach((issue) => {
+    errors.push({ code: issue.code, message: issue.message, element: issue.element });
+  });
+
+  const elementIds = list.map((e) => e.id);
+  list.forEach((element) => {
+    validateRelations(element.relations || [], { elementIds, selfId: element.id }).forEach((message) => {
+      errors.push({ code: "relacion_invalida", message: `${element.label || element.id}: ${message}` });
+    });
+
+    if (maxOrder) {
+      ["appears_stage", "partial_stage", "closes_stage", "removed_stage"].forEach((field) => {
+        const value = Number(element[field]) || 0;
+        if (value > maxOrder) {
+          errors.push({
+            code: "etapa_inexistente",
+            message: `${element.label || element.id} usa la etapa ${value} en ${field}, pero el sistema solo tiene ${maxOrder}.`,
+          });
+        }
+      });
+    }
+
+    // Estructura cubierta que "se retira": casi siempre es ocultamiento, no demolición.
+    if (Number(element.closes_stage) > 0 && Number(element.removed_stage) > 0
+      && Number(element.removed_stage) <= Number(element.closes_stage)
+      && element.element_type !== "demolicion") {
+      warnings.push({
+        code: "retiro_de_estructura_cubierta",
+        message: `${element.label || element.id} queda cubierto en la etapa ${element.closes_stage} y retirado en la ${element.removed_stage}. Si sigue instalado, debe usar ocultamiento y no retiro.`,
+      });
+    }
+  });
+
+  // Relaciones que apuntan a elementos eliminados lógicamente.
+  const deletedIds = new Set(list.filter((e) => e.is_deleted).map((e) => e.id));
+  list.forEach((element) => {
+    (element.relations || []).forEach((relation) => {
+      if (deletedIds.has(relation.target_id)) {
+        errors.push({
+          code: "referencia_eliminada",
+          message: `${element.label || element.id} se relaciona con un elemento eliminado de la escena.`,
+        });
+      }
+    });
+  });
+
+  if (!system) {
+    warnings.push({
+      code: "sistema_sin_version",
+      message: "La secuencia usa la biblioteca heredada (sin versión). El plan se compila, pero no se validan reglas del sistema.",
+    });
+    return { ok: errors.length === 0, errors, warnings, max_order: maxOrder };
+  }
+
+  const systemElementKeys = new Map(asArray(systemElements).map((e) => [String(e.element_key || ""), e]));
+  list.forEach((element) => {
+    const key = String(element.element_key || "");
+    if (!key) {
+      warnings.push({ code: "elemento_sin_clave", message: `${element.label || element.id} no tiene clave de elemento: no se puede contrastar con el sistema.` });
+      return;
+    }
+    const definition = systemElementKeys.get(key);
+    if (!definition) {
+      warnings.push({
+        code: "elemento_sin_correspondencia",
+        message: `${element.label || key} no existe en la versión ${system.version} del sistema "${system.name}".`,
+      });
+      return;
+    }
+
+    const expectedOrder = orderByKey.get(String(definition.appears_stage_key || ""));
+    if (expectedOrder && Number(element.appears_stage || 1) !== expectedOrder) {
+      warnings.push({
+        code: "estado_no_corresponde",
+        message: `${element.label || key} aparece en la etapa ${element.appears_stage || 1} en la escena y en la ${expectedOrder} según el sistema. Se respeta la escena; revisa cuál es correcta.`,
+      });
+    }
+
+    const systemRelationTypes = new Set((definition.relations || []).map((r) => r.type));
+    (element.relations || []).forEach((relation) => {
+      if (systemRelationTypes.size && !systemRelationTypes.has(relation.type)) {
+        warnings.push({
+          code: "relacion_incompatible",
+          message: `${element.label || key} usa la relación "${relation.type}", que el sistema no declara para ese elemento.`,
+        });
+      }
+    });
+  });
+
+  return { ok: errors.length === 0, errors, warnings, max_order: maxOrder };
+}
+
+// ── Compilación ────────────────────────────────────────────────────────────
+
+export function compileRenderPlan(ctx = {}) {
+  const errors = [];
+  const warnings = [];
+  const {
+    scene, elements = [], system = null, systemStages = [], systemElements = [],
+    sequence, stage, stages = [], session = null, project = null,
+    engineConfig = {}, provider = "", operation = "",
+    instructions = "", materials = [], preserve = [], measurements = {},
+    zone = "", projectTitle = "", sourceImage = null, referenceVariant = null,
+    now = new Date().toISOString(),
+    createdBy = "",
+  } = ctx;
+
+  if (!scene) errors.push({ code: "escena_inexistente", message: "No hay escena maestra para compilar." });
+  if (!stage) errors.push({ code: "etapa_inexistente", message: "No hay etapa seleccionada." });
+  if (!sequence) errors.push({ code: "secuencia_inexistente", message: "No hay secuencia de etapas." });
+
+  const validation = validateSceneAgainstSystem({
+    scene, elements, system, systemStages, systemElements,
+  });
+  validation.errors.forEach((issue) => errors.push(issue));
+  validation.warnings.forEach((issue) => warnings.push(issue));
+
+  if (errors.length) return { ok: false, errors, warnings, plan: null };
+
+  const resolvedOperation = STAGE_OPERATIONS.includes(operation)
+    ? operation
+    : STAGE_OPERATIONS.includes(stage.operation)
+      ? stage.operation
+      : "construct";
+
+  const stateStages = asArray(systemStages).length
+    ? asArray(systemStages)
+    : asArray(stages).map((s) => ({ stage_key: s.stage_key, stage_name: s.stage_name, stage_order: s.stage_order }));
+
+  const snapshots = resolveStageStates(asArray(elements), stateStages);
+  const stageOrder = Number(stage.stage_order) || 0;
+  const snapshot = snapshots.find((s) => Number(s.stage_order) === stageOrder)
+    || snapshots.find((s) => String(s.stage_key) === String(stage.stage_key))
+    || null;
+
+  if (!snapshot) {
+    errors.push({ code: "estado_no_calculable", message: `No se pudo calcular el estado constructivo de la etapa ${stageOrder}.` });
+    return { ok: false, errors, warnings, plan: null };
+  }
+
+  const byId = new Map(asArray(elements).map((element) => [element.id, element]));
+  const withDetails = (items) => (items || []).map((item) => {
+    const full = byId.get(item.id);
+    return { ...brief(full || item), hidden_by: item.hidden_by || [] };
+  });
+
+  const visibleElements = withDetails(snapshot.visible);
+  const installedElements = withDetails(snapshot.present);
+  const concealedElements = withDetails(snapshot.hidden);
+  const removedElements = (snapshot.states || [])
+    .filter((state) => state.presence === "retirado")
+    .map((state) => brief(byId.get(state.id) || state));
+
+  const geometryElements = visibleElements.map((element) => ({
+    id: element.id,
+    key: element.key,
+    label: element.label,
+    bounds: elementBounds(byId.get(element.id)),
+  }));
+  const missingGeometry = geometryElements.filter((item) => !item.bounds);
+  if (missingGeometry.length) {
+    warnings.push({
+      code: "geometria_incompleta",
+      message: `Sin geometría declarada para: ${missingGeometry.map((item) => item.label || item.key).join(", ")}. Se planifica con la zona marcada; no se deducen medidas.`,
+    });
+  }
+
+  const interventionRegions = asArray(scene.intervention_regions);
+  const protectedRegions = asArray(scene.protected_regions);
+  const regionBounds = boundsOfPoints(interventionRegions.flatMap((region) => region.points || []));
+  const bounds = unionBounds([
+    ...geometryElements.map((item) => item.bounds),
+    regionBounds,
+  ]);
+
+  const sourceResolution = {
+    width: Number(sourceImage?.width) || Number(scene.image_width) || 0,
+    height: Number(sourceImage?.height) || Number(scene.image_height) || 0,
+  };
+
+  const maskWidth = Number(sequence?.mask_width) || 0;
+  const maskHeight = Number(sequence?.mask_height) || 0;
+  if (sequence?.mask_uri && (!maskWidth || !maskHeight)) {
+    warnings.push({ code: "mascara_sin_dimensiones", message: "La máscara no declara dimensiones: no se puede comprobar su correspondencia con la fotografía." });
+  }
+
+  const referenceImages = [];
+  if (referenceVariant?.image_uri) {
+    referenceImages.push({ kind: "variant", id: referenceVariant.id || "", reference: referenceVariant.image_uri });
+  }
+  if (referenceVariant?.image_url && !referenceVariant?.image_uri) {
+    referenceImages.push({ kind: "variant_publica", id: referenceVariant.id || "", reference: referenceVariant.image_url });
+  }
+
+  const stageTemplate = asArray(systemStages).find(
+    (item) => String(item.stage_key) === String(stage.stage_key),
+  ) || null;
+
+  const plan = buildPlanDocument({
+    visual_session_id: session?.id || stage.visual_session_id || "",
+    visual_project_id: session?.visual_project_id || stage.visual_project_id || "",
+    client_email: session?.client_email || "",
+    project_id: project?.id || "",
+    scene_id: scene.id,
+    scene_version: Number(scene.version) || 1,
+    source_image_id: sourceImage?.id || scene.source_image_id || sequence?.source_image_id || "",
+    source_image_reference: sourceImage?.file_uri || scene.source_image_uri || "",
+    source_image_resolution: sourceResolution,
+    stage_sequence_id: sequence.id,
+    stage_id: stage.id,
+    stage_key: stage.stage_key || stageTemplate?.stage_key || "",
+    stage_order: stageOrder,
+    stage_name: stage.stage_name || stageTemplate?.stage_name || `Etapa ${stageOrder}`,
+    construction_system_id: system?.id || "",
+    construction_system_version: Number(system?.version) || 0,
+    construction_system_key: system?.system_key || sequence?.system_key || "",
+    building_element_ids: asArray(elements).filter((e) => !e.is_deleted).map((e) => e.id),
+    operation: resolvedOperation,
+    geometry: {
+      bounds,
+      elements: geometryElements,
+      coverage_norm: bounds ? Number((bounds.w * bounds.h).toFixed(5)) : 0,
+    },
+    intervention_regions: interventionRegions,
+    protected_regions: protectedRegions,
+    binary_mask_reference: sequence?.mask_uri || "",
+    binary_mask_size: { width: maskWidth, height: maskHeight },
+    stage_state: {
+      stage_key: stage.stage_key || stageTemplate?.stage_key || "",
+      stage_order: stageOrder,
+      stage_name: stage.stage_name || stageTemplate?.stage_name || "",
+      operation: resolvedOperation,
+      present: installedElements,
+      visible: visibleElements,
+      hidden: concealedElements,
+      appearing: snapshot.appearing || [],
+      closing: snapshot.closing || [],
+      retired: snapshot.retired || [],
+    },
+    visible_elements: visibleElements,
+    physically_installed_elements: installedElements,
+    concealed_elements: concealedElements,
+    removed_elements: removedElements,
+    material_configuration: asArray(materials).length ? asArray(materials) : (sequence?.materials || []),
+    camera_constraints: {
+      preserve_perspective: true,
+      note: "Conservar encuadre, perspectiva y escala de la fotografía original.",
+    },
+    visual_constraints: {
+      zone: zone || session?.zone_name || sequence?.zone || "",
+      instructions: instructions || sequence?.instructions || "",
+      preserve_items: asArray(preserve).length ? asArray(preserve) : (sequence?.preserve_items || []),
+      measurements: Object.keys(measurements || {}).length ? measurements : (sequence?.measurements || {}),
+      total_stages: Number(sequence?.stages_total) || asArray(stages).length,
+      project_title: projectTitle || project?.title || "",
+    },
+    reference_images: referenceImages,
+    provider_id: provider,
+    model_id: engineConfig?.models?.[resolvedOperation] || "",
+    model_version: provider === "replicate_api" ? (engineConfig?.replicate_version || "") : "",
+    workflow_version: RENDERPLAN_WORKFLOW_VERSION,
+    generation_parameters: {
+      mask_polarity: provider === "replicate_api" ? (engineConfig?.mask_polarity || "white_is_hole") : "",
+      mask_supplied: !!sequence?.mask_uri,
+      chain_input: Number(stageOrder) > 1 ? "etapa_anterior" : "escena_maestra",
+      seed: null,
+    },
+    created_at: now,
+    created_by: createdBy,
+    warnings,
+  });
+
+  plan.stage_state.requires = Array.isArray(stageTemplate?.requires) ? stageTemplate.requires : [];
+
+  const prompt = buildRenderPrompt(plan);
+  plan.prompt_text = prompt.text;
+  plan.prompt_sections = prompt.sections;
+
+  const capability = checkCapabilities({
+    provider,
+    operation: resolvedOperation,
+    requirements: requirementsFromPlan(plan),
+  });
+  capability.errors.forEach((issue) => errors.push(issue));
+  capability.warnings.forEach((issue) => warnings.push(issue));
+
+  const withCost = applyEstimate(plan, engineConfig);
+  Object.assign(plan, withCost);
+  plan.warnings = warnings;
+
+  const docValidation = validatePlanDocument(plan);
+  docValidation.errors.forEach((issue) => errors.push(issue));
+
+  const providerRequest = {
+    prompt: plan.prompt_text,
+    operation: resolvedOperation,
+    provider,
+    model: plan.model_id,
+    modelVersion: plan.model_version,
+    image: plan.source_image_reference ? { kind: "private_reference", reference: plan.source_image_reference } : null,
+    mask: plan.binary_mask_reference
+      ? { kind: "private_reference", reference: plan.binary_mask_reference, polarity: plan.generation_parameters.mask_polarity || "white_is_hole" }
+      : null,
+    parameters: plan.generation_parameters,
+    notes: capability.capabilities?.region_preservation === "instruccion"
+      ? "El proveedor no garantiza geométricamente la zona: la máscara solo informa el recorte."
+      : "",
+  };
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    warnings: plan.warnings,
+    plan,
+    provider_request: providerRequest,
+    capabilities: capability.capabilities || null,
+  };
+}

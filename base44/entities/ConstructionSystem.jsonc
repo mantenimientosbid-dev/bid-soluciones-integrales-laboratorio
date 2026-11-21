@@ -57,6 +57,18 @@
       "type": "number",
       "default": 0
     },
+    "edit_revision": {
+      "type": "number",
+      "default": 0,
+      "description": "Revisi\u00f3n del borrador. Cada guardado la incrementa; un guardado con revisi\u00f3n esperada distinta se rechaza para no pisar el trabajo de otro administrador."
+    },
+    "last_edit_by_name": {
+      "type": "string"
+    },
+    "last_edit_at": {
+      "type": "string",
+      "format": "date-time"
+    },
     "created_by_name": {
       "type": "string"
     },

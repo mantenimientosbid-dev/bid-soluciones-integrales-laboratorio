@@ -11,6 +11,7 @@ import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
 import VariantsPanel from "@/components/visualstudio/VariantsPanel";
 import StagePanel from "@/components/visualstudio/StagePanel";
+import RenderPlanPanel from "@/components/visualstudio/RenderPlanPanel";
 import SceneElementsPanel from "@/components/visualstudio/scene/SceneElementsPanel";
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
@@ -697,6 +698,13 @@ export default function VisualStudioSession() {
               measurements={measurements}
               sourceUrl={pickFile(fileMap, "source", activeImage?.id, activeImage?.file_url)}
               onCompare={setCompare}
+            />
+
+            <RenderPlanPanel
+              sessionId={sessionId}
+              session={session}
+              activeImage={activeImage}
+              finalVariant={approvedVariant || variants[0]}
             />
 
             <ProgressPanel

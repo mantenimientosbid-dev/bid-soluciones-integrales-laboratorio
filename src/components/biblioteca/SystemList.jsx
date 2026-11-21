@@ -63,6 +63,11 @@ export default function SystemList({ systems = [], legacy = [], selectedId, canM
               <div key={item.system_key} className="rounded-lg border border-gray-200 px-2 py-1.5">
                 <p className="text-[10px] font-bold text-gray-700">{item.system_label}</p>
                 <p className="text-[9px] text-gray-500">{item.system_key} · {item.stages} etapas sin versión</p>
+                {item.versioned_system && (
+                  <p className="text-[9px] font-bold text-emerald-700 mt-0.5">
+                    Ya existe versión publicada: v{item.versioned_system.version}
+                  </p>
+                )}
               </div>
             ))}
           </div>
