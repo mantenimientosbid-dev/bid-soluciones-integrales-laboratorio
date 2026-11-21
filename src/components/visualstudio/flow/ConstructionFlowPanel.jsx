@@ -75,6 +75,8 @@ export default function ConstructionFlowPanel({
   });
   const sequence = (sequences || [])[0] || null;
   const sequenceId = sequence?.id || createdSequenceId;
+  // Secuencia anterior a las versiones de sistema: se muestra igual, marcada.
+  const legacySequence = !!sequence && !sequence.system_id;
 
   const { data: stages = [] } = useQuery({
     queryKey: ["visual-stages", sequence?.id],
@@ -316,7 +318,7 @@ export default function ConstructionFlowPanel({
         </span>
       </div>
 
-      {missing.length > 0 ? (
+      {missing.length > 0 && !allStages.length ? (
         <p className="text-[10px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
           Falta {missing.join(", ")}. El proceso constructivo se arma con lo que ya definiste: no hay que volver a dibujar.
         </p>
@@ -357,7 +359,7 @@ export default function ConstructionFlowPanel({
             </button>
           )}
 
-          {!systems.length && (
+          {!sequence && !systems.length && (
             <p className="text-[10px] leading-snug text-gray-600 bg-[#F8FAFC] border border-gray-200 rounded-lg p-2">
               No hay versiones publicadas de sistemas constructivos. Publica una en Biblioteca constructiva para poder preparar las etapas.
             </p>
@@ -407,6 +409,11 @@ export default function ConstructionFlowPanel({
 
           {allStages.length > 0 && (
             <>
+              {legacySequence && (
+                <p className="text-[10px] leading-snug text-[#013144] bg-[#E8F1F5] border border-[#013144]/20 rounded-lg p-2">
+                  Proceso heredado: estas etapas se guardaron antes de las versiones de sistema. Se muestran tal cual, con sus imágenes, y no se regeneran.
+                </p>
+              )}
               <StageTimeline
                 stages={allStages}
                 currentId=""
@@ -419,18 +426,20 @@ export default function ConstructionFlowPanel({
                   {legacyStages.length} etapa(s) son imágenes heredadas sin plan: se conservan tal cual y no se regeneran.
                 </p>
               )}
-              <StageSelection
-                stages={allStages}
-                plansByStage={plansByStage}
-                selected={selected}
-                onToggle={toggle}
-                onSelectAll={(all) => setSelected(all ? allStages.map((stage) => stage.id) : [])}
-                preview={preview}
-                quota={quota}
-                busy={busy}
-                onCompile={() => compile(sequenceId, selected)}
-                onGenerate={handleGenerate}
-              />
+              {!legacySequence && (
+                <StageSelection
+                  stages={allStages}
+                  plansByStage={plansByStage}
+                  selected={selected}
+                  onToggle={toggle}
+                  onSelectAll={(all) => setSelected(all ? allStages.map((stage) => stage.id) : [])}
+                  preview={preview}
+                  quota={quota}
+                  busy={busy}
+                  onCompile={() => compile(sequenceId, selected)}
+                  onGenerate={handleGenerate}
+                />
+              )}
             </>
           )}
 
