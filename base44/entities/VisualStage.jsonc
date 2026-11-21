@@ -1,0 +1,202 @@
+{
+  "name": "VisualStage",
+  "type": "object",
+  "properties": {
+    "stage_sequence_id": {
+      "type": "string",
+      "description": "Secuencia de etapas a la que pertenece."
+    },
+    "visual_session_id": {
+      "type": "string"
+    },
+    "visual_project_id": {
+      "type": "string"
+    },
+    "visual_variant_id": {
+      "type": "string",
+      "description": "Variante final relacionada (1 variante final, N etapas)."
+    },
+    "client_email": {
+      "type": "string"
+    },
+    "system_key": {
+      "type": "string"
+    },
+    "system_label": {
+      "type": "string"
+    },
+    "stage_name": {
+      "type": "string",
+      "description": "Nombre de la etapa (ej. Estructura met\u00e1lica)."
+    },
+    "stage_description": {
+      "type": "string"
+    },
+    "stage_order": {
+      "type": "number",
+      "description": "Posici\u00f3n de la etapa en la secuencia: 1 = primera."
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "construct",
+        "finish",
+        "repair"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "yellow"
+      ],
+      "default": "construct",
+      "description": "Operaci\u00f3n del motor usada para esta etapa."
+    },
+    "prompt": {
+      "type": "string",
+      "description": "Prompt exacto enviado al motor."
+    },
+    "provider": {
+      "type": "string",
+      "description": "Motor que ejecut\u00f3 la etapa: base44_native, comfyui_self_hosted o replicate_api."
+    },
+    "model": {
+      "type": "string"
+    },
+    "model_version": {
+      "type": "string"
+    },
+    "provider_job_id": {
+      "type": "string"
+    },
+    "image_uri": {
+      "type": "string",
+      "description": "Referencia privada de la imagen de la etapa (requiere URL firmada)."
+    },
+    "image_url": {
+      "type": "string",
+      "description": "URL p\u00fablica heredada de registros anteriores. No se usa en generaciones nuevas."
+    },
+    "duration_ms": {
+      "type": "number"
+    },
+    "cost_value": {
+      "type": "number",
+      "description": "Costo num\u00e9rico solo cuando el proveedor lo reporta."
+    },
+    "cost_unit": {
+      "type": "string"
+    },
+    "cost_currency": {
+      "type": "string"
+    },
+    "cost_estimate_value": {
+      "type": "number",
+      "description": "Estimaci\u00f3n de costo calculada por BID. Nunca se presenta como costo real del proveedor."
+    },
+    "cost_estimate_currency": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "generando",
+        "completado",
+        "error"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "green",
+        "red"
+      ],
+      "default": "pendiente"
+    },
+    "error_message": {
+      "type": "string"
+    },
+    "started_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "finished_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "stage_sequence_id",
+    "stage_name",
+    "stage_order"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

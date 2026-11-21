@@ -14,6 +14,7 @@ const KINDS = {
   source: { entity: 'SourceImage', uri: 'file_uri', legacy: 'file_url' },
   variant: { entity: 'VisualVariant', uri: 'image_uri', legacy: 'image_url' },
   variant_mask: { entity: 'VisualVariant', uri: 'mask_uri', legacy: 'mask_url' },
+  stage: { entity: 'VisualStage', uri: 'image_uri', legacy: 'image_url' },
   progress: { entity: 'ProgressPhoto', uri: 'file_uri', legacy: 'file_url' },
   session_mask: { entity: 'VisualSession', uri: 'mask_file_uri', legacy: 'mask_file_url' },
   project_cover: { entity: 'VisualProject', uri: 'cover_image_uri', legacy: 'cover_image_url' },
@@ -48,6 +49,7 @@ export default async function (req) {
       ProgressPhoto: sr.entities.ProgressPhoto,
       VisualSession: sr.entities.VisualSession,
       VisualProject: sr.entities.VisualProject,
+      VisualStage: sr.entities.VisualStage,
     };
 
     // Carga por lote: una consulta por entidad, nunca una por archivo.

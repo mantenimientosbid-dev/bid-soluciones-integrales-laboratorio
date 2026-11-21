@@ -10,6 +10,7 @@ import EditorToolbar from "@/components/visualstudio/EditorToolbar";
 import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
 import VariantsPanel from "@/components/visualstudio/VariantsPanel";
+import StagePanel from "@/components/visualstudio/StagePanel";
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
 import {
@@ -675,6 +676,20 @@ export default function VisualStudioSession() {
                 })}
               />
             </div>
+
+            <StagePanel
+              sessionId={sessionId}
+              session={session}
+              activeImage={activeImage}
+              regions={regions}
+              finalVariant={approvedVariant || variants[0]}
+              instructions={instructions}
+              materials={materials}
+              preserve={preserve}
+              measurements={measurements}
+              sourceUrl={pickFile(fileMap, "source", activeImage?.id, activeImage?.file_url)}
+              onCompare={setCompare}
+            />
 
             <ProgressPanel
               project={project}

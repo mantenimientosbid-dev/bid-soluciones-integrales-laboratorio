@@ -1,0 +1,209 @@
+{
+  "name": "StageSequence",
+  "type": "object",
+  "properties": {
+    "visual_session_id": {
+      "type": "string",
+      "description": "Sesi\u00f3n visual de la que parte la secuencia."
+    },
+    "visual_project_id": {
+      "type": "string",
+      "description": "Proyecto visual asociado."
+    },
+    "visual_variant_id": {
+      "type": "string",
+      "description": "Variante final a la que se vincula la secuencia: 1 variante final, N etapas."
+    },
+    "client_email": {
+      "type": "string",
+      "description": "Correo del cliente registrado en el proyecto (solo lectura de su proyecto)."
+    },
+    "system_key": {
+      "type": "string",
+      "description": "Sistema constructivo elegido."
+    },
+    "system_label": {
+      "type": "string",
+      "description": "Nombre visible del sistema constructivo."
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "final_only",
+        "final_stages"
+      ],
+      "enumColors": [
+        "gray",
+        "blue"
+      ],
+      "default": "final_stages",
+      "description": "final_only = solo el resultado final. final_stages = resultado final m\u00e1s etapas intermedias."
+    },
+    "stages_total": {
+      "type": "number",
+      "default": 0
+    },
+    "stages_completed": {
+      "type": "number",
+      "default": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pendiente",
+        "en_proceso",
+        "completado",
+        "error"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "green",
+        "red"
+      ],
+      "default": "pendiente"
+    },
+    "instructions": {
+      "type": "string",
+      "description": "Instrucci\u00f3n del usuario aplicada a todas las etapas."
+    },
+    "materials": {
+      "type": "array",
+      "description": "Materiales y acabados seleccionados.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "color_hex": {
+            "type": "string"
+          },
+          "finish": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "preserve_items": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "measurements": {
+      "type": "object",
+      "properties": {
+        "width_m": {
+          "type": "number"
+        },
+        "height_m": {
+          "type": "number"
+        },
+        "depth_m": {
+          "type": "number"
+        }
+      }
+    },
+    "source_image_id": {
+      "type": "string"
+    },
+    "mask_uri": {
+      "type": "string",
+      "description": "Referencia privada de la m\u00e1scara usada en todas las etapas (requiere URL firmada)."
+    },
+    "mask_width": {
+      "type": "number"
+    },
+    "mask_height": {
+      "type": "number"
+    },
+    "zone": {
+      "type": "string"
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "visual_session_id",
+    "system_key"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "data.client_email": "{{user.email}}"
+        }
+      ]
+    },
+    "update": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "delete": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        }
+      ]
+    }
+  }
+}

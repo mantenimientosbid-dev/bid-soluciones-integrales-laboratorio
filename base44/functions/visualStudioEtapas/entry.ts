@@ -1,0 +1,373 @@
+import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { buildStagePrompt } from '../../shared/visualStudioStagePrompt.js';
+import {
+  loadAccessProfile, canAccessVisual, signVisualFile, sanitizeMessage,
+} from '../../shared/visualStudioAccess.js';
+import {
+  loadEngineConfig, submitJob, operationRoute, OPERATIONS_BY_PROVIDER, OPERATION_LABELS,
+} from '../../shared/visualEngine/index.js';
+import { storePrivateImage } from '../../shared/visualEngine/result.js';
+import { checkGenerationQuota } from '../../shared/visualEngine/quota.js';
+import { estimateCost } from '../../shared/visualEngine/replicate.js';
+
+// BID Visual Studio AI — etapas constructivas.
+//
+// Acciones:
+//   plan    → crea la secuencia y una etapa pendiente por cada plantilla del sistema.
+//   generar → genera UNA etapa (la imagen base es la etapa anterior ya generada).
+//   estado  → devuelve la secuencia y sus etapas.
+//
+// Reutiliza el motor y el enrutamiento por operación existentes: cada etapa
+// declara su operación (construct | finish | repair) y esa operación decide el
+// proveedor. La máscara y la fotografía son las mismas de la sesión.
+// Una etapa por llamada: evita timeouts y permite mostrar el avance en pantalla.
+
+const STAGE_OPERATIONS = ['construct', 'finish', 'repair'];
+
+async function resolveAccess(base44, user, sessionId) {
+  const sr = base44.asServiceRole;
+  const session = sessionId
+    ? await sr.entities.VisualSession.get(sessionId).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+    : null;
+  if (!session) return { error: 'Sesión visual no encontrada', status: 404 };
+
+  const project = session.visual_project_id
+    ? await sr.entities.VisualProject.get(session.visual_project_id).catch(() => null)
+    : null;
+  const obra = project?.project_id
+    ? await sr.entities.OpProject.get(project.project_id).catch(() => null)
+    : null;
+
+  const profile = await loadAccessProfile(base44, user);
+  const allowed = await canAccessVisual(base44, user, profile, {
+    is_deleted: !!session.is_deleted,
+    project_is_deleted: !!project?.is_deleted,
+    project_created_by_id: project?.created_by_id || '',
+    client_email: project?.client_email || '',
+    project_id: project?.project_id || '',
+    responsible_email: obra?.responsible_email || '',
+  }, { write: true });
+
+  if (!allowed) return { error: 'Forbidden', status: 403 };
+  return { session, project, obra };
+}
+
+async function refreshSequence(sr, sequenceId) {
+  const rows = await sr.entities.VisualStage.filter({ stage_sequence_id: sequenceId });
+  const list = Array.isArray(rows) ? rows : [];
+  const completed = list.filter((s) => s.status === 'completado').length;
+  const failed = list.some((s) => s.status === 'error');
+  const sequence = await sr.entities.StageSequence.get(sequenceId).catch(() => null);
+  const status = completed >= (sequence?.stages_total || list.length) && list.length
+    ? 'completado'
+    : failed
+      ? 'error'
+      : 'en_proceso';
+  await sr.entities.StageSequence.update(sequenceId, {
+    stages_completed: completed,
+    status,
+  }).catch(() => null);
+  return { stages: list, stages_completed: completed, status };
+}
+
+export default async function (req) {
+  try {
+    const base44 = createClientFromRequest(req);
+    const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
+    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+
+    const body = await req.json().catch(() => ({}));
+    const action = String(body?.action || 'estado');
+    const sr = base44.asServiceRole;
+
+    // ── plan: crear la secuencia con sus etapas ─────────────────────────────
+    if (action === 'plan') {
+      const sessionId = body?.session_id || '';
+      const access = await resolveAccess(base44, user, sessionId);
+      if (access.error) return Response.json({ error: access.error }, { status: access.status });
+      const { session, project } = access;
+
+      const systemKey = String(body?.system_key || '').trim();
+      if (!systemKey) return Response.json({ error: 'Elige el sistema constructivo' }, { status: 400 });
+
+      const templates = await sr.entities.ConstructionStageTemplate
+        .filter({ system_key: systemKey, active: true })
+        .catch(() => []);
+      const ordered = (Array.isArray(templates) ? templates : [])
+        .sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
+      if (!ordered.length) {
+        return Response.json({ error: 'Ese sistema constructivo no tiene etapas configuradas' }, { status: 400 });
+      }
+
+      const variant = body?.visual_variant_id
+        ? await sr.entities.VisualVariant.get(body.visual_variant_id).catch(() => null)
+        : null;
+      if (!variant) {
+        return Response.json(
+          { error: 'Genera primero la propuesta final: las etapas se vinculan a esa variante.' },
+          { status: 400 },
+        );
+      }
+      if (variant.visual_session_id !== session.id) {
+        return Response.json({ error: 'La variante no pertenece a esta sesión' }, { status: 400 });
+      }
+
+      const sequence = await base44.entities.StageSequence.create({
+        visual_session_id: session.id,
+        visual_project_id: session.visual_project_id || '',
+        visual_variant_id: variant.id,
+        client_email: session.client_email || '',
+        system_key: systemKey,
+        system_label: ordered[0].system_label || systemKey,
+        mode: 'final_stages',
+        stages_total: ordered.length,
+        stages_completed: 0,
+        status: 'pendiente',
+        instructions: String(body?.instructions || '').trim(),
+        materials: Array.isArray(body?.materials) ? body.materials : [],
+        preserve_items: Array.isArray(body?.preserve) ? body.preserve : [],
+        measurements: body?.measurements || {},
+        source_image_id: body?.source_image_id || session.active_source_image_id || '',
+        mask_uri: body?.mask_uri || '',
+        mask_width: Number(body?.mask_width) || 0,
+        mask_height: Number(body?.mask_height) || 0,
+        zone: body?.zone || session.zone_name || '',
+        created_by_name: user.full_name || user.email,
+      });
+
+      const stages = [];
+      for (const tpl of ordered) {
+        const stage = await base44.entities.VisualStage.create({
+          stage_sequence_id: sequence.id,
+          visual_session_id: session.id,
+          visual_project_id: session.visual_project_id || '',
+          visual_variant_id: variant.id,
+          client_email: session.client_email || '',
+          system_key: systemKey,
+          system_label: tpl.system_label || systemKey,
+          stage_name: tpl.stage_name,
+          stage_description: tpl.stage_description || '',
+          stage_order: Number(tpl.stage_order) || stages.length + 1,
+          operation: STAGE_OPERATIONS.includes(tpl.operation) ? tpl.operation : 'construct',
+          status: 'pendiente',
+          created_by_name: user.full_name || user.email,
+        });
+        stages.push(stage);
+      }
+
+      await sr.entities.StageSequence.update(sequence.id, { status: 'en_proceso' });
+
+      return Response.json({
+        sequence: { ...sequence, status: 'en_proceso' },
+        stages,
+        project_id: project?.id || '',
+      });
+    }
+
+    // ── generar: una etapa ─────────────────────────────────────────────────
+    if (action === 'generar') {
+      const stageId = body?.stage_id || '';
+      if (!stageId) return Response.json({ error: 'Falta la etapa' }, { status: 400 });
+
+      const stage = await sr.entities.VisualStage
+        .get(stageId)
+        .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+      if (!stage) return Response.json({ error: 'Etapa no encontrada' }, { status: 404 });
+      if (stage.status === 'completado' && stage.image_uri) {
+        return Response.json({ stage, already_done: true });
+      }
+
+      const sequence = await sr.entities.StageSequence
+        .get(stage.stage_sequence_id)
+        .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+      if (!sequence) return Response.json({ error: 'Secuencia no encontrada' }, { status: 404 });
+
+      const access = await resolveAccess(base44, user, sequence.visual_session_id);
+      if (access.error) return Response.json({ error: access.error }, { status: access.status });
+      const { session } = access;
+
+      const engine = await loadEngineConfig(base44);
+      if (!engine.enabled) {
+        return Response.json({ error: 'El motor de IA visual está desactivado en Configuración.' }, { status: 503 });
+      }
+
+      const operation = STAGE_OPERATIONS.includes(stage.operation) ? stage.operation : 'construct';
+      const route = operationRoute(engine, operation);
+      if (!route.supported) {
+        const message = `${OPERATION_LABELS[operation] || operation} usa ${route.provider}, que solo ejecuta: ${(OPERATIONS_BY_PROVIDER[route.provider] || []).map((key) => OPERATION_LABELS[key] || key).join(', ')}.`;
+        await sr.entities.VisualStage.update(stage.id, { status: 'error', error_message: message });
+        return Response.json({ error: 'Esta etapa no puede generarse con el motor asignado', detail: message }, { status: 400 });
+      }
+      if (!route.configured) {
+        const detail = route.provider === 'replicate_api'
+          ? 'Falta el secreto REPLICATE_API_TOKEN.'
+          : 'Faltan los secretos COMFYUI_BASE_URL y COMFYUI_API_KEY.';
+        await sr.entities.VisualStage.update(stage.id, { status: 'error', error_message: detail });
+        return Response.json({ error: 'El motor asignado a esta etapa no está configurado', detail }, { status: 503 });
+      }
+
+      const quota = await checkGenerationQuota({ sr, user, config: engine, provider: route.provider });
+      if (!quota.allowed) {
+        return Response.json({ error: quota.message, code: quota.code, usage: quota.usage }, { status: 429 });
+      }
+
+      // Imagen base: la etapa anterior ya generada; si es la primera, la foto original.
+      let baseUri = '';
+      if (Number(stage.stage_order) > 1) {
+        const previousRows = await sr.entities.VisualStage
+          .filter({ stage_sequence_id: sequence.id, stage_order: Number(stage.stage_order) - 1 })
+          .catch(() => []);
+        const previous = (Array.isArray(previousRows) ? previousRows : [])[0];
+        if (!previous?.image_uri) {
+          return Response.json(
+            { error: `Primero genera la etapa ${Number(stage.stage_order) - 1}: cada etapa parte de la anterior.` },
+            { status: 409 },
+          );
+        }
+        baseUri = previous.image_uri;
+      } else if (sequence.source_image_id) {
+        const source = await sr.entities.SourceImage.get(sequence.source_image_id).catch(() => null);
+        baseUri = source?.file_uri || source?.file_url || '';
+      }
+
+      const baseUrl = baseUri.startsWith('http') ? baseUri : await signVisualFile(base44, baseUri, 900);
+      if (!baseUrl) return Response.json({ error: 'No se pudo preparar la imagen base de la etapa' }, { status: 400 });
+
+      const maskUrl = sequence.mask_uri ? await signVisualFile(base44, sequence.mask_uri, 900) : '';
+
+      const template = await sr.entities.ConstructionStageTemplate
+        .filter({ system_key: stage.system_key, stage_order: Number(stage.stage_order) })
+        .catch(() => []);
+      const hint = (Array.isArray(template) ? template : [])[0]?.prompt_hint || '';
+
+      const prompt = buildStagePrompt({
+        system_label: stage.system_label || sequence.system_label,
+        stage_name: stage.stage_name,
+        stage_description: stage.stage_description,
+        stage_order: stage.stage_order,
+        total_stages: sequence.stages_total,
+        operation,
+        instructions: sequence.instructions,
+        materials: sequence.materials || [],
+        preserve: sequence.preserve_items || [],
+        measurements: sequence.measurements || {},
+        zone: sequence.zone || session.zone_name || '',
+        prompt_hint: hint,
+      });
+
+      const modelForOperation = engine.models?.[operation] || '';
+      const modelVersion = route.provider === 'replicate_api' ? engine.replicate_version || '' : '';
+      const startedAt = new Date().toISOString();
+
+      await sr.entities.VisualStage.update(stage.id, {
+        status: 'generando',
+        prompt,
+        provider: route.provider,
+        model: modelForOperation,
+        model_version: modelVersion,
+        started_at: startedAt,
+        error_message: '',
+      });
+
+      const outcome = await submitJob({
+        base44,
+        config: engine,
+        provider: route.provider,
+        request: {
+          prompt,
+          imageUrl: baseUrl,
+          maskUrl,
+          operation,
+          model: modelForOperation,
+          modelVersion,
+          maskPolarity: engine.mask_polarity || 'white_is_hole',
+          projectId: sequence.visual_project_id || '',
+          sessionId: session.id,
+        },
+      });
+
+      const duration = Math.max(0, Date.now() - new Date(startedAt).getTime());
+
+      if (outcome.status === 'failed') {
+        const message = sanitizeMessage(outcome.error || 'El motor no pudo generar la etapa', 900);
+        await sr.entities.VisualStage.update(stage.id, {
+          status: 'error',
+          error_message: message,
+          duration_ms: duration,
+          finished_at: new Date().toISOString(),
+        });
+        await refreshSequence(sr, sequence.id);
+        return Response.json({ error: 'No se pudo generar la etapa', detail: message, stage_id: stage.id }, { status: 502 });
+      }
+
+      if (outcome.status === 'processing') {
+        const message = `El motor asignado (${route.provider}) responde de forma asíncrona y las etapas todavía no consultan trabajos en curso. Asigna un motor síncrono para esta operación.`;
+        await sr.entities.VisualStage.update(stage.id, {
+          status: 'error',
+          error_message: message,
+          provider_job_id: outcome.provider_job_id || '',
+          duration_ms: duration,
+          finished_at: new Date().toISOString(),
+        });
+        await refreshSequence(sr, sequence.id);
+        return Response.json({ error: message, stage_id: stage.id }, { status: 501 });
+      }
+
+      const imageUri = await storePrivateImage(
+        sr,
+        outcome.result_url,
+        `etapa-${stage.stage_order}-${session.id}`,
+        { headers: route.provider === 'replicate_api' ? {} : {} },
+      );
+
+      const cost = outcome.cost || {};
+      const gpuSeconds = Number(outcome.gpu_seconds);
+      const updated = await sr.entities.VisualStage.update(stage.id, {
+        status: 'completado',
+        image_uri: imageUri,
+        provider: route.provider,
+        model: outcome.model || modelForOperation,
+        model_version: outcome.model_version || modelVersion,
+        duration_ms: duration,
+        gpu_seconds: Number.isFinite(gpuSeconds) ? gpuSeconds : undefined,
+        cost_value: typeof cost.value === 'number' ? cost.value : undefined,
+        cost_unit: cost.unit || '',
+        cost_currency: cost.currency || '',
+        cost_estimate_value: estimateCost(gpuSeconds, engine.gpu_price_per_second) ?? undefined,
+        cost_estimate_currency: 'USD',
+        finished_at: new Date().toISOString(),
+        error_message: '',
+      });
+
+      const summary = await refreshSequence(sr, sequence.id);
+
+      return Response.json({
+        stage: updated,
+        sequence_id: sequence.id,
+        stages_completed: summary.stages_completed,
+        stages_total: sequence.stages_total,
+        status: summary.status,
+      });
+    }
+
+    // ── estado: lectura de la secuencia ────────────────────────────────────
+    const sequenceId = body?.sequence_id || '';
+    if (!sequenceId) return Response.json({ error: 'Falta la secuencia' }, { status: 400 });
+
+    const sequence = await sr.entities.StageSequence
+      .get(sequenceId)
+      .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+    if (!sequence) return Response.json({ error: 'Secuencia no encontrada' }, { status: 404 });
+
+    const access = await resolveAccess(base44, user, sequence.visual_session_id);
+    if (access.error) return Response.json({ error: access.error }, { status: access.status });
+
+    const rows = await sr.entities.VisualStage.filter({ stage_sequence_id: sequenceId });
+    const stages = (Array.isArray(rows) ? rows : [])
+      .sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
+
+    return Response.json({ sequence, stages });
+  } catch (error) {
+    return Response.json({ error: sanitizeMessage(error?.message || error, 400) }, { status: 500 });
+  }
+}

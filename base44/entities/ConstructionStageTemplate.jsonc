@@ -1,0 +1,96 @@
+{
+  "name": "ConstructionStageTemplate",
+  "type": "object",
+  "properties": {
+    "system_key": {
+      "type": "string",
+      "description": "Clave del sistema constructivo (ej. muro_tablaroca, barda_block, plafon, piso, pergola)."
+    },
+    "system_label": {
+      "type": "string",
+      "description": "Nombre visible del sistema constructivo (ej. Muro de tabla roca)."
+    },
+    "stage_name": {
+      "type": "string",
+      "description": "Nombre de la etapa (ej. Estructura met\u00e1lica)."
+    },
+    "stage_order": {
+      "type": "number",
+      "description": "Orden de la etapa dentro del sistema: 1 = primera."
+    },
+    "stage_description": {
+      "type": "string",
+      "description": "Qu\u00e9 debe mostrar esta etapa en la imagen generada."
+    },
+    "operation": {
+      "type": "string",
+      "enum": [
+        "construct",
+        "finish",
+        "repair"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "yellow"
+      ],
+      "default": "construct",
+      "description": "Operaci\u00f3n del motor con la que se genera la etapa. Define el proveedor mediante el enrutamiento por operaci\u00f3n ya existente."
+    },
+    "prompt_hint": {
+      "type": "string",
+      "description": "Indicaci\u00f3n adicional de materiales o t\u00e9cnica para el prompt de esta etapa."
+    },
+    "active": {
+      "type": "boolean",
+      "default": true,
+      "description": "Si est\u00e1 apagada, la etapa no se ofrece ni se genera."
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "system_key",
+    "system_label",
+    "stage_name",
+    "stage_order"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
