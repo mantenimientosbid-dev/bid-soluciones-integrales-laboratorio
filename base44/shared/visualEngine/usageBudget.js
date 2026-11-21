@@ -292,6 +292,27 @@ function budgetState(period, counted) {
   };
 }
 
+// Lectura ligera para mostrar la cuota en pantalla. Usa los contadores del
+// periodo (actualizados en cada reserva y liquidación) sin recontar eventos.
+export async function quotaSnapshot(sr) {
+  const period = await loadActivePeriod(sr, { create: true });
+  const max = num(period?.max_generations, DEFAULT_MAX_GENERATIONS);
+  const consumed = num(period?.consumed_generations);
+  const reserved = num(period?.reserved_generations);
+  const used = consumed + reserved;
+  return {
+    period_key: period?.period_key || '',
+    period_label: period?.period_label || '',
+    max,
+    consumed,
+    reserved,
+    used,
+    available: max > 0 ? Math.max(0, max - used) : null,
+    paused: !!period?.paused,
+    paused_reason: period?.paused_reason || '',
+  };
+}
+
 // ── Reserva ───────────────────────────────────────────────────────────────
 // kind: generate_image | variant | regeneration | stage | render_plan | retry
 export async function reserveGeneration({

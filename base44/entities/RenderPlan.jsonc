@@ -384,6 +384,57 @@
       ],
       "default": "planificado"
     },
+    "execution_job_id": {
+      "type": "string",
+      "description": "Trabajo (AIProcessingJob) que ejecuta este plan. Es el v\u00ednculo de idempotencia: un plan no crea dos trabajos."
+    },
+    "execution_usage_event_id": {
+      "type": "string",
+      "description": "Evento de cuota global de esta ejecuci\u00f3n. Se liquida al completar, fallar o quedar en estado desconocido."
+    },
+    "execution_claim": {
+      "type": "string",
+      "description": "Reclamo temporal contra doble clic y solicitudes simult\u00e1neas. Solo el reclamo vigente contin\u00faa la ejecuci\u00f3n."
+    },
+    "execution_attempts": {
+      "type": "number",
+      "default": 0,
+      "description": "Intentos de ejecuci\u00f3n registrados sobre este plan."
+    },
+    "executed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "result_image_uri": {
+      "type": "string",
+      "description": "Referencia privada del resultado de este plan. Requiere URL firmada."
+    },
+    "result_stage_id": {
+      "type": "string"
+    },
+    "last_error": {
+      "type": "string",
+      "description": "\u00daltimo error conocido de la ejecuci\u00f3n, ya saneado."
+    },
+    "remote_state": {
+      "type": "string",
+      "enum": [
+        "sin_enviar",
+        "enviado",
+        "desconocido",
+        "completado",
+        "fallido"
+      ],
+      "enumColors": [
+        "gray",
+        "blue",
+        "yellow",
+        "green",
+        "red"
+      ],
+      "default": "sin_enviar",
+      "description": "Estado del trabajo en el proveedor. Si es desconocido, no se reenv\u00eda autom\u00e1ticamente."
+    },
     "idempotency_key": {
       "type": "string",
       "description": "Evita duplicar el mismo plan para la misma etapa con las mismas entradas."

@@ -6,6 +6,7 @@ import {
 import { base44 } from "@/api/base44Client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import RenderPlanDiagnostics from "./RenderPlanDiagnostics";
+import ExecutePlanDialog from "./ExecutePlanDialog";
 
 // Panel de generación por RenderPlan.
 //
@@ -64,6 +65,7 @@ export default function RenderPlanPanel({
   const [changeElement, setChangeElement] = useState("");
   const [changeStage, setChangeStage] = useState("");
   const [invalidation, setInvalidation] = useState(null);
+  const [executeTarget, setExecuteTarget] = useState(null);
 
   const { data: sequences = [] } = useQuery({
     queryKey: ["stage-sequences", sessionId],
@@ -94,6 +96,16 @@ export default function RenderPlanPanel({
     },
     enabled: !!sequence?.id,
   });
+  const { data: quotaData } = useQuery({
+    queryKey: ["usage-quota"],
+    queryFn: async () => {
+      const res = await base44.functions.invoke("renderPlanExecute", { action: "quota" });
+      return res?.data ?? res;
+    },
+    staleTime: 15000,
+  });
+  const quota = quotaData?.quota || null;
+
   const plans = planData?.plans || [];
   const planByStage = useMemo(() => {
     const map = {};
@@ -246,6 +258,14 @@ export default function RenderPlanPanel({
           <p className="text-gray-500">{plans.length} plan(es){outdated ? ` · ${outdated} desactualizado(s)` : ""}</p>
         </div>
       </div>
+
+      {quota && (
+        <p className="text-[10px] text-gray-600">
+          Cuota del mes: <strong>{quota.used}</strong> de <strong>{quota.max}</strong>
+          {quota.available === null ? " · sin tope" : ` · ${quota.available} disponible(s)`}
+          {quota.paused ? " · generación pausada" : ""}
+        </p>
+      )}
 
       {!activeImage && (
         <p className="text-[10px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
@@ -403,6 +423,7 @@ export default function RenderPlanPanel({
                   {PROVIDER_LABELS[plan.provider_id] || plan.provider_id} · {plan.model_id || "modelo sin declarar"} · plan {plan.render_plan_id}
                 </p>
                 {plan.stale_reason && <p className="text-[9px] text-amber-700">{plan.stale_reason}</p>}
+                {plan.last_error && <p className="text-[9px] text-red-700">{plan.last_error}</p>}
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
@@ -417,6 +438,15 @@ export default function RenderPlanPanel({
                     className="text-[9px] font-bold text-[#013144] underline"
                   >
                     Revisar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExecuteTarget(plan)}
+                    disabled={["ejecutando", "en_cola", "completado"].includes(plan.execution_status)
+                      || (plan.approval_status === "aprobada" && !!plan.result_image_uri)}
+                    className="text-[9px] font-bold text-[#013144] underline disabled:opacity-40 disabled:no-underline"
+                  >
+                    Ejecutar etapa
                   </button>
                   <span className={`px-1.5 py-0.5 rounded-full text-[8px] font-bold ${APPROVAL_STYLE[plan.approval_status] || APPROVAL_STYLE.pendiente}`}>
                     {plan.approval_status}
@@ -514,6 +544,20 @@ export default function RenderPlanPanel({
           El plan no garantiza precisión geométrica del motor. Los costos son estimaciones, no importes facturados.
         </p>
       </div>
+
+      <ExecutePlanDialog
+        open={!!executeTarget}
+        plan={executeTarget}
+        quota={quota}
+        onClose={() => setExecuteTarget(null)}
+        onDone={() => {
+          setNotice("Etapa generada: la imagen ya está vinculada al plan y aparece en el timeline.");
+          queryClient.invalidateQueries({ queryKey: ["render-plans", sequence?.id] });
+          queryClient.invalidateQueries({ queryKey: ["visual-stages"] });
+          queryClient.invalidateQueries({ queryKey: ["stage-sequences", sessionId] });
+          queryClient.invalidateQueries({ queryKey: ["usage-quota"] });
+        }}
+      />
 
       <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <DialogContent className="max-w-sm">
