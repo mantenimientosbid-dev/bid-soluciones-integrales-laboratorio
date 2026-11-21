@@ -2,6 +2,37 @@
   "name": "ConstructionStageTemplate",
   "type": "object",
   "properties": {
+    "system_id": {
+      "type": "string",
+      "description": "Versi\u00f3n del sistema constructivo (ConstructionSystem) a la que pertenece la etapa. Vac\u00edo en las 20 plantillas heredadas de la biblioteca plana."
+    },
+    "system_version": {
+      "type": "number",
+      "description": "Versi\u00f3n del sistema cuando la etapa viene de una versi\u00f3n publicada."
+    },
+    "stage_key": {
+      "type": "string",
+      "description": "Clave estable de la etapa dentro del sistema (estructura, panel, juntas, pintura)."
+    },
+    "requires": {
+      "type": "array",
+      "description": "Claves de etapas obligatorias que deben ejecutarse antes.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "optional_requires": {
+      "type": "array",
+      "description": "Claves de etapas que conviene tener, sin bloquear.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "optional": {
+      "type": "boolean",
+      "default": false,
+      "description": "Si es opcional, el usuario puede desactivarla en su secuencia."
+    },
     "system_key": {
       "type": "string",
       "description": "Clave del sistema constructivo (ej. muro_tablaroca, barda_block, plafon, piso, pergola)."
@@ -16,7 +47,7 @@
     },
     "stage_order": {
       "type": "number",
-      "description": "Orden de la etapa dentro del sistema: 1 = primera."
+      "description": "Orden de visualizaci\u00f3n de la etapa dentro del sistema: 1 = primera."
     },
     "stage_description": {
       "type": "string",
@@ -35,7 +66,7 @@
         "yellow"
       ],
       "default": "construct",
-      "description": "Operaci\u00f3n del motor con la que se genera la etapa. Define el proveedor mediante el enrutamiento por operaci\u00f3n ya existente."
+      "description": "Operaci\u00f3n del motor con la que se genera la etapa."
     },
     "prompt_hint": {
       "type": "string",

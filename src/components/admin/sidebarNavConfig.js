@@ -31,6 +31,7 @@ export const SIDEBAR_GROUPS = [
       { label: "Calendario", icon: CalendarDays, to: "/OpsCalendar" },
       { label: "Ruta Crítica", icon: Compass, to: "/OpsCriticalPath" },
       { label: "Visual Studio AI", icon: Sparkles, to: "/visual-studio" },
+      { label: "Biblioteca constr.", icon: Layers, to: "/admin/biblioteca-constructiva" },
       { label: "Tiempos", icon: Timer, to: "/admin/tiempos" },
     ],
   },

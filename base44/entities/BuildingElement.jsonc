@@ -3,8 +3,7 @@
   "type": "object",
   "properties": {
     "visual_scene_id": {
-      "type": "string",
-      "description": "Escena maestra a la que pertenece el elemento."
+      "type": "string"
     },
     "visual_session_id": {
       "type": "string"
@@ -48,19 +47,20 @@
         "green",
         "red",
         "gray"
-      ],
-      "description": "Tipo de elemento constructivo (distinto de una superficie visual)."
+      ]
     },
     "label": {
-      "type": "string",
-      "description": "Nombre del elemento dentro de la escena."
+      "type": "string"
     },
     "system_key": {
-      "type": "string",
-      "description": "Sistema constructivo al que pertenece (muro_tablaroca, barda_block...)."
+      "type": "string"
     },
     "system_label": {
       "type": "string"
+    },
+    "element_key": {
+      "type": "string",
+      "description": "Clave del elemento en la definici\u00f3n del sistema (canal, poste, panel...)."
     },
     "geometry": {
       "type": "object",
@@ -116,12 +116,10 @@
           "type": "number"
         },
         "area_m2": {
-          "type": "number",
-          "description": "Solo cuando la escena tiene escala calibrada."
+          "type": "number"
         },
         "perimeter_m": {
-          "type": "number",
-          "description": "Solo cuando la escena tiene escala calibrada."
+          "type": "number"
         },
         "pixels_per_meter": {
           "type": "number"
@@ -158,8 +156,7 @@
         "yellow",
         "green"
       ],
-      "default": "sin_escala",
-      "description": "Origen de las medidas: el usuario las declar\u00f3 o vienen de una calibraci\u00f3n."
+      "default": "sin_escala"
     },
     "confidence": {
       "type": "string",
@@ -175,8 +172,7 @@
         "blue",
         "green"
       ],
-      "default": "sin_dato",
-      "description": "Nivel de confianza de las mediciones."
+      "default": "sin_dato"
     },
     "material": {
       "type": "string"
@@ -190,16 +186,52 @@
     "appears_stage": {
       "type": "number",
       "default": 1,
-      "description": "Etapa en la que el elemento aparece (1 = primera)."
+      "description": "Etapa en la que el elemento queda instalado."
+    },
+    "partial_stage": {
+      "type": "number",
+      "default": 0,
+      "description": "Etapa en la que el elemento se ve instalado parcialmente. 0 = sin etapa parcial."
     },
     "closes_stage": {
       "type": "number",
       "default": 0,
-      "description": "Etapa en la que el elemento deja de verse. 0 = permanece hasta el final."
+      "description": "Etapa desde la que queda oculto por otro componente. 0 = visible hasta el final. NO significa que deje de existir."
+    },
+    "removed_stage": {
+      "type": "number",
+      "default": 0,
+      "description": "Etapa en la que el elemento se retira o demuele. 0 = nunca se retira. Distinto de ocultarse."
+    },
+    "relations": {
+      "type": "array",
+      "description": "Relaciones constructivas con otros elementos de la misma escena.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "contiene",
+              "soporta",
+              "unido_a",
+              "recubre",
+              "oculta_visualmente",
+              "depende_de",
+              "sustituye",
+              "instala_antes_de",
+              "retira_antes_de"
+            ]
+          },
+          "target_id": {
+            "type": "string"
+          }
+        }
+      }
     },
     "depends_on": {
       "type": "array",
-      "description": "IDs de elementos de los que depende constructivamente.",
+      "description": "IDs de elementos de los que depende constructivamente (compatibilidad con Fase 1).",
       "items": {
         "type": "string"
       }
@@ -225,16 +257,14 @@
       "default": 1
     },
     "technical_meta": {
-      "type": "object",
-      "description": "Metadatos t\u00e9cnicos libres del elemento (calibre, separaci\u00f3n, acabado, etc.)."
+      "type": "object"
     },
     "notes": {
       "type": "string"
     },
     "is_deleted": {
       "type": "boolean",
-      "default": false,
-      "description": "Eliminaci\u00f3n l\u00f3gica del elemento: deja de mostrarse y de contar en la escena."
+      "default": false
     },
     "deleted_at": {
       "type": "string",

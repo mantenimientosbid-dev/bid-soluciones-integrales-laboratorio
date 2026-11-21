@@ -1,0 +1,144 @@
+{
+  "name": "ConstructionSystemElement",
+  "type": "object",
+  "properties": {
+    "system_id": {
+      "type": "string",
+      "description": "Versi\u00f3n del sistema a la que pertenece la definici\u00f3n."
+    },
+    "family_key": {
+      "type": "string"
+    },
+    "system_version": {
+      "type": "number"
+    },
+    "element_key": {
+      "type": "string",
+      "description": "Clave del elemento dentro del sistema (canal, poste, panel, juntas, pintura)."
+    },
+    "element_type": {
+      "type": "string",
+      "enum": [
+        "muro",
+        "perfil_metalico",
+        "panel_yeso",
+        "columna",
+        "viga",
+        "cubierta",
+        "piso",
+        "recubrimiento",
+        "puerta",
+        "ventana",
+        "demolicion",
+        "otro"
+      ],
+      "enumColors": [
+        "blue",
+        "gray",
+        "gray",
+        "blue",
+        "blue",
+        "purple",
+        "yellow",
+        "purple",
+        "green",
+        "green",
+        "red",
+        "gray"
+      ]
+    },
+    "label": {
+      "type": "string"
+    },
+    "appears_stage_key": {
+      "type": "string",
+      "description": "Clave de la etapa en la que el elemento queda instalado."
+    },
+    "partial_stage_key": {
+      "type": "string",
+      "description": "Etapa en la que el elemento se ve instalado parcialmente."
+    },
+    "closes_stage_key": {
+      "type": "string",
+      "description": "Etapa desde la que el elemento queda oculto (sigue instalado)."
+    },
+    "removed_stage_key": {
+      "type": "string",
+      "description": "Etapa en la que el elemento se retira o demuele (deja de existir)."
+    },
+    "relations": {
+      "type": "array",
+      "description": "Relaciones constructivas con otros elementos del mismo sistema.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "contiene",
+              "soporta",
+              "unido_a",
+              "recubre",
+              "oculta_visualmente",
+              "depende_de",
+              "sustituye",
+              "instala_antes_de",
+              "retira_antes_de"
+            ]
+          },
+          "target_key": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "material_default": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "system_id",
+    "element_key",
+    "element_type",
+    "label"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

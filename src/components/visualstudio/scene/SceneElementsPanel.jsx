@@ -4,7 +4,14 @@ import { Boxes, Plus } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import ElementForm from "./ElementForm";
 import ElementRow from "./ElementRow";
+import SceneSyncDialog from "./SceneSyncDialog";
 import { MEASUREMENT_SOURCE_LABEL } from "@/lib/buildingElements";
+
+const SYNC_LABEL = {
+  sincronizada: "Sincronizada",
+  pendiente: "Cambios pendientes",
+  revisada: "Revisada",
+};
 
 // Escena maestra de la sesión: elementos constructivos reales con su etapa de
 // aparición y de cierre. La escena se crea sola al guardar el primer elemento.
@@ -12,6 +19,7 @@ import { MEASUREMENT_SOURCE_LABEL } from "@/lib/buildingElements";
 export default function SceneElementsPanel({ sessionId, activeImage, regions, selectedIndex }) {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
 
@@ -137,12 +145,24 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
       </div>
 
       {scene ? (
-        <div className="flex items-center justify-between gap-2 text-[10px] text-gray-500">
-          <span className="font-bold text-[#013144]">{scene.scene_code}</span>
-          <span className="text-right">
-            v{scene.version} · {elements.length} elemento(s) · {MEASUREMENT_SOURCE_LABEL[scene?.scale?.source || "sin_escala"]}
-          </span>
-        </div>
+        <>
+          <div className="flex items-center justify-between gap-2 text-[10px] text-gray-500">
+            <span className="font-bold text-[#013144]">{scene.scene_code}</span>
+            <span className="text-right">
+              v{scene.version} · {elements.length} elemento(s) · {MEASUREMENT_SOURCE_LABEL[scene?.scale?.source || "sin_escala"]}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSyncOpen(true)}
+            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border border-gray-200 bg-[#F8FAFC] text-left"
+          >
+            <span className="text-[10px] font-bold text-gray-600">
+              {SYNC_LABEL[scene.sync_status || "sincronizada"] || "Sincronizada"}
+            </span>
+            <span className="text-[10px] font-bold text-[#013144] underline">Revisar cambios</span>
+          </button>
+        </>
       ) : (
         <p className="text-[10px] leading-snug text-gray-500 bg-[#F8FAFC] border border-gray-200 rounded-lg p-2">
           La escena maestra se crea al guardar el primer elemento: conserva la fotografía original, su resolución y el sistema de coordenadas.
@@ -216,6 +236,13 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
           ))}
         </div>
       )}
+
+      <SceneSyncDialog
+        open={syncOpen}
+        onClose={() => setSyncOpen(false)}
+        sessionId={sessionId}
+        onApplied={() => refresh()}
+      />
     </div>
   );
 }

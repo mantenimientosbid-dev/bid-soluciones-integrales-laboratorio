@@ -13,11 +13,14 @@
       "type": "string"
     },
     "visual_variant_id": {
-      "type": "string",
-      "description": "Variante final relacionada (1 variante final, N etapas)."
+      "type": "string"
     },
     "client_email": {
       "type": "string"
+    },
+    "stage_key": {
+      "type": "string",
+      "description": "Clave estable de la etapa en la biblioteca del sistema."
     },
     "system_key": {
       "type": "string"
@@ -26,15 +29,14 @@
       "type": "string"
     },
     "stage_name": {
-      "type": "string",
-      "description": "Nombre de la etapa (ej. Estructura met\u00e1lica)."
+      "type": "string"
     },
     "stage_description": {
       "type": "string"
     },
     "stage_order": {
       "type": "number",
-      "description": "Posici\u00f3n de la etapa en la secuencia: 1 = primera."
+      "description": "Posici\u00f3n de visualizaci\u00f3n de la etapa: 1 = primera."
     },
     "operation": {
       "type": "string",
@@ -48,16 +50,13 @@
         "purple",
         "yellow"
       ],
-      "default": "construct",
-      "description": "Operaci\u00f3n del motor usada para esta etapa."
+      "default": "construct"
     },
     "prompt": {
-      "type": "string",
-      "description": "Prompt exacto enviado al motor."
+      "type": "string"
     },
     "provider": {
-      "type": "string",
-      "description": "Motor que ejecut\u00f3 la etapa: base44_native, comfyui_self_hosted o replicate_api."
+      "type": "string"
     },
     "model": {
       "type": "string"
@@ -74,14 +73,17 @@
     },
     "image_url": {
       "type": "string",
-      "description": "URL p\u00fablica heredada de registros anteriores. No se usa en generaciones nuevas."
+      "description": "URL p\u00fablica heredada de registros anteriores."
     },
     "duration_ms": {
       "type": "number"
     },
-    "cost_value": {
+    "gpu_seconds": {
       "type": "number",
-      "description": "Costo num\u00e9rico solo cuando el proveedor lo reporta."
+      "description": "Segundos de c\u00f3mputo facturables reportados por el proveedor."
+    },
+    "cost_value": {
+      "type": "number"
     },
     "cost_unit": {
       "type": "string"
@@ -90,8 +92,7 @@
       "type": "string"
     },
     "cost_estimate_value": {
-      "type": "number",
-      "description": "Estimaci\u00f3n de costo calculada por BID. Nunca se presenta como costo real del proveedor."
+      "type": "number"
     },
     "cost_estimate_currency": {
       "type": "string"
@@ -111,6 +112,19 @@
         "red"
       ],
       "default": "pendiente"
+    },
+    "stale": {
+      "type": "boolean",
+      "default": false,
+      "description": "La imagen existe pero qued\u00f3 potencialmente desactualizada por un cambio de regi\u00f3n o elemento. No se borra."
+    },
+    "stale_reason": {
+      "type": "string"
+    },
+    "pending_render": {
+      "type": "boolean",
+      "default": false,
+      "description": "Marcada por el usuario para regenerarse en el futuro. No genera nada por s\u00ed sola."
     },
     "error_message": {
       "type": "string"

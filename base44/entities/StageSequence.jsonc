@@ -7,24 +7,32 @@
       "description": "Sesi\u00f3n visual de la que parte la secuencia."
     },
     "visual_project_id": {
-      "type": "string",
-      "description": "Proyecto visual asociado."
+      "type": "string"
     },
     "visual_variant_id": {
       "type": "string",
       "description": "Variante final a la que se vincula la secuencia: 1 variante final, N etapas."
     },
-    "client_email": {
+    "scene_id": {
       "type": "string",
-      "description": "Correo del cliente registrado en el proyecto (solo lectura de su proyecto)."
+      "description": "Escena maestra (VisualScene) de la que se derivan los estados constructivos."
+    },
+    "system_id": {
+      "type": "string",
+      "description": "Versi\u00f3n del sistema constructivo usada al planear la secuencia."
+    },
+    "system_version": {
+      "type": "number",
+      "description": "Versi\u00f3n fija del sistema: la secuencia sigue usando esta versi\u00f3n aunque la biblioteca publique otra."
+    },
+    "client_email": {
+      "type": "string"
     },
     "system_key": {
-      "type": "string",
-      "description": "Sistema constructivo elegido."
+      "type": "string"
     },
     "system_label": {
-      "type": "string",
-      "description": "Nombre visible del sistema constructivo."
+      "type": "string"
     },
     "mode": {
       "type": "string",
@@ -36,8 +44,7 @@
         "gray",
         "blue"
       ],
-      "default": "final_stages",
-      "description": "final_only = solo el resultado final. final_stages = resultado final m\u00e1s etapas intermedias."
+      "default": "final_stages"
     },
     "stages_total": {
       "type": "number",
@@ -64,12 +71,10 @@
       "default": "pendiente"
     },
     "instructions": {
-      "type": "string",
-      "description": "Instrucci\u00f3n del usuario aplicada a todas las etapas."
+      "type": "string"
     },
     "materials": {
       "type": "array",
-      "description": "Materiales y acabados seleccionados.",
       "items": {
         "type": "object",
         "properties": {
@@ -109,8 +114,7 @@
       "type": "string"
     },
     "mask_uri": {
-      "type": "string",
-      "description": "Referencia privada de la m\u00e1scara usada en todas las etapas (requiere URL firmada)."
+      "type": "string"
     },
     "mask_width": {
       "type": "number"

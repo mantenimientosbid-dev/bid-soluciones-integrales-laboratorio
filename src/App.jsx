@@ -36,6 +36,7 @@ import AdminPipeline from './pages/AdminPipeline';
 import AdminTiempos from './pages/AdminTiempos';
 import AdminSolicitudesBider from './pages/AdminSolicitudesBider';
 import AdminInicio from './pages/AdminInicio';
+import AdminBibliotecaConstructiva from './pages/AdminBibliotecaConstructiva';
 import AdminTrabajosAsignar from './pages/AdminTrabajosAsignar';
 import ArquitectoDashboard from './pages/ArquitectoDashboard';
 import ArquitectoProjectDetail from './pages/ArquitectoProjectDetail';
@@ -221,6 +222,7 @@ const AuthenticatedApp = () => {
       <Route path="/AdminAnalytics" element={<Navigate to="/admin/inicio" replace />} />
       {/* /admin/* canonical routes */}
       <Route path="/admin/inicio" element={<AdminInicio />} />
+      <Route path="/admin/biblioteca-constructiva" element={<AdminBibliotecaConstructiva />} />
       <Route path="/admin/dashboard" element={<Navigate to="/admin/inicio" replace />} />
       <Route path="/admin/pedidos" element={<Navigate to="/admin/pipeline" replace />} />
       <Route path="/admin/tecnicos" element={<AdminTechnicians />} />

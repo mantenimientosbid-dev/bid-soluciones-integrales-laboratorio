@@ -1,0 +1,190 @@
+{
+  "name": "SceneVersion",
+  "type": "object",
+  "properties": {
+    "visual_scene_id": {
+      "type": "string"
+    },
+    "visual_session_id": {
+      "type": "string"
+    },
+    "version": {
+      "type": "number",
+      "description": "Versi\u00f3n que qued\u00f3 registrada al aplicar el cambio."
+    },
+    "previous_version": {
+      "type": "number"
+    },
+    "change_type": {
+      "type": "string",
+      "enum": [
+        "escena_creada",
+        "regiones_sincronizadas",
+        "geometria_actualizada",
+        "cambios_conservados",
+        "elemento_agregado",
+        "elemento_actualizado",
+        "elemento_archivado"
+      ],
+      "enumColors": [
+        "blue",
+        "blue",
+        "purple",
+        "gray",
+        "green",
+        "yellow",
+        "red"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "description": "Motivo declarado por el usuario."
+    },
+    "author_name": {
+      "type": "string"
+    },
+    "regions_intervention": {
+      "type": "array",
+      "description": "Snapshot de las regiones de intervenci\u00f3n en esta versi\u00f3n.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "regions_protected": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "elements_affected": {
+      "type": "array",
+      "description": "Elementos constructivos cuya geometr\u00eda qued\u00f3 afectada.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "stages_affected": {
+      "type": "array",
+      "description": "Etapas marcadas como potencialmente desactualizadas (orden).",
+      "items": {
+        "type": "number"
+      }
+    },
+    "sync_mode": {
+      "type": "string",
+      "enum": [
+        "regiones",
+        "geometria",
+        "conservar"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "gray"
+      ]
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "visual_scene_id",
+    "version",
+    "change_type"
+  ],
+  "rls": {
+    "create": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "read": {
+      "$or": [
+        {
+          "created_by_id": "{{user.id}}"
+        },
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

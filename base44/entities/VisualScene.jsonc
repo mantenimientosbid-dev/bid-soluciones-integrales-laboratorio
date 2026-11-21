@@ -7,8 +7,7 @@
       "description": "Sesi\u00f3n visual a la que pertenece la escena maestra."
     },
     "visual_project_id": {
-      "type": "string",
-      "description": "Proyecto visual asociado."
+      "type": "string"
     },
     "client_email": {
       "type": "string",
@@ -21,7 +20,7 @@
     "version": {
       "type": "number",
       "default": 1,
-      "description": "Revisi\u00f3n de la escena: sube cada vez que cambian sus regiones o sus elementos."
+      "description": "Revisi\u00f3n de la escena: sube cada vez que cambian sus regiones o sus elementos. Se usa para control de versi\u00f3n optimista."
     },
     "source_image_id": {
       "type": "string",
@@ -32,12 +31,10 @@
       "description": "Referencia privada de la fotograf\u00eda maestra (requiere URL firmada)."
     },
     "image_width": {
-      "type": "number",
-      "description": "Resoluci\u00f3n original en p\u00edxeles (ancho)."
+      "type": "number"
     },
     "image_height": {
-      "type": "number",
-      "description": "Resoluci\u00f3n original en p\u00edxeles (alto)."
+      "type": "number"
     },
     "image_orientation": {
       "type": "string",
@@ -50,8 +47,7 @@
         "blue",
         "purple",
         "gray"
-      ],
-      "description": "Orientaci\u00f3n de la imagen maestra."
+      ]
     },
     "coordinate_system": {
       "type": "string",
@@ -61,8 +57,7 @@
       "enumColors": [
         "green"
       ],
-      "default": "normalized_0_1",
-      "description": "Sistema de coordenadas de la escena: 0 a 1 relativo a la imagen original."
+      "default": "normalized_0_1"
     },
     "scale": {
       "type": "object",
@@ -111,7 +106,7 @@
     },
     "intervention_regions": {
       "type": "array",
-      "description": "Regiones de intervenci\u00f3n de la escena (coordenadas normalizadas).",
+      "description": "Snapshot de las regiones de intervenci\u00f3n tomadas del editor.",
       "items": {
         "type": "object",
         "properties": {
@@ -198,9 +193,67 @@
     },
     "extra_source_image_ids": {
       "type": "array",
-      "description": "Fotograf\u00edas adicionales de la misma escena (otros \u00e1ngulos).",
       "items": {
         "type": "string"
+      }
+    },
+    "sync_status": {
+      "type": "string",
+      "enum": [
+        "sincronizada",
+        "pendiente",
+        "revisada"
+      ],
+      "enumColors": [
+        "green",
+        "yellow",
+        "blue"
+      ],
+      "default": "sincronizada",
+      "description": "Estado de sincronizaci\u00f3n entre las regiones del editor y el snapshot de la escena."
+    },
+    "sync": {
+      "type": "object",
+      "description": "Resultado de la \u00faltima revisi\u00f3n de cambios y del modo aplicado.",
+      "properties": {
+        "checked_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "regions_signature": {
+          "type": "string",
+          "description": "Firma de las regiones con las que se guard\u00f3 la escena."
+        },
+        "differences": {
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "number"
+            },
+            "removed": {
+              "type": "number"
+            },
+            "changed": {
+              "type": "number"
+            }
+          }
+        },
+        "last_mode": {
+          "type": "string",
+          "enum": [
+            "regiones",
+            "geometria",
+            "conservar"
+          ],
+          "enumColors": [
+            "blue",
+            "purple",
+            "gray"
+          ]
+        },
+        "elements_outdated": {
+          "type": "number"
+        }
       }
     },
     "history": {
@@ -227,8 +280,7 @@
     },
     "elements_count": {
       "type": "number",
-      "default": 0,
-      "description": "N\u00famero de elementos constructivos vigentes."
+      "default": 0
     },
     "status": {
       "type": "string",

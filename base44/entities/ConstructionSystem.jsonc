@@ -1,0 +1,109 @@
+{
+  "name": "ConstructionSystem",
+  "type": "object",
+  "properties": {
+    "family_key": {
+      "type": "string",
+      "description": "Identificador permanente de la familia de sistema (todas las versiones comparten esta clave)."
+    },
+    "system_key": {
+      "type": "string",
+      "description": "C\u00f3digo del sistema constructivo (muro_tablaroca, barda_block...)."
+    },
+    "name": {
+      "type": "string",
+      "description": "Nombre visible del sistema."
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n del sistema y cu\u00e1ndo se usa."
+    },
+    "version": {
+      "type": "number",
+      "default": 1,
+      "description": "Versi\u00f3n del sistema. Una versi\u00f3n publicada no se modifica: los cambios crean otra versi\u00f3n."
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "borrador",
+        "publicado",
+        "archivado"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "gray"
+      ],
+      "default": "borrador",
+      "description": "borrador = editable \u00b7 publicado = inmutable, usado por proyectos nuevos \u00b7 archivado = no se ofrece."
+    },
+    "based_on_id": {
+      "type": "string",
+      "description": "Versi\u00f3n anterior de la que parte esta versi\u00f3n."
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "published_by_name": {
+      "type": "string"
+    },
+    "stages_count": {
+      "type": "number",
+      "default": 0
+    },
+    "elements_count": {
+      "type": "number",
+      "default": 0
+    },
+    "created_by_name": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "family_key",
+    "system_key",
+    "name",
+    "version"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Layers, AlertTriangle, Wand2 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import StageTimeline from "./StageTimeline";
+import StageProperties from "./StageProperties";
 import { renderMaskDataUrl, dataUrlToFile } from "@/lib/visualStudio";
 import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 
@@ -27,19 +28,41 @@ export default function StagePanel({
     queryFn: () => base44.entities.ConstructionStageTemplate.filter({ active: true }, "stage_order"),
   });
 
+  // Biblioteca versionada: una versión publicada sustituye al conteo plano de
+  // plantillas del mismo system_key. Sin biblioteca, todo sigue como antes.
+  const { data: library } = useQuery({
+    queryKey: ["construction-library"],
+    queryFn: async () => {
+      const res = await base44.functions.invoke("constructionLibrary", { action: "list" });
+      return res?.data ?? res;
+    },
+  });
+
   const systems = useMemo(() => {
     const seen = new Map();
     (templates || []).forEach((t) => {
       if (!t?.system_key) return;
       if (!seen.has(t.system_key)) {
-        seen.set(t.system_key, { key: t.system_key, label: t.system_label || t.system_key, stages: 0 });
+        seen.set(t.system_key, { key: t.system_key, label: t.system_label || t.system_key, stages: 0, systemId: "" });
       }
       seen.get(t.system_key).stages += 1;
     });
+    (library?.systems || [])
+      .filter((s) => s.status === "publicado")
+      .forEach((s) => {
+        seen.set(s.system_key, {
+          key: s.system_key,
+          label: s.name,
+          stages: Number(s.stages_count) || 0,
+          systemId: s.id,
+          version: Number(s.version) || 1,
+        });
+      });
     return [...seen.values()];
-  }, [templates]);
+  }, [templates, library]);
 
   const effectiveSystem = systemKey || systems[0]?.key || "";
+  const selectedSystem = systems.find((s) => s.key === effectiveSystem) || null;
 
   const { data: sequences = [] } = useQuery({
     queryKey: ["stage-sequences", sessionId],
@@ -86,6 +109,7 @@ export default function StagePanel({
         session_id: sessionId,
         visual_variant_id: finalVariant.id,
         system_key: effectiveSystem,
+        system_id: selectedSystem?.systemId || "",
         instructions: instructions || "",
         materials: materials || [],
         preserve: (preserve || "").split(",").map((s) => s.trim()).filter(Boolean),
@@ -227,6 +251,12 @@ export default function StagePanel({
                 currentId={current?.id || ""}
                 onOpen={openStage}
                 onCompareFinal={compareFinal}
+              />
+
+              <StageProperties
+                sequence={sequence}
+                stages={ordered}
+                onChanged={() => queryClient.invalidateQueries({ queryKey: ["visual-stages"] })}
               />
             </div>
           )}

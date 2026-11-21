@@ -87,12 +87,32 @@ export default async function (req) {
       if (access.error) return Response.json({ error: access.error }, { status: access.status });
       const { session, project } = access;
 
-      const systemKey = String(body?.system_key || '').trim();
+      // Biblioteca versionada: si llega system_id se usa ESA versión publicada
+      // (las secuencias quedan fijadas a ella). Sin system_id se mantiene el
+      // comportamiento anterior con las plantillas planas por system_key.
+      const requestedSystemId = String(body?.system_id || '').trim();
+      const librarySystem = requestedSystemId
+        ? await sr.entities.ConstructionSystem
+          .get(requestedSystemId)
+          .catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+        : null;
+      if (requestedSystemId && !librarySystem) {
+        return Response.json({ error: 'La versión del sistema constructivo no existe' }, { status: 400 });
+      }
+      if (librarySystem && librarySystem.status !== 'publicado') {
+        return Response.json({ error: 'Solo se usan versiones publicadas del sistema constructivo' }, { status: 400 });
+      }
+
+      const systemKey = String(librarySystem?.system_key || body?.system_key || '').trim();
       if (!systemKey) return Response.json({ error: 'Elige el sistema constructivo' }, { status: 400 });
 
-      const templates = await sr.entities.ConstructionStageTemplate
-        .filter({ system_key: systemKey, active: true })
-        .catch(() => []);
+      const templates = librarySystem
+        ? await sr.entities.ConstructionStageTemplate
+          .filter({ system_id: librarySystem.id, active: true })
+          .catch(() => [])
+        : await sr.entities.ConstructionStageTemplate
+          .filter({ system_key: systemKey, active: true })
+          .catch(() => []);
       const ordered = (Array.isArray(templates) ? templates : [])
         .sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
       if (!ordered.length) {
@@ -112,10 +132,18 @@ export default async function (req) {
         return Response.json({ error: 'La variante no pertenece a esta sesión' }, { status: 400 });
       }
 
+      const sceneRows = await sr.entities.VisualScene
+        .filter({ visual_session_id: session.id }, { sort: '-created_date', limit: 1 })
+        .catch(() => []);
+      const scene = (Array.isArray(sceneRows) ? sceneRows : sceneRows?.items || [])[0] || null;
+
       const sequence = await base44.entities.StageSequence.create({
         visual_session_id: session.id,
         visual_project_id: session.visual_project_id || '',
         visual_variant_id: variant.id,
+        scene_id: scene?.id || '',
+        system_id: librarySystem?.id || '',
+        system_version: librarySystem ? Number(librarySystem.version) || 1 : 0,
         client_email: session.client_email || '',
         system_key: systemKey,
         system_label: ordered[0].system_label || systemKey,
@@ -145,6 +173,7 @@ export default async function (req) {
           client_email: session.client_email || '',
           system_key: systemKey,
           system_label: tpl.system_label || systemKey,
+          stage_key: tpl.stage_key || '',
           stage_name: tpl.stage_name,
           stage_description: tpl.stage_description || '',
           stage_order: Number(tpl.stage_order) || stages.length + 1,
