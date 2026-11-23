@@ -408,8 +408,8 @@ export default async function (req) {
         return Response.json({ error: 'Marca primero la zona de la obra sobre la fotografía.' }, { status: 409 });
       }
 
-      // Sistema: solo versiones publicadas. Sin sistema la escena se prepara sin
-      // elementos, que es un estado válido (solo se usa la zona marcada).
+      // Sistema: solo versiones publicadas. Sin sistema NO se prepara nada: la
+      // elección es explícita y el rechazo ocurre antes de escribir (ver abajo).
       const requestedId = String(body?.system_id || '');
       const requestedKey = String(body?.system_key || '');
       let system = requestedId
