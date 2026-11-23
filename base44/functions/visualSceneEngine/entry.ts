@@ -10,7 +10,9 @@ import {
   diffRegions, summarizeDiff, hasChanges, outdatedElements, affectedStageOrders, regionsSignature,
 } from '../../shared/sceneEngine/sync.js';
 import { buildSceneExport } from '../../shared/sceneEngine/contracts.js';
-import { buildAutoProposal, autoKey } from '../../shared/sceneEngine/autoScene.js';
+import {
+  buildAutoProposal, autoKey, findRelationCycles, findReciprocalPairs,
+} from '../../shared/sceneEngine/autoScene.js';
 
 // BID Scene Engine — Fase 2.
 //
@@ -646,6 +648,215 @@ export default async function (req) {
         note: createdRows.length
           ? 'Escena preparada. No se generó ninguna imagen ni se consumió cuota.'
           : 'La escena ya estaba preparada: no se duplicó nada.',
+      });
+    }
+
+    // ── simulate_prepare: simulación administrativa, sin escribir nada ──────
+    //
+    // Usa exactamente el mismo compilador que auto_prepare (buildAutoProposal)
+    // pero no escribe: ni escena, ni versión, ni elementos, ni etapas, ni
+    // planes, ni cuota. Solo administradores y solo con entorno Test verificado.
+    // No relaja el guard `sistema_de_prueba` de las operaciones reales: la
+    // inspección de un sistema de prueba ocurre únicamente aquí.
+    if (action === 'simulate_prepare') {
+      const dataEnv = String(req.headers.get('X-Data-Env') || '').toLowerCase();
+      const environment = dataEnv === 'dev'
+        ? { code: 'test', label: 'TEST', verified: true }
+        : dataEnv === 'prod'
+          ? { code: 'production', label: 'PRODUCCIÓN', verified: true }
+          : { code: 'unknown', label: 'Entorno no verificado', verified: false };
+
+      if (environment.code !== 'test') {
+        return Response.json(
+          {
+            error: 'La simulación constructiva solo se permite en Test.',
+            code: 'simulacion_solo_test',
+            environment,
+          },
+          { status: 403 },
+        );
+      }
+      if (user?.role !== 'admin') {
+        return Response.json(
+          {
+            error: 'Solo un administrador puede simular la preparación.',
+            code: 'simulacion_solo_admin',
+            environment,
+          },
+          { status: 403 },
+        );
+      }
+
+      const sessionId = String(body?.session_id || '');
+      const imageId = String(body?.source_image_id || '');
+      const systemId = String(body?.system_id || '');
+      const systemKeyInput = String(body?.system_key || '');
+      if (!sessionId || !imageId || (!systemId && !systemKeyInput)) {
+        return Response.json(
+          {
+            error: 'La simulación requiere sesión, fotografía y sistema explícitos.',
+            code: 'simulacion_incompleta',
+          },
+          { status: 400 },
+        );
+      }
+
+      // Lectura: sin permiso de escritura.
+      const access = await resolveVisualTarget(base44, user, sessionId);
+      if (access.error) return Response.json({ error: access.error }, { status: access.status });
+      const { session } = access;
+
+      const sourceImage = await sr.entities.SourceImage.get(imageId).catch(() => null);
+      if (!sourceImage || sourceImage.visual_session_id !== session.id) {
+        return Response.json(
+          { error: 'La fotografía no pertenece a esta sesión', code: 'fotografia_invalida' },
+          { status: 400 },
+        );
+      }
+
+      // Cualquier versión: la simulación sirve justamente para revisar una
+      // definición antes de publicarla. Se advierte si no es preparable.
+      let system = systemId
+        ? await sr.entities.ConstructionSystem.get(systemId).catch(() => null)
+        : null;
+      if (!system && systemKeyInput) {
+        const rows = await sr.entities.ConstructionSystem
+          .filter({ system_key: systemKeyInput }, { sort: '-version', limit: 1 })
+          .catch(() => []);
+        system = asList(rows)[0] || null;
+      }
+      if (!system) {
+        return Response.json({ error: 'Sistema no encontrado', code: 'sistema_no_encontrado' }, { status: 404 });
+      }
+
+      const templates = asList(await sr.entities.ConstructionStageTemplate
+        .filter({ system_id: system.id, active: true }, { sort: 'stage_order', limit: 100 })
+        .catch(() => []));
+      const definitions = asList(await sr.entities.ConstructionSystemElement
+        .filter({ system_id: system.id }, { sort: 'element_key', limit: 300 })
+        .catch(() => []));
+      const regions = await editorRegions(sr, session.id, sourceImage.id);
+      const scene = await sceneForImage(sr, session.id, sourceImage.id);
+      const siblings = scene ? await sceneElements(sr, scene.id) : [];
+
+      const warnings = [];
+      const base = {
+        simulation: true,
+        environment,
+        system: {
+          id: system.id,
+          key: system.system_key,
+          name: system.name,
+          version: Number(system.version) || 1,
+          status: system.status,
+          is_test: system.is_test === true,
+        },
+        stages_count: templates.length,
+        definitions_count: definitions.length,
+        regions_count: regions.intervention.length,
+        would_write: false,
+        preparable_for_real: system.status === 'publicado' && system.is_test !== true,
+      };
+
+      if (system.status !== 'publicado') {
+        warnings.push({
+          code: 'sistema_no_publicado',
+          message: `La versión ${base.system.version} está en ${system.status}: la preparación real la rechazaría con sistema_requerido.`,
+        });
+      }
+      if (system.is_test === true) {
+        warnings.push({
+          code: 'sistema_de_prueba',
+          message: 'Está marcada como prueba: la preparación real la rechaza con sistema_de_prueba. La simulación sí la inspecciona.',
+        });
+      }
+
+      const reject = (code, message, extra = {}) => Response.json(
+        { ...base, status: 'rechazada', code, message, warnings, ...extra },
+        { status: 200 },
+      );
+
+      if (!templates.length) {
+        return reject('sistema_sin_etapas', 'El sistema no declara etapas: no hay proceso constructivo que preparar.');
+      }
+      if (!regions.intervention.length) {
+        return reject('regiones_requeridas', 'No hay zonas de intervención marcadas sobre la fotografía.');
+      }
+      if (!definitions.length) {
+        return reject('sistema_sin_elementos', 'El sistema no declara elementos: no se puede preparar una escena con componentes.');
+      }
+
+      const proposal = buildAutoProposal({
+        regions: regions.intervention,
+        systemElements: definitions,
+        templates,
+        existingElements: siblings,
+      });
+
+      const cycles = findRelationCycles(proposal.proposals);
+      const reciprocal = findReciprocalPairs(proposal.proposals);
+      if (reciprocal.length) {
+        warnings.push({
+          code: 'relaciones_reciprocas',
+          message: `Pares que se describen mutuamente (unión física, no ciclo de orden): ${reciprocal.join(', ')}.`,
+        });
+      }
+
+      if (cycles.length) {
+        return reject(
+          'relaciones_circulares',
+          'Las relaciones de orden entre componentes forman un ciclo y no se pueden instanciar.',
+          { relation_cycles: cycles },
+        );
+      }
+
+      proposal.ambiguities.forEach((item) => {
+        warnings.push({ code: item.code, message: item.message });
+      });
+
+      const scale = scene?.scale || null;
+      const calibrated = !!scale?.pixels_per_meter && scale?.source === 'calibrada';
+      const relationsTotal = proposal.proposals
+        .reduce((total, item) => total + (item.relations?.length || 0), 0);
+
+      return Response.json({
+        ...base,
+        status: 'valida',
+        code: null,
+        proposal: {
+          count: proposal.proposals.length,
+          reused: proposal.skipped.filter((i) => i.reason === 'existente').length,
+          manual: proposal.skipped.filter((i) => i.reason === 'manual').length,
+        },
+        relations: {
+          total: relationsTotal,
+          cycles: [],
+          reciprocal,
+        },
+        regions_used: [...new Set(proposal.proposals.map((item) => item.region_index))]
+          .map((index) => ({
+            index,
+            shape: regions.intervention[index]?.shape || '',
+            points: (regions.intervention[index]?.points || []).length,
+          })),
+        components: proposal.proposals.map((item) => ({
+          element_key: item.element_key,
+          label: item.label,
+          element_type: item.element_type,
+          region_index: item.region_index,
+          appears_stage: item.appears_stage,
+          relations: (item.relations || []).map((r) => `${r.type}→${r.target_key}`),
+        })),
+        measurements: {
+          scale_source: scale?.source || 'sin_escala',
+          calibrated,
+          area_m2_available: calibrated,
+          note: calibrated
+            ? 'La escala está calibrada: las áreas en m² son verificables.'
+            : 'Sin calibración no se emiten medidas métricas: solo geometría normalizada.',
+        },
+        warnings,
+        note: 'Simulación: no se escribió ningún registro ni se consumió cuota.',
       });
     }
 

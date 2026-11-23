@@ -122,3 +122,75 @@ export function buildAutoProposal({
 
   return { proposals, skipped, ambiguities };
 }
+
+// Relaciones que imponen un orden o una jerarquía estricta. Solo estas pueden
+// formar un ciclo imposible de instanciar.
+export const ORDERING_RELATIONS = ["depende_de", "instala_antes_de", "retira_antes_de"];
+
+function relationEdges(proposals, relationTypes) {
+  const edges = new Map();
+  const keys = new Set();
+  asArray(proposals).forEach((proposal) => {
+    const from = String(proposal?.element_key || "").trim();
+    if (!from) return;
+    keys.add(from);
+    const targets = asArray(proposal?.relations)
+      .filter((relation) => relationTypes.includes(String(relation?.type || "")))
+      .map((relation) => String(relation?.target_key || "").trim())
+      .filter((target) => target && target !== from);
+    edges.set(from, [...(edges.get(from) || []), ...targets]);
+  });
+  return { edges, keys };
+}
+
+// Ciclos de orden entre los componentes de una propuesta. Puro: no consulta ni
+// escribe nada. Los destinos ajenos a la propuesta se ignoran.
+//
+// Solo mira relaciones de orden: un par recíproco como "el panel recubre el
+// bastidor" + "el bastidor soporta el panel" describe la misma unión física y
+// no es un ciclo. Se reporta aparte con findReciprocalPairs.
+export function findRelationCycles(proposals = [], relationTypes = ORDERING_RELATIONS) {
+  const { edges, keys } = relationEdges(proposals, relationTypes);
+  const state = new Map();
+  const cycles = new Set();
+
+  const walk = (node, path) => {
+    state.set(node, 1);
+    for (const next of edges.get(node) || []) {
+      if (!keys.has(next)) continue;
+      if (state.get(next) === 1) {
+        const start = path.indexOf(next);
+        cycles.add([...path.slice(start), next].join(" → "));
+        continue;
+      }
+      if (!state.get(next)) walk(next, [...path, next]);
+    }
+    state.set(node, 2);
+  };
+
+  [...keys].forEach((key) => {
+    if (!state.get(key)) walk(key, [key]);
+  });
+
+  return [...cycles];
+}
+
+// Pares que se referencian mutuamente con tipos distintos. No bloquean: son la
+// descripción de una misma unión desde los dos lados.
+export function findReciprocalPairs(proposals = []) {
+  const pairs = new Set();
+  asArray(proposals).forEach((proposal) => {
+    const from = String(proposal?.element_key || "").trim();
+    if (!from) return;
+    asArray(proposal?.relations).forEach((relation) => {
+      const target = String(relation?.target_key || "").trim();
+      if (!target || target === from) return;
+      const other = asArray(proposals).find((item) => String(item?.element_key || "").trim() === target);
+      const back = asArray(other?.relations).some(
+        (candidate) => String(candidate?.target_key || "").trim() === from,
+      );
+      if (back) pairs.add([from, target].sort().join(" ↔ "));
+    });
+  });
+  return [...pairs];
+}
