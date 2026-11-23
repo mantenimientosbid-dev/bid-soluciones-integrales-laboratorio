@@ -10,8 +10,9 @@ import {
 import { storePrivateImage } from '../../shared/visualEngine/result.js';
 import { checkGenerationQuota } from '../../shared/visualEngine/quota.js';
 import {
-  reserveGeneration, markCompleted, markFailed, markSent, markUnknownBilling,
+  reserveGeneration, markCompleted, markFailed, markSent, markUnknownBilling, markCancelled,
 } from '../../shared/visualEngine/usageBudget.js';
+import { evaluateStageGeneration } from '../../shared/visualEngine/generationPolicy.js';
 import { estimateCost } from '../../shared/visualEngine/replicate.js';
 
 // BID Visual Studio AI — etapas constructivas.
@@ -54,6 +55,30 @@ async function resolveAccess(base44, user, sessionId) {
 
   if (!allowed) return { error: 'Forbidden', status: 403 };
   return { session, project, obra };
+}
+
+// Contexto para la política compartida de generación: etapas reales, planes de
+// la secuencia, escena, sistema y plantillas que declaran dependencias.
+async function loadGenerationGuard(sr, sequence) {
+  const asRows = (rows) => (Array.isArray(rows) ? rows : (rows?.items || []));
+  const stages = asRows(await sr.entities.VisualStage
+    .filter({ stage_sequence_id: sequence.id }, { sort: 'stage_order', limit: 100 })
+    .catch(() => []));
+  const plans = asRows(await sr.entities.RenderPlan
+    .filter({ stage_sequence_id: sequence.id }, { limit: 200 })
+    .catch(() => []));
+  const scene = sequence.scene_id
+    ? await sr.entities.VisualScene.get(sequence.scene_id).catch(() => null)
+    : null;
+  const system = sequence.system_id
+    ? await sr.entities.ConstructionSystem.get(sequence.system_id).catch(() => null)
+    : null;
+  const templates = system
+    ? asRows(await sr.entities.ConstructionStageTemplate
+      .filter({ system_id: system.id, active: true }, { limit: 100 }).catch(() => []))
+    : asRows(await sr.entities.ConstructionStageTemplate
+      .filter({ system_key: sequence.system_key || '', active: true }, { limit: 100 }).catch(() => []));
+  return { stages, plans, scene, system, templates };
 }
 
 // Crea la secuencia y sus etapas a partir de las plantillas del sistema.
@@ -455,6 +480,25 @@ export default async function (req) {
       if (access.error) return Response.json({ error: access.error }, { status: access.status });
       const { session } = access;
 
+      // Política compartida: una etapa constructiva solo se genera si su
+      // planificación está vigente y sus dependencias están satisfechas. Se
+      // comprueba antes de reservar cuota.
+      const guard = evaluateStageGeneration({
+        stage,
+        sequence,
+        ...(await loadGenerationGuard(sr, sequence)),
+        access: { canGenerate: true },
+      });
+      if (!guard.ok) {
+        return Response.json({
+          error: guard.error,
+          code: guard.code,
+          detail: guard.detail,
+          mode: guard.mode,
+          dependencies: guard.dependencies,
+        }, { status: 409 });
+      }
+
       const engine = await loadEngineConfig(base44);
       if (!engine.enabled) {
         return Response.json({ error: 'El motor de IA visual está desactivado en Configuración.' }, { status: 503 });
@@ -561,6 +605,32 @@ export default async function (req) {
         started_at: startedAt,
         error_message: '',
       });
+
+      // Revalidación previa al envío: entre la reserva y este punto la escena o
+      // las dependencias pudieron cambiar. Si ya no procede, se libera la unidad
+      // reservada y la etapa vuelve a pendiente.
+      const recheck = evaluateStageGeneration({
+        stage: await sr.entities.VisualStage.get(stage.id).catch(() => stage),
+        sequence,
+        ...(await loadGenerationGuard(sr, sequence)),
+        access: { canGenerate: true },
+      });
+      if (!recheck.ok) {
+        await markCancelled(sr, usageEventId, {
+          reason: 'dejo_de_ser_vigente',
+          remoteStateKnown: true,
+        }).catch(() => null);
+        await sr.entities.VisualStage.update(stage.id, {
+          status: 'pendiente',
+          error_message: '',
+        }).catch(() => null);
+        return Response.json({
+          error: recheck.error,
+          code: recheck.code,
+          detail: recheck.detail,
+          dependencies: recheck.dependencies,
+        }, { status: 409 });
+      }
 
       const outcome = await submitJob({
         base44,

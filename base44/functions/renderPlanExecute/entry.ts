@@ -13,6 +13,7 @@ import {
 } from '../../shared/visualEngine/usageBudget.js';
 import { validatePlanDocument, RENDERPLAN_CONTRACT_VERSION } from '../../shared/renderEngine/contracts.js';
 import { capabilitiesFor } from '../../shared/renderEngine/capabilities.js';
+import { evaluatePlanExecution, resolveStageDependencies } from '../../shared/visualEngine/generationPolicy.js';
 
 // BID Construction Engine — ejecutor de RenderPlan.
 //
@@ -152,6 +153,35 @@ async function releaseReservation(sr, eventId, reason) {
   await markCancelled(sr, eventId, { reason, remoteStateKnown: true }).catch(() => null);
 }
 
+// Contexto de dependencias del plan: etapas reales de la secuencia, planes,
+// sistema y plantillas que declaran qué debe estar terminado antes.
+async function loadDependencyContext(sr, plan) {
+  const asRows = (rows) => (Array.isArray(rows) ? rows : (rows?.items || []));
+  const stages = asRows(await sr.entities.VisualStage
+    .filter({ stage_sequence_id: plan.stage_sequence_id }, { sort: 'stage_order', limit: 100 })
+    .catch(() => []));
+  const plans = asRows(await sr.entities.RenderPlan
+    .filter({ stage_sequence_id: plan.stage_sequence_id }, { limit: 200 })
+    .catch(() => []));
+  const sequence = await sr.entities.StageSequence.get(plan.stage_sequence_id).catch(() => null);
+  const system = sequence?.system_id
+    ? await sr.entities.ConstructionSystem.get(sequence.system_id).catch(() => null)
+    : null;
+  const templates = system
+    ? asRows(await sr.entities.ConstructionStageTemplate
+      .filter({ system_id: system.id, active: true }, { limit: 100 }).catch(() => []))
+    : asRows(await sr.entities.ConstructionStageTemplate
+      .filter({ system_key: sequence?.system_key || '', active: true }, { limit: 100 }).catch(() => []));
+  return {
+    sequence,
+    stages,
+    plans,
+    system,
+    templates,
+    stage: stages.find((row) => row.id === plan.stage_id) || null,
+  };
+}
+
 // Revalidación de último momento: relee el plan y su escena justo antes de
 // llamar al proveedor. Repite la verificación inicial cuando ya hay reclamo,
 // trabajo y cuota reservada, para que una carrera no envíe la instrucción de
@@ -194,6 +224,25 @@ async function revalidateBeforeSend(sr, plan, jobId) {
       };
     }
   }
+
+  // Dependencias: se releen las etapas reales justo antes de enviar.
+  const context = await loadDependencyContext(sr, current);
+  const dependencies = resolveStageDependencies({
+    stage: context.stage,
+    stages: context.stages,
+    templates: context.templates,
+    plans: context.plans,
+  });
+  if (dependencies.pending.length) {
+    return {
+      ok: false,
+      stale: false,
+      code: 'dependencia_pendiente',
+      error: 'Faltan etapas previas obligatorias antes del envío.',
+      detail: `Antes hay que terminar: ${dependencies.pending.map((row) => row.stage_key).join(', ')}.`,
+    };
+  }
+
   return { ok: true };
 }
 
@@ -475,6 +524,29 @@ export default async function (req) {
           detail: 'Compila una nueva revisión con la versión vigente del sistema.',
         }, { status: 409 });
       }
+    }
+
+    // 2.5 Dependencias: una etapa no se ejecuta si sus etapas previas
+    // obligatorias no están realmente terminadas. Se comprueba antes de
+    // reservar cuota y se repite justo antes del envío.
+    const dependencyContext = await loadDependencyContext(sr, plan);
+    const policyVerdict = evaluatePlanExecution({
+      plan,
+      plans: dependencyContext.plans,
+      stage: dependencyContext.stage || stage,
+      stages: dependencyContext.stages,
+      templates: dependencyContext.templates,
+      scene,
+      system: dependencyContext.system,
+      access: { canGenerate: true },
+    });
+    if (!policyVerdict.ok) {
+      return Response.json({
+        error: policyVerdict.error,
+        code: policyVerdict.code,
+        detail: policyVerdict.detail,
+        dependencies: policyVerdict.dependencies,
+      }, { status: 409 });
     }
 
     // 3. Operación y capacidades del proveedor.

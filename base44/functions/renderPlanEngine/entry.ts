@@ -13,6 +13,7 @@ import { summarizeBudget } from '../../shared/renderEngine/budget.js';
 import { qualityIndicators, stageConsistency } from '../../shared/renderEngine/quality.js';
 import { toPortablePlan, RENDERPLAN_CONTRACT_VERSION } from '../../shared/renderEngine/contracts.js';
 import { planValidityReport, supersessionUpdates } from '../../shared/renderEngine/validity.js';
+import { evaluatePlanExecution, evaluateStageGeneration } from '../../shared/visualEngine/generationPolicy.js';
 
 // BID Construction Engine — Fase 3: motor de planificación de renders.
 //
@@ -258,6 +259,49 @@ export default async function (req) {
         scene_id: context.scene?.id || '',
         sync_status: context.scene?.sync_status || '',
         ...report,
+        contract: RENDERPLAN_CONTRACT_VERSION,
+      });
+    }
+
+    // ── preflight: veredicto de generación (solo lectura) ──────────────────
+    // Aplica la misma política que las rutas reales, sin reservar cuota, sin
+    // crear trabajos y sin escribir nada.
+    if (action === 'preflight') {
+      const planId = String(body?.plan_id || '');
+      const stageId = String(body?.stage_id || '');
+      const plans = asList(await sr.entities.RenderPlan
+        .filter({ stage_sequence_id: sequence.id }, { sort: 'stage_order', limit: 200 })
+        .catch(() => []));
+      const base = {
+        stages,
+        plans,
+        templates: context.systemStages,
+        scene: context.scene,
+        system: context.system,
+        access: { canGenerate: true },
+      };
+
+      let result;
+      if (planId) {
+        const plan = plans.find((row) => row.id === planId) || null;
+        if (!plan) return Response.json({ error: 'El plan no pertenece a esta secuencia' }, { status: 404 });
+        result = evaluatePlanExecution({
+          plan,
+          stage: stages.find((row) => row.id === plan.stage_id) || null,
+          ...base,
+        });
+      } else {
+        const stage = stages.find((row) => row.id === stageId) || null;
+        if (!stage) return Response.json({ error: 'Falta la etapa o el plan' }, { status: 400 });
+        result = evaluateStageGeneration({ stage, sequence, ...base });
+      }
+
+      return Response.json({
+        ...result,
+        sequence_id: sequence.id,
+        scene_id: context.scene?.id || '',
+        scene_version: context.scene?.version || 0,
+        note: 'Veredicto de solo lectura: no se reservó cuota, no se creó ningún trabajo y no se llamó a ningún proveedor.',
         contract: RENDERPLAN_CONTRACT_VERSION,
       });
     }
