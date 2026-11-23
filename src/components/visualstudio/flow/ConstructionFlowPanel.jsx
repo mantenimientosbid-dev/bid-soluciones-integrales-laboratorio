@@ -23,7 +23,7 @@ const byOrder = (list) => (list || []).slice().sort((a, b) => Number(a.stage_ord
 export default function ConstructionFlowPanel({
   sessionId, session, activeImage, regions, finalVariant,
   instructions, materials, preserve, measurements,
-  sourceUrl, finalUrl, onCompare, onSaveRegions,
+  sourceUrl, finalUrl, onCompare, onSaveRegions, selectedIndex=-1, elementOpenRequest=0,
 }) {
   const queryClient = useQueryClient();
   const [systemKey, setSystemKey] = useState("");
@@ -551,11 +551,13 @@ export default function ConstructionFlowPanel({
         </>
       )}
 
-      <AdvancedSection allowed={canAdvanced}>
+      <AdvancedSection allowed={canAdvanced} openRequest={elementOpenRequest}>
         <SceneElementsPanel
           sessionId={sessionId}
           activeImage={activeImage}
           regions={regions}
+          selectedIndex={selectedIndex}
+          openRequest={elementOpenRequest}
         />
         <RenderPlanPanel
           sessionId={sessionId}

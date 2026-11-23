@@ -6,6 +6,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { useToast } from "@/components/ui/use-toast";
 import { ChevronLeft, Loader2, Save, AlertTriangle, CheckCircle2, ExternalLink, Layers } from "lucide-react";
 import CanvasEditor from "@/components/visualstudio/CanvasEditor";
+import ObjectPlacementToolbar from "@/components/visualstudio/ObjectPlacementToolbar";
+import {makeObjectRegion,isObjectRegion,transformObjectRegion} from "@/lib/visualObjectPlacement";
 import EditorToolbar from "@/components/visualstudio/EditorToolbar";
 import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
@@ -39,6 +41,14 @@ export default function VisualStudioSession() {
   const [regionType, setRegionType] = useState("remodelacion");
   const [regions, setRegions] = useState([]);
   const [selectedIndex, setSelectedIndex] = useState(-1);
+  const [elementOpenRequest,setElementOpenRequest]=useState(0);
+  const [configuringObject,setConfiguringObject]=useState(false);
+  const [canEditObjects,setCanEditObjects]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    base44.auth.me().then(user=>{if(active)setCanEditObjects(user?.role==="admin"||user?.role==="arquitecto")}).catch(()=>{if(active)setCanEditObjects(false)});
+    return ()=>{active=false};
+  },[]);
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
   const [activeImageId, setActiveImageId] = useState("");
@@ -150,6 +160,32 @@ export default function VisualStudioSession() {
       setSelectedIndex(-1);
     }
     setRegions(next);
+  };
+
+  const addObject = (key) => {
+    if(!activeImage)return;
+    applyRegions([...regions,makeObjectRegion(key)]);
+    setSelectedIndex(regions.length);
+    setTool("objeto");
+    applyRegionType("construccion");
+  };
+
+  const transformSelectedObject = (change) => {
+    if(!isObjectRegion(regions[selectedIndex]))return;
+    applyRegions(regions.map((r,i)=>i===selectedIndex?transformObjectRegion(r,change):r));
+    setSelectedIndex(selectedIndex);
+    setTool("objeto");
+  };
+
+  const configureSelectedObject = async () => {
+    if(!isObjectRegion(regions[selectedIndex]))return;
+    setConfiguringObject(true);
+    try {
+      await saveRegions();
+      setElementOpenRequest(n=>n+1);
+      window.setTimeout(()=>document.getElementById("bid-advanced-scene")?.scrollIntoView({behavior:"smooth",block:"start"}),150);
+    } catch(e) {setError(e?.message||"No se pudo guardar la zona.");}
+    finally {setConfiguringObject(false);}
   };
 
   const beginDrag = () => {
@@ -591,6 +627,13 @@ export default function VisualStudioSession() {
                   onChange={applyRegions}
                   onBeginDrag={beginDrag}
                 />
+                {canEditObjects && <ObjectPlacementToolbar
+                  selectedRegion={regions[selectedIndex]}
+                  onAdd={addObject}
+                  onTransform={transformSelectedObject}
+                  onConfigure={configureSelectedObject}
+                  configuring={configuringObject}
+                />}
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[11px] text-gray-500">
                     {regions.length} marca(s){savedAt ? ` · guardado ${savedAt}` : ""}
@@ -605,6 +648,7 @@ export default function VisualStudioSession() {
                   </button>
                 </div>
                 <EditorToolbar
+                  allowObjects={canEditObjects}
                   tool={tool}
                   setTool={setTool}
                   regionType={regionType}
@@ -699,6 +743,8 @@ export default function VisualStudioSession() {
               finalUrl={pickFile(fileMap, "variant", finalVariant?.id, finalVariant?.image_url)}
               onCompare={setCompare}
               onSaveRegions={saveRegions}
+              selectedIndex={selectedIndex}
+              elementOpenRequest={elementOpenRequest}
             />
 
             <ProgressPanel

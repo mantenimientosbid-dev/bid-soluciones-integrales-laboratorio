@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Minus, Plus, Maximize2, Check } from "lucide-react";
 import { drawRegions, regionAtPoint, translateRegion } from "@/lib/visualStudio";
+import {isObjectRegion,moveObjectRegion,transformObjectRegion,objectCenter,hitObjectHandle,drawObjectHandles} from "@/lib/visualObjectPlacement";
 
 // Lienzo interactivo del editor visual. Todas las regiones viven en coordenadas
 // normalizadas (0-1) sobre la imagen original, de modo que el zoom, el tamaño de
@@ -37,7 +38,8 @@ export default function CanvasEditor({
       draft: draft || polygonDraft,
       selectedIndex,
     });
-  }, [regions, draft, polygonPts, selectedIndex, size]);
+    if(tool==="objeto" && selectedIndex>=0)drawObjectHandles(ctx,regions[selectedIndex],size.w,size.h);
+  }, [regions, draft, polygonPts, selectedIndex, size, tool]);
 
   const handleImageLoad = (e) => {
     const img = e.target;
@@ -66,6 +68,24 @@ export default function CanvasEditor({
     if (!size.w) return;
     const p = pointFromEvent(e);
 
+    if (tool === "objeto") {
+      const selected=regions[selectedIndex];
+      const hit=selected&&hitObjectHandle(selected,p,canvasRef.current.clientWidth,canvasRef.current.clientHeight);
+      if(hit){
+        onBeginDrag?.();
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        dragRef.current={...hit,idx:selectedIndex,original:selected,start:p};
+        return;
+      }
+      const idx=regionAtPoint(regions,p);
+      onSelect(idx);
+      if(idx>=0 && isObjectRegion(regions[idx])){
+        onBeginDrag?.();
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        dragRef.current={mode:"object-move",idx,last:p};
+      }
+      return;
+    }
     if (tool === "mover") {
       dragRef.current = { mode: "pan", clientX: e.clientX, clientY: e.clientY, startPan: pan };
       return;
@@ -99,6 +119,26 @@ export default function CanvasEditor({
     if (!drag) return;
     const p = pointFromEvent(e);
 
+    if(drag.mode==="object-move"){
+      dragRef.current={...drag,last:p};
+      onChange(regions.map((r,i)=>i===drag.idx?moveObjectRegion(r,p.x-drag.last.x,p.y-drag.last.y):r),true);
+      return;
+    }
+    if(drag.mode==="object-resize"){
+      const c=objectCenter(drag.original);
+      const from=Math.hypot((drag.start.x-c.x)*size.w,(drag.start.y-c.y)*size.h);
+      const to=Math.hypot((p.x-c.x)*size.w,(p.y-c.y)*size.h);
+      const scale=from>0.001?to/from:1;
+      onChange(regions.map((r,i)=>i===drag.idx?transformObjectRegion(drag.original,{scaleX:scale,scaleY:scale}):r),true);
+      return;
+    }
+    if(drag.mode==="object-rotate"){
+      const c=objectCenter(drag.original);
+      const angle=(pt)=>Math.atan2((pt.y-c.y)*size.h,(pt.x-c.x)*size.w);
+      const degrees=(angle(p)-angle(drag.start))*180/Math.PI;
+      onChange(regions.map((r,i)=>i===drag.idx?transformObjectRegion(drag.original,{degrees}):r),true);
+      return;
+    }
     if (drag.mode === "pan") {
       setPan({
         x: drag.startPan.x + (e.clientX - drag.clientX),
@@ -172,7 +212,7 @@ export default function CanvasEditor({
             className="absolute inset-0 w-full h-full"
             style={{
               touchAction: "none",
-              cursor: tool === "mover" ? "grab" : tool === "borrar" ? "not-allowed" : "crosshair",
+              cursor: tool === "mover" ? "grab" : tool === "objeto" ? "move" : tool === "borrar" ? "not-allowed" : "crosshair",
             }}
           />
         </div>

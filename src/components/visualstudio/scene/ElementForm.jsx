@@ -30,14 +30,14 @@ const STATUS_UI = {
 // verificación; ninguna nace verificada. El borrador local es solo un respaldo:
 // al guardar, la fuente de verdad es el registro del backend.
 export default function ElementForm({
-  sessionId, regions = [], defaultRegion = 0, element = null, busy, onCancel, onSubmit, onSaved,
+  sessionId, regions = [], defaultRegion = 0, element = null, suggestedTypology="", busy, onCancel, onSubmit, onSaved,
 }) {
   const { code: envCode } = useDataEnvironment();
   const draftKey = envCode && envCode !== "unknown" && sessionId
     ? `bid:visual:element-draft:${envCode}:${sessionId}:${element?.id || "nuevo"}`
     : "";
 
-  const initialTypology = element?.typology_key || "";
+  const initialTypology = element?.typology_key || suggestedTypology || "";
   const [typologyKey, setTypologyKey] = useState(initialTypology);
   const [values, setValues] = useState(
     () => valuesFromElement(element, fieldsForTypology(initialTypology).fields),
@@ -47,8 +47,8 @@ export default function ElementForm({
       ? Number(element.technical_meta.region_index)
       : Math.max(0, defaultRegion),
   );
-  const [elementType, setElementType] = useState(element?.element_type || "muro");
-  const [label, setLabel] = useState(element?.label || "");
+  const [elementType, setElementType] = useState(element?.element_type || ELEMENT_TYPE_BY_TYPOLOGY[initialTypology] || "muro");
+  const [label, setLabel] = useState(element?.label || (suggestedTypology ? suggestedTypology.replaceAll("_"," ") : ""));
   const [system, setSystem] = useState(
     element?.system_key
       ? {

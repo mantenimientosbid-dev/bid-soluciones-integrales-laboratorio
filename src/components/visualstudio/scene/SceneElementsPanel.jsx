@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes, Plus } from "lucide-react";
 import { base44 } from "@/api/base44Client";
@@ -6,6 +6,7 @@ import ElementForm from "./ElementForm";
 import ElementRow from "./ElementRow";
 import SceneSyncDialog from "./SceneSyncDialog";
 import { MEASUREMENT_SOURCE_LABEL } from "@/lib/buildingElements";
+import {objectTypologyFromRegion} from "@/lib/visualObjectPlacement";
 
 const SYNC_LABEL = {
   sincronizada: "Sincronizada",
@@ -16,13 +17,14 @@ const SYNC_LABEL = {
 // Escena maestra de la sesión: elementos constructivos reales con su etapa de
 // aparición y de cierre. La escena se crea sola al guardar el primer elemento.
 // No genera imágenes: solo estructura los datos que después usará el motor.
-export default function SceneElementsPanel({ sessionId, activeImage, regions, selectedIndex }) {
+export default function SceneElementsPanel({ sessionId, activeImage, regions, selectedIndex=-1, openRequest=0 }) {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
+  useEffect(()=>{if(openRequest>0){setEditing(null);setAdding(true)}},[openRequest]);
 
   const { data: scenes = [] } = useQuery({
     queryKey: ["visual-scenes", sessionId],
@@ -182,6 +184,7 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
           sessionId={sessionId}
           regions={regions || []}
           defaultRegion={selectedIndex >= 0 ? selectedIndex : 0}
+          suggestedTypology={objectTypologyFromRegion(regions?.[selectedIndex])}
           element={editing}
           busy={!!busyId}
           onCancel={() => { setAdding(false); setEditing(null); }}
