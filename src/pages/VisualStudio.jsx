@@ -7,6 +7,7 @@ import { Plus, Layers, ChevronRight, Loader2, AlertTriangle, Sparkles } from "lu
 import { TYPE_LABEL } from "@/lib/visualStudio";
 import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 import useVisualViewport from "@/hooks/useVisualViewport";
+import EnvironmentBadge from "@/components/visualstudio/EnvironmentBadge";
 
 const STATUS_STYLE = {
   captura: { label: "Captura", bg: "#E5E7EB", color: "#374151" },
@@ -124,6 +125,7 @@ export default function VisualStudio() {
             <div>
               <h1 className="text-xl md:text-2xl font-extrabold text-gray-900 leading-none">BID Visual Studio AI</h1>
               <p className="text-xs md:text-sm text-gray-500 mt-1">Visualiza la intervención antes de contratarla</p>
+              <EnvironmentBadge className="mt-1.5" />
             </div>
           </div>
           <button

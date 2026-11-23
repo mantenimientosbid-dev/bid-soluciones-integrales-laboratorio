@@ -423,6 +423,27 @@ export default async function (req) {
       }
       if (system && system.status !== 'publicado') system = null;
 
+      // La elección de sistema es explícita: nunca se prepara con un sistema
+      // elegido por descarte. Sin sistema no hay escena ni elementos.
+      if (!system) {
+        return Response.json(
+          {
+            error: 'Elige un sistema constructivo publicado antes de preparar la escena.',
+            code: 'sistema_requerido',
+          },
+          { status: 400 },
+        );
+      }
+      if (system.is_test === true) {
+        return Response.json(
+          {
+            error: 'Ese sistema está marcado como prueba y no se usa en proyectos.',
+            code: 'sistema_de_prueba',
+          },
+          { status: 400 },
+        );
+      }
+
       const systemKey = String(system?.system_key || requestedKey);
       const templates = system
         ? asList(await sr.entities.ConstructionStageTemplate
@@ -432,11 +453,35 @@ export default async function (req) {
           .filter({ system_key: systemKey, active: true }, { sort: 'stage_order', limit: 100 })
           .catch(() => []));
 
-      const definitions = system
-        ? asList(await sr.entities.ConstructionSystemElement
-          .filter({ system_id: system.id }, { sort: 'element_key', limit: 300 })
-          .catch(() => []))
-        : [];
+      const definitions = asList(await sr.entities.ConstructionSystemElement
+        .filter({ system_id: system.id }, { sort: 'element_key', limit: 300 })
+        .catch(() => []));
+
+      // Sin etapas declaradas no hay proceso constructivo que preparar.
+      if (!templates.length) {
+        return Response.json(
+          {
+            error: 'El sistema elegido no declara etapas. Elige otro o define sus etapas en la biblioteca.',
+            code: 'sistema_sin_etapas',
+          },
+          { status: 400 },
+        );
+      }
+
+      // Sin elementos declarados no se crea una escena vacía en silencio: se
+      // avisa y se deja continuar solo con las etapas, que es el flujo heredado.
+      if (!definitions.length) {
+        return Response.json(
+          {
+            error: 'El sistema elegido no declara elementos: no se puede preparar una escena con componentes.',
+            code: 'sistema_sin_elementos',
+            system: { id: system.id, name: system.name, version: Number(system.version) || 1 },
+            stages_count: templates.length,
+            can_prepare_stages_only: true,
+          },
+          { status: 409 },
+        );
+      }
 
       const scene = await sceneForImage(sr, session.id, sourceImage.id);
       const siblings = scene ? await sceneElements(sr, scene.id) : [];

@@ -294,8 +294,23 @@ function budgetState(period, counted) {
 
 // Lectura ligera para mostrar la cuota en pantalla. Usa los contadores del
 // periodo (actualizados en cada reserva y liquidación) sin recontar eventos.
-export async function quotaSnapshot(sr) {
-  const period = await loadActivePeriod(sr, { create: true });
+export async function quotaSnapshot(sr, { create = true } = {}) {
+  const period = await loadActivePeriod(sr, { create });
+  // Con create:false un periodo inexistente se informa, no se crea.
+  if (!period) {
+    return {
+      period_key: '',
+      period_label: '',
+      max: null,
+      consumed: 0,
+      reserved: 0,
+      used: 0,
+      available: null,
+      paused: false,
+      paused_reason: '',
+      period_exists: false,
+    };
+  }
   const max = num(period?.max_generations, DEFAULT_MAX_GENERATIONS);
   const consumed = num(period?.consumed_generations);
   const reserved = num(period?.reserved_generations);
@@ -310,6 +325,7 @@ export async function quotaSnapshot(sr) {
     available: max > 0 ? Math.max(0, max - used) : null,
     paused: !!period?.paused,
     paused_reason: period?.paused_reason || '',
+    period_exists: true,
   };
 }
 

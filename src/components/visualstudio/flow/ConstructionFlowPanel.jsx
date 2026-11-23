@@ -11,6 +11,7 @@ import AdvancedSection from "./AdvancedSection";
 import { FLOW_STATUS } from "./labels";
 import { ensureStageSequence } from "@/lib/stageSequence";
 import { useRenderResume } from "@/hooks/useRenderResume";
+import EnvironmentBadge from "../EnvironmentBadge";
 
 const byOrder = (list) => (list || []).slice().sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
 
@@ -37,6 +38,7 @@ export default function ConstructionFlowPanel({
   const [generatePlans, setGeneratePlans] = useState([]);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [canAdvanced, setCanAdvanced] = useState(false);
+  const [noElements, setNoElements] = useState(false);
 
   useEffect(() => {
     base44.auth
@@ -62,12 +64,30 @@ export default function ConstructionFlowPanel({
         systemId: system.id,
         version: Number(system.version) || 1,
         stages: Number(system.stages_count) || 0,
+        elements: Number(system.elements_count) || 0,
       })),
     [library],
   );
 
-  const effectiveSystem = systemKey || systems[0]?.key || "";
-  const selectedSystem = systems.find((system) => system.key === effectiveSystem) || null;
+  // La elección es siempre explícita: nunca se toma el primer sistema de la
+  // lista. Se conserva la que el usuario ya había elegido para esta sesión.
+  const choiceKey = `bid:visual:system:${sessionId}`;
+  useEffect(() => {
+    if (!sessionId) return;
+    setSystemKey(window.localStorage.getItem(choiceKey) || "");
+  }, [sessionId]);
+
+  const chooseSystem = (key) => {
+    setSystemKey(key);
+    setProposal(null);
+    setPreview(null);
+    setNoElements(false);
+    if (sessionId) window.localStorage.setItem(choiceKey, key);
+  };
+
+  const selectedSystem = systems.find((system) => system.key === systemKey) || null;
+  // Elegido antes y ya no disponible: archivado, retirado o de prueba.
+  const chosenMissing = !!systemKey && !selectedSystem;
 
   const { data: sequences = [] } = useQuery({
     queryKey: ["stage-sequences", sessionId],
@@ -162,7 +182,7 @@ export default function ConstructionFlowPanel({
     action: "auto_prepare",
     session_id: sessionId,
     source_image_id: activeImage?.id || "",
-    system_key: effectiveSystem,
+    system_key: selectedSystem?.key || "",
     system_id: selectedSystem?.systemId || "",
   });
 
@@ -190,6 +210,17 @@ export default function ConstructionFlowPanel({
   const handlePreview = async () => {
     setError("");
     setNotice("");
+    if (!selectedSystem) {
+      setError("Elige un sistema constructivo para revisar la escena.");
+      return;
+    }
+    if (selectedSystem.elements === 0) {
+      // Sin elementos no se crea una escena vacía: solo se ofrecen sus etapas.
+      setProposal(null);
+      setNoElements(true);
+      return;
+    }
+    setNoElements(false);
     setBusy("preview");
     try {
       await onSaveRegions?.();
@@ -210,10 +241,15 @@ export default function ConstructionFlowPanel({
     setNotice("");
     setBusy("prepare");
     try {
-      const res = await base44.functions.invoke("visualSceneEngine", { ...preparePayload(), confirm: true });
-      const data = res?.data ?? res;
-      if (data?.error) throw new Error(data.detail || data.error);
-      setProposal(data);
+      // Con un sistema sin elementos no se prepara escena: solo sus etapas.
+      const stagesOnly = !selectedSystem || selectedSystem.elements === 0;
+      let data = null;
+      if (!stagesOnly) {
+        const res = await base44.functions.invoke("visualSceneEngine", { ...preparePayload(), confirm: true });
+        data = res?.data ?? res;
+        if (data?.error) throw new Error(data.detail || data.error);
+        setProposal(data);
+      }
 
       let seqId = sequenceId;
       let created = [];
@@ -224,7 +260,7 @@ export default function ConstructionFlowPanel({
           activeImage,
           regions,
           finalVariant,
-          systemKey: effectiveSystem,
+          systemKey: selectedSystem?.key || "",
           systemId: selectedSystem?.systemId || "",
           instructions,
           materials,
@@ -244,7 +280,10 @@ export default function ConstructionFlowPanel({
       queryClient.invalidateQueries({ queryKey: ["scene-elements"] });
       queryClient.invalidateQueries({ queryKey: ["scene-states"] });
 
-      setNotice(data.note || "Etapas preparadas. No se generó ninguna imagen.");
+      setNoElements(false);
+      setNotice(stagesOnly
+        ? "Etapas preparadas sin escena: el sistema no declara elementos. No se generó ninguna imagen."
+        : (data?.note || "Etapas preparadas. No se generó ninguna imagen."));
       const ids = (created.length ? created : allStages).map((stage) => stage.id);
       await compile(seqId, ids);
     } catch (e) {
@@ -339,21 +378,41 @@ export default function ConstructionFlowPanel({
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Sistema constructivo</p>
               <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => chooseSystem("")}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-dashed ${!systemKey ? "bg-[#F8FAFC] text-gray-700 border-gray-400" : "bg-white text-gray-400 border-gray-200"}`}
+                >
+                  Elegir sistema
+                </button>
                 {systems.map((system) => {
-                  const active = system.key === effectiveSystem;
+                  const active = system.key === systemKey;
                   return (
                     <button
                       key={system.key}
                       type="button"
-                      onClick={() => { setSystemKey(system.key); setProposal(null); setPreview(null); }}
+                      onClick={() => chooseSystem(system.key)}
                       className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${active ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}
                     >
                       {system.label}
                       <span className="ml-1 opacity-70">({system.stages})</span>
+                      {system.elements === 0 && (
+                        <span className={`ml-1 ${active ? "text-amber-200" : "text-amber-700"}`}>· sin elementos</span>
+                      )}
                     </button>
                   );
                 })}
               </div>
+              {!systemKey && (
+                <p className="text-[10px] leading-snug text-gray-600 mt-1.5">
+                  Elige un sistema constructivo. No se preselecciona ninguno: el proceso depende del sistema y de sus elementos.
+                </p>
+              )}
+              {chosenMissing && (
+                <p className="text-[10px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-1.5">
+                  El sistema que habías elegido ya no está disponible (archivado, retirado o de prueba). Elige otro.
+                </p>
+              )}
             </div>
           )}
 
@@ -361,7 +420,7 @@ export default function ConstructionFlowPanel({
             <button
               type="button"
               onClick={handlePreview}
-              disabled={!!busy || !systems.length}
+              disabled={!!busy || !systems.length || !selectedSystem}
               className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold text-white disabled:opacity-50"
               style={{ backgroundColor: "#013144" }}
             >
@@ -409,6 +468,27 @@ export default function ConstructionFlowPanel({
                 {proposalCount ? "Preparar etapas" : "Continuar con la escena actual"}
               </button>
               <p className="text-[9px] text-gray-500">Preparar no genera imágenes ni consume generaciones.</p>
+            </div>
+          )}
+
+          {noElements && selectedSystem && !proposal && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 space-y-1.5">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Sistema sin elementos</p>
+              <p className="text-[10px] leading-snug text-amber-900">
+                {selectedSystem.label} declara {selectedSystem.stages} etapa(s) pero ningún elemento, así que no se puede
+                preparar una escena con componentes. No se creó nada. Puedes preparar solo sus etapas o elegir otro sistema.
+              </p>
+              <button
+                type="button"
+                onClick={handleConfirm}
+                disabled={!!busy}
+                className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-50"
+                style={{ backgroundColor: "#B45309" }}
+              >
+                {busy === "prepare" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                Preparar solo las etapas
+              </button>
+              <p className="text-[9px] text-amber-800">No genera imágenes ni consume generaciones.</p>
             </div>
           )}
 

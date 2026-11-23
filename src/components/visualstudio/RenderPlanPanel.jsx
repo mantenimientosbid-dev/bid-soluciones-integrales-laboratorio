@@ -7,6 +7,7 @@ import { base44 } from "@/api/base44Client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import RenderPlanDiagnostics from "./RenderPlanDiagnostics";
 import ExecutePlanDialog from "./ExecutePlanDialog";
+import EnvironmentBadge from "./EnvironmentBadge";
 
 // Panel de generación por RenderPlan.
 //
@@ -73,6 +74,25 @@ export default function RenderPlanPanel({
     enabled: !!sessionId,
   });
   const sequence = (sequences || [])[0] || null;
+
+  // La escena se consulta por sí misma: su existencia no depende de que exista
+  // un plan. Un plan puede no estar calculado y la escena ya existir.
+  const { data: sceneRows = [] } = useQuery({
+    queryKey: ["visual-scenes", sessionId],
+    queryFn: () => base44.entities.VisualScene.filter({ visual_session_id: sessionId }, "-created_date"),
+    enabled: !!sessionId,
+  });
+  const sceneRow = useMemo(() => {
+    const list = sceneRows || [];
+    const forImage = activeImage ? list.filter((s) => s.source_image_id === activeImage.id) : [];
+    return forImage[0] || list[0] || null;
+  }, [sceneRows, activeImage]);
+
+  const { data: sceneElementRows = [] } = useQuery({
+    queryKey: ["scene-elements", sceneRow?.id],
+    queryFn: () => base44.entities.BuildingElement.filter({ visual_scene_id: sceneRow.id, is_deleted: { $ne: true } }, "created_date"),
+    enabled: !!sceneRow?.id,
+  });
 
   const { data: stages = [] } = useQuery({
     queryKey: ["visual-stages", sequence?.id],
@@ -216,9 +236,25 @@ export default function RenderPlanPanel({
     }
   };
 
-  const scene = planData?.scene || preview?.scene || null;
-  const system = planData?.system || preview?.system || null;
   const outdated = plans.filter((plan) => plan.execution_status === "desactualizado").length;
+  // La escena real manda: se distingue "sin escena" de "escena sin elementos" y
+  // de "escena sin plan". El plan solo añade el estado del cálculo.
+  const planScene = planData?.scene || preview?.scene || null;
+  const sceneElementCount = (sceneElementRows || []).length;
+  const sceneInfo = !sceneRow
+    ? { label: "sin escena creada", detail: "Todavía no se preparó la escena de esta sesión." }
+    : sceneElementCount === 0
+      ? { label: `v${Number(sceneRow.version) || 1} · sin elementos`, detail: "La escena existe pero no tiene componentes." }
+      : { label: `v${Number(sceneRow.version) || 1} · ${sceneElementCount} elemento(s)`, detail: "" };
+  const planInfo = plans.length
+    ? `${plans.length} plan(es)${outdated ? ` · ${outdated} desactualizado(s)` : ""}`
+    : "sin plan calculado";
+  const scenePlanLink = sceneRow && !plans.length
+    ? "Escena sin plan calculado"
+    : planScene ? "Escena vinculada a un plan" : "";
+  const systemInfo = sequence?.system_id
+    ? `${sequence.system_label || sequence.system_key || "Sistema"}${sequence.system_version ? ` · v${sequence.system_version}` : ""}`
+    : "biblioteca heredada";
 
   if (!sequence) {
     return (
@@ -247,22 +283,29 @@ export default function RenderPlanPanel({
       <div className="grid grid-cols-2 gap-1.5 text-[10px]">
         <div className="rounded-lg bg-[#F8FAFC] border border-gray-200 p-2">
           <p className="font-bold text-gray-500 uppercase tracking-wider text-[9px]">Escena</p>
-          <p className="text-gray-800">{scene ? `v${scene.version} · ${scene.elements} elementos` : "sin escena"}</p>
-          {scene?.sync_status && <p className="text-gray-500">Sincronización: {scene.sync_status}</p>}
+          <p className="text-gray-800">{sceneInfo.label}</p>
+          {sceneRow?.sync_status && <p className="text-gray-500">Sincronización: {sceneRow.sync_status}</p>}
+          {sceneInfo.detail && <p className="text-gray-500 leading-snug">{sceneInfo.detail}</p>}
+          {scenePlanLink && <p className="text-gray-500 leading-snug">{scenePlanLink}</p>}
         </div>
         <div className="rounded-lg bg-[#F8FAFC] border border-gray-200 p-2">
           <p className="font-bold text-gray-500 uppercase tracking-wider text-[9px]">Sistema</p>
-          <p className="text-gray-800">
-            {system ? `${system.name} · v${system.version}` : "biblioteca heredada"}
-          </p>
-          <p className="text-gray-500">{plans.length} plan(es){outdated ? ` · ${outdated} desactualizado(s)` : ""}</p>
+          <p className="text-gray-800">{systemInfo}</p>
+          <p className="text-gray-500">{planInfo}</p>
         </div>
       </div>
 
       {quota && (
         <p className="text-[10px] text-gray-600">
-          Cuota del mes: <strong>{quota.used}</strong> de <strong>{quota.max}</strong>
-          {quota.available === null ? " · sin tope" : ` · ${quota.available} disponible(s)`}
+          {quota.period_exists === false ? (
+            <>Cuota del mes: <strong>sin periodo abierto</strong></>
+          ) : (
+            <>
+              Cuota del mes: <strong>{quota.used}</strong> de <strong>{quota.max}</strong>
+              {quota.available === null ? " · sin tope" : ` · ${quota.available} disponible(s)`}
+            </>
+          )}
+          <EnvironmentBadge className="ml-1 align-middle" />
           {quota.paused ? " · generación pausada" : ""}
         </p>
       )}

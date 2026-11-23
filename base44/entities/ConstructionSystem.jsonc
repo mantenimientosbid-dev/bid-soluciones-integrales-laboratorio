@@ -38,6 +38,11 @@
       "default": "borrador",
       "description": "borrador = editable \u00b7 publicado = inmutable, usado por proyectos nuevos \u00b7 archivado = no se ofrece."
     },
+    "is_test": {
+      "type": "boolean",
+      "default": false,
+      "description": "Sistema de prueba o fixture. Se excluye de la selecci\u00f3n operativa de Visual Studio y solo se consulta desde herramientas administrativas. No se reconoce por el nombre."
+    },
     "based_on_id": {
       "type": "string",
       "description": "Versi\u00f3n anterior de la que parte esta versi\u00f3n."

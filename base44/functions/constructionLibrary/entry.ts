@@ -124,7 +124,12 @@ export default async function (req) {
       const rows = await sr.entities.ConstructionSystem
         .filter({}, { sort: '-created_date', limit: 200 })
         .catch(() => []);
-      const systems = asList(rows);
+      const allSystems = asList(rows);
+      // Un sistema de prueba (is_test) nunca entra a la selección operativa:
+      // solo se devuelve aparte, y solo a quien administra la biblioteca.
+      const includeTest = body?.include_test === true && profile.isAdmin;
+      const systems = includeTest ? allSystems : allSystems.filter((s) => s.is_test !== true);
+      const testSystems = includeTest ? [] : allSystems.filter((s) => s.is_test === true);
 
       const legacyRows = await sr.entities.ConstructionStageTemplate
         .filter({ active: true }, { sort: 'stage_order', limit: 300 })
@@ -159,6 +164,15 @@ export default async function (req) {
               : null,
           };
         }),
+        test_systems: testSystems.map((s) => ({
+          id: s.id,
+          name: s.name,
+          system_key: s.system_key,
+          version: Number(s.version) || 1,
+          status: s.status,
+          stages_count: Number(s.stages_count) || 0,
+          elements_count: Number(s.elements_count) || 0,
+        })),
         can_manage: profile.isAdmin,
       });
     }

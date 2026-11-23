@@ -176,8 +176,17 @@ export default async function (req) {
     }
 
     if (action === 'quota') {
-      const quota = await quotaSnapshot(sr);
-      return Response.json({ quota });
+      // Consultar la cuota NO crea el periodo: si no existe, se informa así.
+      const quota = await quotaSnapshot(sr, { create: false });
+      // Entorno real de datos, según la cabecera que envía la plataforma en la
+      // petición. No se deduce del dominio ni de un texto fijo.
+      const dataEnv = String(req.headers.get('X-Data-Env') || '').toLowerCase();
+      const environment = dataEnv === 'dev'
+        ? { code: 'test', label: 'TEST', verified: true }
+        : dataEnv === 'prod'
+          ? { code: 'production', label: 'PRODUCCIÓN', verified: true }
+          : { code: 'unknown', label: 'Entorno no verificado', verified: false };
+      return Response.json({ quota, environment });
     }
 
     const planId = String(body?.plan_id || '');
