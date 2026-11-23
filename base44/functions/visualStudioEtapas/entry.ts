@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { buildStagePrompt } from '../../shared/visualStudioStagePrompt.js';
+import { resolveStageStates } from '../../shared/sceneEngine/states.js';
 import {
   loadAccessProfile, canAccessVisual, signVisualFile, sanitizeMessage,
 } from '../../shared/visualStudioAccess.js';
@@ -53,6 +54,104 @@ async function resolveAccess(base44, user, sessionId) {
 
   if (!allowed) return { error: 'Forbidden', status: 403 };
   return { session, project, obra };
+}
+
+// Crea la secuencia y sus etapas a partir de las plantillas del sistema.
+//
+// Un solo camino para el flujo comercial (plan) y la planificación de prueba
+// (plan_test). Con reuseExisting solo reutiliza una secuencia equivalente de la
+// misma sesión, sistema y versión, y completa las etapas que falten. No llama a
+// ningún proveedor: no genera imágenes ni consume cuota.
+async function ensureSequenceWithStages({
+  base44, sr, user, session, librarySystem, systemKey, ordered, variant, payload, scene, reuseExisting,
+}) {
+  const stagePayload = (tpl, index, sequenceId) => ({
+    stage_sequence_id: sequenceId,
+    visual_session_id: session.id,
+    visual_project_id: session.visual_project_id || '',
+    visual_variant_id: variant?.id || '',
+    client_email: session.client_email || '',
+    system_key: systemKey,
+    system_label: tpl.system_label || systemKey,
+    stage_key: tpl.stage_key || '',
+    stage_name: tpl.stage_name,
+    stage_description: tpl.stage_description || '',
+    stage_order: Number(tpl.stage_order) || index + 1,
+    operation: STAGE_OPERATIONS.includes(tpl.operation) ? tpl.operation : 'construct',
+    status: 'pendiente',
+    created_by_name: user.full_name || user.email,
+  });
+
+  if (reuseExisting) {
+    const rows = await sr.entities.StageSequence
+      .filter({
+        visual_session_id: session.id,
+        system_id: librarySystem?.id || '',
+        system_version: librarySystem ? Number(librarySystem.version) || 1 : 0,
+      }, { sort: '-created_date', limit: 5 })
+      .catch(() => []);
+    const existing = (Array.isArray(rows) ? rows : rows?.items || [])[0] || null;
+
+    if (existing) {
+      const current = await sr.entities.VisualStage
+        .filter({ stage_sequence_id: existing.id }, { sort: 'stage_order', limit: 100 })
+        .catch(() => []);
+      const list = Array.isArray(current) ? current : current?.items || [];
+      const known = new Set(list.map((stage) => String(stage.stage_key || '')));
+      const added = [];
+      for (const [index, tpl] of ordered.entries()) {
+        const key = String(tpl.stage_key || '');
+        if (key && known.has(key)) continue;
+        added.push(await base44.entities.VisualStage.create(stagePayload(tpl, index, existing.id)));
+      }
+      return {
+        sequence: existing,
+        stages: [...list, ...added].sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0)),
+        reused: true,
+        created_stages: added.length,
+      };
+    }
+  }
+
+  const sequence = await base44.entities.StageSequence.create({
+    visual_session_id: session.id,
+    visual_project_id: session.visual_project_id || '',
+    visual_variant_id: variant?.id || '',
+    scene_id: scene?.id || '',
+    system_id: librarySystem?.id || '',
+    system_version: librarySystem ? Number(librarySystem.version) || 1 : 0,
+    client_email: session.client_email || '',
+    system_key: systemKey,
+    system_label: ordered[0].system_label || systemKey,
+    mode: 'final_stages',
+    stages_total: ordered.length,
+    stages_completed: 0,
+    status: 'pendiente',
+    instructions: String(payload?.instructions || '').trim(),
+    materials: Array.isArray(payload?.materials) ? payload.materials : [],
+    preserve_items: Array.isArray(payload?.preserve) ? payload.preserve : [],
+    measurements: payload?.measurements || {},
+    source_image_id: payload?.source_image_id || session.active_source_image_id || '',
+    mask_uri: payload?.mask_uri || '',
+    mask_width: Number(payload?.mask_width) || 0,
+    mask_height: Number(payload?.mask_height) || 0,
+    zone: payload?.zone || session.zone_name || '',
+    created_by_name: user.full_name || user.email,
+  });
+
+  const stages = [];
+  for (const [index, tpl] of ordered.entries()) {
+    stages.push(await base44.entities.VisualStage.create(stagePayload(tpl, index, sequence.id)));
+  }
+
+  await sr.entities.StageSequence.update(sequence.id, { status: 'en_proceso' });
+
+  return {
+    sequence: { ...sequence, status: 'en_proceso' },
+    stages,
+    reused: false,
+    created_stages: stages.length,
+  };
 }
 
 async function refreshSequence(sr, sequenceId) {
@@ -140,59 +239,197 @@ export default async function (req) {
         .catch(() => []);
       const scene = (Array.isArray(sceneRows) ? sceneRows : sceneRows?.items || [])[0] || null;
 
-      const sequence = await base44.entities.StageSequence.create({
-        visual_session_id: session.id,
-        visual_project_id: session.visual_project_id || '',
-        visual_variant_id: variant.id,
-        scene_id: scene?.id || '',
-        system_id: librarySystem?.id || '',
-        system_version: librarySystem ? Number(librarySystem.version) || 1 : 0,
-        client_email: session.client_email || '',
-        system_key: systemKey,
-        system_label: ordered[0].system_label || systemKey,
-        mode: 'final_stages',
-        stages_total: ordered.length,
-        stages_completed: 0,
-        status: 'pendiente',
-        instructions: String(body?.instructions || '').trim(),
-        materials: Array.isArray(body?.materials) ? body.materials : [],
-        preserve_items: Array.isArray(body?.preserve) ? body.preserve : [],
-        measurements: body?.measurements || {},
-        source_image_id: body?.source_image_id || session.active_source_image_id || '',
-        mask_uri: body?.mask_uri || '',
-        mask_width: Number(body?.mask_width) || 0,
-        mask_height: Number(body?.mask_height) || 0,
-        zone: body?.zone || session.zone_name || '',
-        created_by_name: user.full_name || user.email,
+      const prepared = await ensureSequenceWithStages({
+        base44, sr, user, session, librarySystem, systemKey, ordered, variant,
+        payload: body, scene, reuseExisting: false,
       });
 
-      const stages = [];
-      for (const tpl of ordered) {
-        const stage = await base44.entities.VisualStage.create({
-          stage_sequence_id: sequence.id,
-          visual_session_id: session.id,
-          visual_project_id: session.visual_project_id || '',
-          visual_variant_id: variant.id,
-          client_email: session.client_email || '',
-          system_key: systemKey,
-          system_label: tpl.system_label || systemKey,
-          stage_key: tpl.stage_key || '',
-          stage_name: tpl.stage_name,
-          stage_description: tpl.stage_description || '',
-          stage_order: Number(tpl.stage_order) || stages.length + 1,
-          operation: STAGE_OPERATIONS.includes(tpl.operation) ? tpl.operation : 'construct',
-          status: 'pendiente',
-          created_by_name: user.full_name || user.email,
-        });
-        stages.push(stage);
+      return Response.json({
+        sequence: prepared.sequence,
+        stages: prepared.stages,
+        project_id: project?.id || '',
+      });
+    }
+
+    // ── plan_test: planificación constructiva sin generación ────────────────
+    //
+    // Crea o reutiliza la secuencia y sus etapas a partir de las plantillas del
+    // sistema de prueba. No requiere una variante generada, no llama a ningún
+    // proveedor, no crea imágenes, no inicia trabajos y no reserva ni consume
+    // cuota. El flujo comercial (plan) no se modifica: sigue exigiendo variante.
+    // Solo administradores, solo entorno Test verificado y con confirmación.
+    if (action === 'plan_test') {
+      const dataEnv = String(req.headers.get('X-Data-Env') || '').toLowerCase();
+      const environment = dataEnv === 'dev'
+        ? { code: 'test', label: 'TEST', verified: true }
+        : dataEnv === 'prod'
+          ? { code: 'production', label: 'PRODUCCIÓN', verified: true }
+          : { code: 'unknown', label: 'Entorno no verificado', verified: false };
+
+      if (environment.code !== 'test') {
+        return Response.json(
+          { error: 'La planificación de prueba solo se permite en Test.', code: 'planificacion_solo_test', environment },
+          { status: 403 },
+        );
+      }
+      if (user?.role !== 'admin') {
+        return Response.json(
+          {
+            error: 'Solo un administrador puede ejecutar la planificación de prueba.',
+            code: 'planificacion_solo_admin',
+            environment,
+          },
+          { status: 403 },
+        );
+      }
+      if (body?.confirm !== true) {
+        return Response.json(
+          {
+            error: 'La planificación de prueba exige confirmación explícita.',
+            code: 'confirmacion_requerida',
+            environment,
+          },
+          { status: 400 },
+        );
       }
 
-      await sr.entities.StageSequence.update(sequence.id, { status: 'en_proceso' });
+      const access = await resolveAccess(base44, user, body?.session_id || '');
+      if (access.error) return Response.json({ error: access.error }, { status: access.status });
+      const { session } = access;
+
+      const systemId = String(body?.system_id || '');
+      if (!systemId) {
+        return Response.json({ error: 'Indica el sistema de prueba', code: 'sistema_requerido' }, { status: 400 });
+      }
+      const librarySystem = await sr.entities.ConstructionSystem.get(systemId).catch(() => null);
+      if (!librarySystem) {
+        return Response.json({ error: 'Sistema no encontrado' }, { status: 404 });
+      }
+      if (librarySystem.is_test !== true) {
+        return Response.json(
+          {
+            error: 'Esta planificación solo admite sistemas marcados como prueba. El flujo comercial es plan.',
+            code: 'sistema_no_es_prueba',
+          },
+          { status: 400 },
+        );
+      }
+      if (librarySystem.status !== 'publicado') {
+        return Response.json(
+          { error: 'El sistema de prueba debe estar publicado para planificar.', code: 'sistema_requerido' },
+          { status: 400 },
+        );
+      }
+
+      const systemKey = String(librarySystem.system_key || '');
+      const templates = await sr.entities.ConstructionStageTemplate
+        .filter({ system_id: librarySystem.id, active: true })
+        .catch(() => []);
+      const ordered = (Array.isArray(templates) ? templates : templates?.items || [])
+        .sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
+      if (!ordered.length) {
+        return Response.json({ error: 'El sistema de prueba no declara etapas', code: 'sistema_sin_etapas' }, { status: 400 });
+      }
+
+      // Dependencias: toda etapa requerida debe existir y ejecutarse antes.
+      const orderByKey = new Map(ordered.map((tpl) => [String(tpl.stage_key || ''), Number(tpl.stage_order) || 0]));
+      const dependencyErrors = [];
+      ordered.forEach((tpl) => {
+        (Array.isArray(tpl.requires) ? tpl.requires : []).forEach((requiredKey) => {
+          const requiredOrder = orderByKey.get(String(requiredKey));
+          if (!requiredOrder) {
+            dependencyErrors.push(`${tpl.stage_name} requiere "${requiredKey}", que no existe en el sistema.`);
+          } else if (requiredOrder >= (Number(tpl.stage_order) || 0)) {
+            dependencyErrors.push(`${tpl.stage_name} requiere "${requiredKey}", que no se ejecuta antes.`);
+          }
+        });
+      });
+      if (dependencyErrors.length) {
+        return Response.json(
+          { error: 'Las dependencias entre etapas no son válidas', code: 'dependencias_invalidas', detail: dependencyErrors },
+          { status: 400 },
+        );
+      }
+
+      const sceneRows = await sr.entities.VisualScene
+        .filter({ visual_session_id: session.id }, { sort: '-created_date', limit: 1 })
+        .catch(() => []);
+      const scene = (Array.isArray(sceneRows) ? sceneRows : sceneRows?.items || [])[0] || null;
+      if (!scene) {
+        return Response.json(
+          { error: 'Prepara primero la escena constructiva: sin escena no hay nada que planificar.', code: 'escena_requerida' },
+          { status: 409 },
+        );
+      }
+      const elementRows = await sr.entities.BuildingElement
+        .filter({ visual_scene_id: scene.id }, { limit: 200 })
+        .catch(() => []);
+      const elements = (Array.isArray(elementRows) ? elementRows : elementRows?.items || []).filter((e) => !e.is_deleted);
+
+      const prepared = await ensureSequenceWithStages({
+        base44, sr, user, session, librarySystem, systemKey, ordered, variant: null,
+        payload: body, scene, reuseExisting: true,
+      });
+
+      const stageStates = resolveStageStates(elements, prepared.stages);
+
+      await sr.entities.OpAuditLog.create({
+        entity: 'StageSequence',
+        entity_id: prepared.sequence.id,
+        action: prepared.reused ? 'update' : 'create',
+        field: 'plan_test',
+        old_value: '',
+        new_value: String(prepared.stages.length),
+        actor: user.full_name || user.email || '',
+        timestamp: new Date().toISOString(),
+        description: `Planificación de prueba ${systemKey} v${Number(librarySystem.version) || 1} · ${prepared.reused ? 'secuencia reutilizada' : 'secuencia creada'} · ${prepared.created_stages} etapa(s) creadas`,
+      }).catch(() => {});
 
       return Response.json({
-        sequence: { ...sequence, status: 'en_proceso' },
-        stages,
-        project_id: project?.id || '',
+        planned: true,
+        environment,
+        system: {
+          id: librarySystem.id,
+          key: systemKey,
+          name: librarySystem.name,
+          version: Number(librarySystem.version) || 1,
+          is_test: true,
+        },
+        scene: {
+          id: scene.id,
+          version: Number(scene.version) || 1,
+          elements: elements.length,
+        },
+        sequence: {
+          id: prepared.sequence.id,
+          status: prepared.sequence.status,
+          stages_total: prepared.sequence.stages_total,
+          reused: prepared.reused,
+        },
+        stages: prepared.stages.map((stage) => ({
+          id: stage.id,
+          key: stage.stage_key,
+          name: stage.stage_name,
+          order: stage.stage_order,
+          operation: stage.operation,
+          status: stage.status,
+        })),
+        dependencies: ordered.map((tpl) => ({
+          stage_key: tpl.stage_key,
+          requires: Array.isArray(tpl.requires) ? tpl.requires : [],
+        })),
+        stage_states: stageStates.map((state) => ({
+          stage_order: state.stage_order,
+          stage_key: state.stage_key,
+          stage_name: state.stage_name,
+          present: (state.present || []).map((item) => item.key || item.id),
+          visible: (state.visible || []).map((item) => item.key || item.id),
+          appearing: state.appearing || [],
+          hidden: (state.hidden || []).map((item) => item.key || item.id),
+          retired: state.retired || [],
+        })),
+        created_stages: prepared.created_stages,
+        note: 'Planificación sin generación: no se creó ninguna imagen, no se inició ningún trabajo y no se reservó ni consumió cuota.',
       });
     }
 
