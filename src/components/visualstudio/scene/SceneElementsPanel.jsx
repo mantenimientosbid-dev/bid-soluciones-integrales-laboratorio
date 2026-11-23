@@ -186,6 +186,7 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
           defaultRegion={selectedIndex >= 0 ? selectedIndex : 0}
           suggestedTypology={objectTypologyFromRegion(regions?.[selectedIndex])}
           element={editing}
+          key={editing?.id || `nuevo:${openRequest}`}
           busy={!!busyId}
           onCancel={() => { setAdding(false); setEditing(null); }}
           onSubmit={saveElement}

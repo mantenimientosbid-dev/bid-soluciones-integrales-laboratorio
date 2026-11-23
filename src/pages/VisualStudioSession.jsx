@@ -13,7 +13,6 @@ import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
 import VariantsPanel from "@/components/visualstudio/VariantsPanel";
 import ConstructionFlowPanel from "@/components/visualstudio/flow/ConstructionFlowPanel";
-import ConfiguradorConstructivo from "@/components/visualstudio/configurador/ConfiguradorConstructivo";
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
 import {
@@ -163,7 +162,7 @@ export default function VisualStudioSession() {
   };
 
   const addObject = (key) => {
-    if(!activeImage)return;
+    if(!activeImage || !canEditObjects)return;
     applyRegions([...regions,makeObjectRegion(key)]);
     setSelectedIndex(regions.length);
     setTool("objeto");
@@ -171,14 +170,14 @@ export default function VisualStudioSession() {
   };
 
   const transformSelectedObject = (change) => {
-    if(!isObjectRegion(regions[selectedIndex]))return;
+    if(!canEditObjects || !isObjectRegion(regions[selectedIndex]))return;
     applyRegions(regions.map((r,i)=>i===selectedIndex?transformObjectRegion(r,change):r));
     setSelectedIndex(selectedIndex);
     setTool("objeto");
   };
 
   const configureSelectedObject = async () => {
-    if(!isObjectRegion(regions[selectedIndex]))return;
+    if(!canEditObjects || !isObjectRegion(regions[selectedIndex]))return;
     setConfiguringObject(true);
     try {
       await saveRegions();
@@ -617,6 +616,13 @@ export default function VisualStudioSession() {
 
             {activeImage ? (
               <>
+                {canEditObjects && <ObjectPlacementToolbar
+                  selectedRegion={regions[selectedIndex]}
+                  onAdd={addObject}
+                  onTransform={transformSelectedObject}
+                  onConfigure={configureSelectedObject}
+                  configuring={configuringObject}
+                />}
                 <CanvasEditor
                   imageUrl={pickFile(fileMap, "source", activeImage.id, activeImage.file_url)}
                   regions={regions}
@@ -627,13 +633,6 @@ export default function VisualStudioSession() {
                   onChange={applyRegions}
                   onBeginDrag={beginDrag}
                 />
-                {canEditObjects && <ObjectPlacementToolbar
-                  selectedRegion={regions[selectedIndex]}
-                  onAdd={addObject}
-                  onTransform={transformSelectedObject}
-                  onConfigure={configureSelectedObject}
-                  configuring={configuringObject}
-                />}
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[11px] text-gray-500">
                     {regions.length} marca(s){savedAt ? ` · guardado ${savedAt}` : ""}
@@ -684,11 +683,6 @@ export default function VisualStudioSession() {
                 </a>
               </div>
             )}
-
-            <ConfiguradorConstructivo
-              sessionId={sessionId}
-              projectId={session?.visual_project_id || ""}
-            />
 
             <InterventionPanel
               operation={operation}

@@ -1,0 +1,21 @@
+name: Visual flow UX regression
+on:
+  push:
+    branches: [fix/visual-flow-without-measurements]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node --test tests/visual-flow-simplified.test.mjs tests/visual-object-placement.test.mjs
+      - run: npm run build
