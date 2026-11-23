@@ -35,6 +35,35 @@ function measurementText(measurements = {}) {
   return bits.length ? bits.join(", ") : "sin medidas declaradas";
 }
 
+function configurationText(elements = []) {
+  const entries = (Array.isArray(elements) ? elements : [])
+    .filter((row) => row?.configuration)
+    .map((row) => {
+      const config = row.configuration;
+      const type = config.typology_key || config.geometry_class || "elemento";
+      const measures = (config.measures || []).map((m) =>
+        `${m.key}: ${m.value} ${m.unit} [${m.verified ? "verificada" : "no verificada"}, ${m.source || "fuente no indicada"}]`
+      );
+      const distribution = Object.entries(config.distribution || {})
+        .map(([key, value]) => `${key}: ${String(value)}`);
+      const parts = [
+        `Elemento ${row.label || row.key || row.id} — tipología ${type}, clase ${config.geometry_class || "sin clase"}`,
+        measures.length ? `medidas: ${measures.join("; ")}` : "",
+        distribution.length ? `distribución: ${distribution.join("; ")}` : "",
+        config.components?.length ? `componentes: ${config.components.join(", ")}` : "",
+        config.finish && Object.values(config.finish).some(Boolean)
+          ? `acabados: ${Object.entries(config.finish).filter(([,v]) => v).map(([k,v]) => `${k} ${v}`).join(", ")}` : "",
+      ].filter(Boolean);
+      if (config.geometry_class === "mueble") {
+        parts.push("Es mobiliario funcional, no un muro ni un nicho vertical; respetar cubierta, apoyos y compartimentos solamente si se declararon.");
+      }
+      return parts.join(". ") + ".";
+    });
+  return entries.length
+    ? `Configuración constructiva de los elementos visibles: ${entries.join(" ")} Dimensiones declaradas de diseño; no inferir escala física de la fotografía ni medidas faltantes.`
+    : "Sin configuración constructiva adicional declarada.";
+}
+
 export function buildRenderPrompt(plan = {}) {
   const constraints = plan.visual_constraints || {};
   const zone = constraints.zone || "la zona marcada";
@@ -70,6 +99,8 @@ export function buildRenderPrompt(plan = {}) {
 
     s5_materiales: `Materiales: ${materialText(plan.material_configuration)}. Medidas declaradas: ${measurementText(constraints.measurements)}.`,
 
+    s5b_configuracion: configurationText(plan.geometry?.elements || []),
+
     s6_etapa: [
       plan.stage_name ? `Se representa únicamente el estado de la etapa "${plan.stage_name}".` : "",
       "No adelantes acabados ni elementos de etapas posteriores.",
@@ -104,6 +135,7 @@ export function buildRenderPrompt(plan = {}) {
     `Elementos que aparecen: ${sections.s3_aparecen}`,
     `Elementos que no aparecen: ${sections.s4_no_aparecen}`,
     sections.s5_materiales,
+    sections.s5b_configuracion,
     sections.s6_etapa,
     sections.s7_conservacion,
     sections.s8_perspectiva,
