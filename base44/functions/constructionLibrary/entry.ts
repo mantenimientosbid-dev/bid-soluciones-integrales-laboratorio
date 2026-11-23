@@ -786,6 +786,74 @@ export default async function (req) {
       return Response.json({ component: saved });
     }
 
+    // ── Autocomprobación del núcleo (solo lectura, sin base de datos) ───────
+    // Ejecuta los validadores reales contra casos conocidos. No escribe nada:
+    // sirve para acreditar las reglas del núcleo sin depender de datos.
+    if (action === 'core_selfcheck') {
+      const results = [];
+      const check = (name, errors, expectedFragment) => {
+        const hit = (errors || []).some((e) => String(e).includes(expectedFragment));
+        results.push({ name, ok: hit, errors: errors || [] });
+      };
+
+      check('ensamblaje circular', componentGraphErrors([
+        { key: 'a', children: [{ component_key: 'b', quantity: 1 }] },
+        { key: 'b', children: [{ component_key: 'a', quantity: 1 }] },
+      ]), 'circular');
+
+      check('clave duplicada', componentGraphErrors([
+        { key: 'a', children: [] },
+        { key: 'a', children: [] },
+      ]), 'repetida');
+
+      check('hijo inexistente', componentGraphErrors([
+        { key: 'a', children: [{ component_key: 'z', quantity: 1 }] },
+      ]), 'inexistente');
+
+      check('unidad no reconocida', validateRuleInput({
+        target_kind: 'sistema', target_key: 'x', value_number: 10, unit: 'codo',
+      }), 'Unidad no reconocida');
+
+      check('medida sin unidad', validateRuleInput({
+        target_kind: 'sistema', target_key: 'x', value_text: '10',
+      }), 'Falta la unidad');
+
+      check('verificada sin fuente', validateRuleInput({
+        target_kind: 'sistema', target_key: 'x', verification_status: 'verificada',
+      }), 'fuente documental');
+
+      check('fuente no vigente', validateRuleInput(
+        {
+          target_kind: 'sistema', target_key: 'x', verification_status: 'verificada',
+          source_id: 's1', evidence: 'p. 12', scope: 'interior',
+          verified_by: 'responsable', verified_at: '2026-01-01',
+        },
+        { id: 's1', status: 'en_revision', document_title: 'Documento' },
+      ), 'no está vigente');
+
+      check('norma sin identificador', validateSourceInput({
+        source_kind: 'norma_obligatoria', document_title: 'Documento',
+      }), 'identificador');
+
+      const blockers = publishBlockers({
+        system: { id: 'sys1', family_key: 'f1', technical_status: 'sin_revision' },
+        rules: [
+          { system_id: 'sys1', label: 'R1', mandatory: true, verification_status: 'sin_verificar' },
+          { family_key: 'f1', label: 'R2', mandatory: true, verification_status: 'sin_verificar' },
+          { system_id: 'sys1', label: 'R3', mandatory: false, verification_status: 'sin_verificar' },
+          { system_id: 'sys1', label: 'R4', mandatory: true, verification_status: 'verificada', source_id: 's1' },
+        ],
+        sources: [{ id: 's1', status: 'vigente', document_title: 'Documento' }],
+      });
+      results.push({
+        name: 'bloqueo solo por requisitos obligatorios sin verificar',
+        ok: blockers.length === 2,
+        detail: blockers,
+      });
+
+      return Response.json({ checks: results, ok: results.every((r) => r.ok) });
+    }
+
     return Response.json({ error: 'Acción no reconocida' }, { status: 400 });
   } catch (error) {
     return Response.json({ error: sanitizeMessage(error?.message || error, 400) }, { status: 500 });
