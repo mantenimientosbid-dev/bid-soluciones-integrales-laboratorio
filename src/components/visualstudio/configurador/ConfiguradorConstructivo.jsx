@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, Ruler } from "lucide-react";
 import { useDataEnvironment } from "../EnvironmentBadge";
 import {
-  FIELD_TYPES, fieldsForTypology, emptyValues, pruneValues, missingRequired, measureSummary,
+  fieldsForTypology, emptyValues, pruneValues, missingRequired, measureSummary,
 } from "@/lib/configurador/fields";
 import TypologyPicker from "./TypologyPicker";
-import FieldInput from "./FieldInput";
+import FieldGroup from "./FieldGroup";
 
 // Configurador constructivo universal — fase 1.
 //
@@ -90,27 +90,14 @@ export default function ConfiguradorConstructivo({ sessionId, projectId = "" }) 
       )}
 
       {fields.length > 0 && (
-        <div className="space-y-2.5">
-          {fields.map((field) => (
-            <div key={field.key}>
-              <label htmlFor={`cfg-${field.key}`} className="flex items-baseline justify-between gap-2 mb-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-                  {field.label}
-                  {field.required && <span className="text-red-500"> *</span>}
-                </span>
-                {field.help && field.type !== FIELD_TYPES.TEXTO && (
-                  <span className="text-[9px] text-gray-400 text-right">{field.help}</span>
-                )}
-              </label>
-              <FieldInput
-                field={field}
-                id={`cfg-${field.key}`}
-                value={values[field.key]}
-                onChange={(next) => setValue(field.key, next)}
-              />
-            </div>
-          ))}
-        </div>
+        <FieldGroup fields={fields} values={values} onChange={setValue} idPrefix="cfg" />
+      )}
+
+      {fields.length > 0 && (
+        <p className="text-[9px] leading-snug text-gray-500">
+          Esta captura es un borrador de la sesión. La configuración que se guarda vive en cada
+          elemento de «Escena constructiva», con su sistema y sus componentes.
+        </p>
       )}
 
       {fields.length > 0 && (missing.length ? (

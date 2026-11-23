@@ -19,6 +19,7 @@ const SYNC_LABEL = {
 export default function SceneElementsPanel({ sessionId, activeImage, regions, selectedIndex }) {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
@@ -57,46 +58,38 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
     enabled: !!sequence?.id,
   });
 
-  const { data: templates = [] } = useQuery({
-    queryKey: ["stage-templates"],
-    queryFn: () => base44.entities.ConstructionStageTemplate.filter({ active: true }, "stage_order"),
-  });
-
-  const systems = useMemo(() => {
-    const seen = new Map();
-    (templates || []).forEach((t) => {
-      if (!t?.system_key || seen.has(t.system_key)) return;
-      seen.set(t.system_key, { key: t.system_key, label: t.system_label || t.system_key });
-    });
-    return [...seen.values()];
-  }, [templates]);
-
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ["visual-scenes", sessionId] });
     queryClient.invalidateQueries({ queryKey: ["scene-elements"] });
     queryClient.invalidateQueries({ queryKey: ["scene-states"] });
   };
 
+  // Guarda la configuración completa del elemento. La geometría llega resuelta
+  // desde el formulario para no mover la marca de un elemento que solo cambia
+  // sus medidas.
   const saveElement = async (payload) => {
     setError("");
-    setBusyId("new");
+    setBusyId(payload.elementId || "new");
     try {
-      const region = regions[payload.regionIndex] || regions[0];
-      if (!region) throw new Error("Marca primero la zona sobre la fotografía.");
+      if (!payload.geometry) throw new Error("Marca primero la zona sobre la fotografía.");
 
       const res = await base44.functions.invoke("visualSceneEngine", {
         action: "save_element",
         session_id: sessionId,
         source_image_id: activeImage?.id || "",
+        element_id: payload.elementId || undefined,
         element: {
           element_type: payload.elementType,
-          label: payload.label || region.label || "",
+          label: payload.label,
+          typology_key: payload.typologyKey,
+          component_key: payload.componentKey,
           system_key: payload.systemKey,
           system_label: payload.systemLabel,
-          geometry: { shape: region.shape, points: region.points || [] },
-          dimensions: payload.dimensions,
+          geometry: payload.geometry,
+          region_index: payload.regionIndex,
+          measurements: payload.measurements,
+          technical_meta: payload.technicalMeta,
           measurement_source: payload.measurementSource,
-          material: payload.material,
           appears_stage: payload.appearsStage,
           closes_stage: payload.closesStage,
         },
@@ -105,9 +98,10 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
       if (data?.error) throw new Error(data.detail || data.error);
 
       refresh();
-      setAdding(false);
+      return data;
     } catch (e) {
       setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo guardar el elemento.");
+      throw e;
     } finally {
       setBusyId("");
     }
@@ -177,19 +171,22 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
               element={element}
               busy={busyId === element.id}
               onArchive={archiveElement}
+              onEdit={(target) => { setError(""); setAdding(false); setEditing(target); }}
             />
           ))}
         </div>
       )}
 
-      {adding ? (
+      {adding || editing ? (
         <ElementForm
+          sessionId={sessionId}
           regions={regions || []}
-          systems={systems}
           defaultRegion={selectedIndex >= 0 ? selectedIndex : 0}
-          busy={busyId === "new"}
-          onCancel={() => setAdding(false)}
+          element={editing}
+          busy={!!busyId}
+          onCancel={() => { setAdding(false); setEditing(null); }}
           onSubmit={saveElement}
+          onSaved={() => { setAdding(false); setEditing(null); }}
         />
       ) : (
         <button

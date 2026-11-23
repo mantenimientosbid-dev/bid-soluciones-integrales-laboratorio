@@ -13,6 +13,8 @@ import { buildSceneExport } from '../../shared/sceneEngine/contracts.js';
 import {
   buildAutoProposal, autoKey, findRelationCycles, findReciprocalPairs,
 } from '../../shared/sceneEngine/autoScene.js';
+import { buildFunctionalGeometry, deriveDimensions, filterClassOnlyKeys } from '../../shared/sceneEngine/functionalGeometry.js';
+import { measurementErrors, MEASUREMENT_SOURCES as MEASURE_SOURCES } from '../../shared/constructionCore.js';
 import { prepareSceneFromProposal as runPrepareScene } from '../../shared/sceneEngine/prepareScene.js';
 
 // BID Scene Engine — Fase 2.
@@ -181,17 +183,90 @@ async function recordVersion(base44, user, { scene, changeType, reason, mode, re
   });
 }
 
+// `technical_meta` es un objeto libre en el esquema: aquí se acota a valores
+// primitivos y a listas cortas de objetos planos, para que no entre cualquier
+// cosa y para que la configuración quepa sin romper el registro.
+const META_MAX_KEYS = 40;
+const META_SCALARS = ['string', 'number', 'boolean'];
+
+function scalarOrNull(value, limit = 300) {
+  if (value === null || value === undefined) return null;
+  if (!META_SCALARS.includes(typeof value)) return null;
+  return typeof value === 'string' ? value.slice(0, limit) : value;
+}
+
+function sanitizeTechnicalMeta(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  Object.keys(raw).slice(0, META_MAX_KEYS).forEach((key) => {
+    const name = String(key).slice(0, 40);
+    const value = raw[key];
+    if (value === null || value === undefined) return;
+
+    if (META_SCALARS.includes(typeof value)) {
+      out[name] = scalarOrNull(value);
+      return;
+    }
+    if (Array.isArray(value)) {
+      out[name] = value
+        .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+        .slice(0, 20)
+        .map((item) => {
+          const entry = {};
+          Object.keys(item).slice(0, 8).forEach((field) => {
+            const scalar = scalarOrNull(item[field], 120);
+            if (scalar !== null) entry[String(field).slice(0, 40)] = scalar;
+          });
+          return entry;
+        });
+      return;
+    }
+    if (typeof value === 'object') {
+      const nested = {};
+      Object.keys(value).slice(0, 8).forEach((field) => {
+        const scalar = scalarOrNull(value[field], 120);
+        if (scalar !== null) nested[String(field).slice(0, 40)] = scalar;
+      });
+      out[name] = nested;
+    }
+  });
+  return out;
+}
+
 function elementPayload({ scene, session, user, element, summary }) {
-  const dims = element?.dimensions || {};
   const source = MEASUREMENT_SOURCES.includes(element?.measurement_source)
     ? element.measurement_source
     : 'sin_escala';
-  const technical = element?.technical_meta && typeof element.technical_meta === 'object'
-    ? { ...element.technical_meta }
-    : {};
+
+  const typologyKey = String(element?.typology_key || '').slice(0, 60);
+  const measurements = (Array.isArray(element?.measurements) ? element.measurements : [])
+    .slice(0, 40)
+    .map((measure) => ({
+      key: String(measure?.key || '').slice(0, 60),
+      value: Number(measure?.value),
+      unit: String(measure?.unit || '').slice(0, 12),
+      source: MEASURE_SOURCES.includes(String(measure?.source)) ? String(measure.source) : 'declarada',
+      verified: measure?.verified === true,
+      source_id: String(measure?.source_id || '').slice(0, 60),
+    }));
+
+  const technical = sanitizeTechnicalMeta(element?.technical_meta);
   if (Number.isInteger(Number(element?.region_index)) && Number(element?.region_index) >= 0) {
     technical.region_index = Number(element.region_index);
   }
+
+  // La geometría funcional se deriva en el servidor: la clase nunca la decide
+  // el navegador y un campo de otra clase no llega a guardarse.
+  const functionalGeometry = buildFunctionalGeometry({
+    typologyKey,
+    measurements,
+    technicalMeta: technical,
+  });
+  // Lo que se guarda tampoco puede llevar campos de otra clase: un tocador no
+  // conserva un nicho vertical ni aunque el cliente lo mande.
+  const storedMeta = filterClassOnlyKeys(technical, functionalGeometry.geometry_class);
+  const derived = deriveDimensions(functionalGeometry);
+  const dims = element?.dimensions || {};
 
   return {
     visual_scene_id: scene.id,
@@ -203,8 +278,14 @@ function elementPayload({ scene, session, user, element, summary }) {
     label: String(element?.label || '').slice(0, 120),
     system_key: String(element?.system_key || '').slice(0, 60),
     system_label: String(element?.system_label || '').slice(0, 120),
+    typology_key: typologyKey,
+    component_key: String(element?.component_key || '').slice(0, 60),
+    measurements,
     geometry: summary,
-    dimensions: {
+    // Con medidas capturadas, las dimensiones generales se derivan de la clase
+    // funcional. Sin medidas se conserva lo que mande el cliente, para que los
+    // elementos anteriores sigan guardándose igual.
+    dimensions: derived || {
       width_m: Number(dims.width_m) || 0,
       height_m: Number(dims.height_m) || 0,
       depth_m: Number(dims.depth_m) || 0,
@@ -226,7 +307,7 @@ function elementPayload({ scene, session, user, element, summary }) {
         .map((r) => ({ type: r.type, target_id: r.target_id }))
       : [],
     depends_on: Array.isArray(element?.depends_on) ? element.depends_on.slice(0, 20) : [],
-    technical_meta: technical,
+    technical_meta: { ...storedMeta, functional_geometry: functionalGeometry },
     notes: String(element?.notes || '').slice(0, 600),
     created_by_name: user?.full_name || user?.email || '',
   };
@@ -306,6 +387,99 @@ export default async function (req) {
         return Response.json({ error: 'Revisa las etapas del elemento', detail: stageErrors.map((e) => e.message).join(' ') }, { status: 400 });
       }
 
+      // El elemento existente se carga ANTES de armar el payload: un guardado
+      // parcial no puede borrar medidas, tipología ni configuración guardadas.
+      let current = null;
+      if (body?.element_id) {
+        current = await sr.entities.BuildingElement
+          .get(body.element_id)
+          .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+        if (!current || current.visual_scene_id !== scene.id) {
+          return Response.json({ error: 'Elemento no encontrado' }, { status: 404 });
+        }
+      }
+
+      const effective = current
+        ? {
+          ...element,
+          typology_key: element?.typology_key ?? current.typology_key ?? '',
+          component_key: element?.component_key ?? current.component_key ?? '',
+          measurements: Array.isArray(element?.measurements)
+            ? element.measurements
+            : (Array.isArray(current.measurements) ? current.measurements : []),
+          technical_meta: {
+            ...(current.technical_meta && typeof current.technical_meta === 'object' ? current.technical_meta : {}),
+            ...(element?.technical_meta && typeof element.technical_meta === 'object' ? element.technical_meta : {}),
+          },
+          dimensions: element?.dimensions || current.dimensions || {},
+        }
+        : element;
+
+      // ── Configuración constructiva del elemento ───────────────────────────
+      // Medidas: valor numérico, unidad reconocida, procedencia declarada y
+      // estado de verificación. Una medida declarada no puede nacer verificada.
+      const measureList = Array.isArray(effective?.measurements) ? effective.measurements : [];
+      if (measureList.length > 40) {
+        return Response.json({ error: 'El elemento tiene demasiadas medidas' }, { status: 400 });
+      }
+      const negative = measureList.find((m) => Number(m?.value) < 0);
+      const measureIssues = [
+        ...measurementErrors(measureList),
+        negative ? `La medida ${String(negative.key || '')} no puede ser negativa` : '',
+      ].filter(Boolean);
+      if (measureIssues.length) {
+        return Response.json(
+          { error: 'Revisa las medidas del elemento', detail: measureIssues.join(' ') },
+          { status: 400 },
+        );
+      }
+
+      // Tipología: debe existir en la biblioteca y estar activa.
+      const typologyKey = String(effective?.typology_key || '').trim().slice(0, 60);
+      if (typologyKey) {
+        const typologyRows = await sr.entities.ConstructionTypology
+          .filter({ key: typologyKey }, { limit: 1 })
+          .catch(() => []);
+        const typology = asList(typologyRows)[0] || null;
+        if (!typology || typology.active === false) {
+          return Response.json(
+            { error: 'La tipología no existe o está inactiva', detail: `Tipología: ${typologyKey}` },
+            { status: 400 },
+          );
+        }
+      }
+
+      // Componentes: solo piezas reales de la biblioteca. La obligatoriedad la
+      // declara la biblioteca; si no la declara, se guarda sin inventarla.
+      const selectedComponents = Array.isArray(effective?.technical_meta?.components)
+        ? effective.technical_meta.components
+        : [];
+      const componentKeys = [...new Set([
+        String(effective?.component_key || '').trim(),
+        ...selectedComponents.map((c) => String(c?.component_key || '').trim()),
+      ].filter(Boolean))].slice(0, 40);
+      if (componentKeys.length) {
+        const componentRows = await sr.entities.ConstructionComponent
+          .filter({ key: { $in: componentKeys } }, { limit: 60 })
+          .catch(() => []);
+        const found = asList(componentRows);
+        const foundKeys = new Set(found.map((c) => c.key));
+        const unknown = componentKeys.filter((key) => !foundKeys.has(key));
+        const inactive = found.filter((c) => c.active === false).map((c) => c.key);
+        if (unknown.length || inactive.length) {
+          return Response.json(
+            {
+              error: 'Componente no válido en la biblioteca',
+              detail: [
+                ...unknown.map((key) => `no existe: ${key}`),
+                ...inactive.map((key) => `inactivo: ${key}`),
+              ].join(' '),
+            },
+            { status: 400 },
+          );
+        }
+      }
+
       const summary = geometrySummary({
         shape: element?.geometry?.shape,
         points: element?.geometry?.points,
@@ -313,17 +487,11 @@ export default async function (req) {
         imageHeight: scene.image_height,
         pixelsPerMeter: scene?.scale?.pixels_per_meter,
       });
-      const payload = elementPayload({ scene, session, user, element, summary });
+      const payload = elementPayload({ scene, session, user, element: effective, summary });
 
       let saved = null;
       let changeType = 'elemento_agregado';
-      if (body?.element_id) {
-        const current = await sr.entities.BuildingElement
-          .get(body.element_id)
-          .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
-        if (!current || current.visual_scene_id !== scene.id) {
-          return Response.json({ error: 'Elemento no encontrado' }, { status: 404 });
-        }
+      if (current) {
         saved = await base44.entities.BuildingElement.update(current.id, {
           ...payload,
           status: current.status || 'propuesto',

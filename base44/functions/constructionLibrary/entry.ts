@@ -199,6 +199,141 @@ export default async function (req) {
       });
     }
 
+    // ── configurator_catalog: sistemas y componentes de una tipología ────────
+    //
+    // Lectura para el configurador constructivo. La compatibilidad se DECLARA,
+    // no se adivina: relación explícita por `typology_key` del sistema o por la
+    // familia sugerida de la tipología. Un sistema sin relación declarada no se
+    // ofrece como compatible: se devuelve aparte como «no determinada».
+    // Los fixtures `is_test` nunca entran a la selección operativa.
+    if (action === 'configurator_catalog') {
+      const typologyKey = String(body?.typology_key || '').trim().slice(0, 60);
+      if (!typologyKey) return Response.json({ error: 'Falta la tipología' }, { status: 400 });
+      const useScope = String(body?.use_scope || '').trim();
+
+      const typologyRows = await sr.entities.ConstructionTypology
+        .filter({ key: typologyKey }, { limit: 1 })
+        .catch(() => []);
+      const typology = asList(typologyRows)[0] || null;
+      if (!typology || typology.active === false) {
+        return Response.json({ error: 'La tipología no está disponible' }, { status: 400 });
+      }
+
+      const allRows = asList(await sr.entities.ConstructionSystem
+        .filter({}, { sort: '-created_date', limit: 200 })
+        .catch(() => []));
+      const operational = allRows.filter((s) => s.is_test !== true);
+      const excludedTest = allRows.length - operational.length;
+      const live = operational.filter((s) => s.status === 'publicado' || s.status === 'borrador');
+
+      const family = String(typology.default_system_family || '');
+      const relationOf = (system) => {
+        if (String(system.typology_key || '') === typologyKey) return 'tipologia';
+        if (family && String(system.family_key || '') === family) return 'familia_sugerida';
+        return '';
+      };
+
+      // Ámbito de uso: solo se descarta cuando el sistema lo declara y no
+      // coincide. Un sistema sin ámbito declarado no se excluye por eso.
+      const SCOPE_OK = {
+        interior: ['interior', 'ambos'],
+        exterior: ['exterior', 'ambos'],
+        humedo: ['humedo', 'ambos'],
+      };
+      const scopeOk = (system) => {
+        if (!useScope || !SCOPE_OK[useScope]) return true;
+        const scope = String(system.use_scope || '');
+        if (!scope) return true;
+        return SCOPE_OK[useScope].includes(scope);
+      };
+
+      const shape = (system, relation) => ({
+        id: system.id,
+        key: system.system_key || '',
+        name: system.name || '',
+        family_key: system.family_key || '',
+        version: Number(system.version) || 1,
+        status: system.status,
+        use_scope: system.use_scope || '',
+        stages_count: Number(system.stages_count) || 0,
+        elements_count: Number(system.elements_count) || 0,
+        relation,
+      });
+
+      const related = live.filter((s) => relationOf(s) && scopeOk(s));
+      const compatible = {
+        published: related.filter((s) => s.status === 'publicado').map((s) => shape(s, relationOf(s))),
+        draft: related.filter((s) => s.status === 'borrador').map((s) => shape(s, relationOf(s))),
+      };
+      const undetermined = live
+        .filter((s) => !relationOf(s) && scopeOk(s))
+        .map((s) => shape(s, ''));
+      const outOfScope = live
+        .filter((s) => relationOf(s) && !scopeOk(s))
+        .map((s) => shape(s, relationOf(s)));
+
+      // Componentes por sistema: solo la relación explícita que declara
+      // ConstructionSystemElement.component_key.
+      const systemIds = [...compatible.published, ...compatible.draft].map((s) => s.id);
+      const componentsBySystem = {};
+      if (systemIds.length) {
+        const linkRows = asList(await sr.entities.ConstructionSystemElement
+          .filter({ system_id: { $in: systemIds } }, { limit: 300 })
+          .catch(() => []));
+        const componentKeys = [...new Set(
+          linkRows.map((link) => String(link.component_key || '')).filter(Boolean),
+        )];
+        const componentRows = componentKeys.length
+          ? asList(await sr.entities.ConstructionComponent
+            .filter({ key: { $in: componentKeys } }, { limit: 100 })
+            .catch(() => []))
+          : [];
+        const byKey = new Map(componentRows.map((c) => [c.key, c]));
+
+        systemIds.forEach((id) => {
+          componentsBySystem[id] = linkRows
+            .filter((link) => link.system_id === id)
+            .map((link) => {
+              const component = byKey.get(link.component_key);
+              if (!component || component.active === false) return null;
+              return {
+                component_key: component.key,
+                label: component.label || component.key,
+                component_kind: component.component_kind || 'otro',
+                unit: component.unit || '',
+                layer_order: Number(component.layer_order) || 0,
+                element_key: link.element_key || '',
+                element_type: link.element_type || '',
+                // La biblioteca no declara obligatoriedad: no se inventa.
+                required: null,
+              };
+            })
+            .filter(Boolean);
+        });
+      }
+
+      const hasCompatible = compatible.published.length + compatible.draft.length > 0;
+
+      return Response.json({
+        typology: {
+          key: typology.key,
+          label: typology.label,
+          applies_to: typology.applies_to || 'ambos',
+          default_system_family: family,
+        },
+        use_scope: useScope,
+        compatible,
+        undetermined,
+        out_of_scope: outOfScope,
+        excluded_test: excludedTest,
+        components_by_system: componentsBySystem,
+        has_compatible: hasCompatible,
+        note: hasCompatible
+          ? ''
+          : 'No hay sistema compatible declarado para esta tipología. El diseño se puede guardar como borrador conceptual sin validación constructiva.',
+      });
+    }
+
     // ── de aquí en adelante solo administradores ────────────────────────────
     if (!profile.isAdmin) return Response.json({ error: 'Forbidden' }, { status: 403 });
 

@@ -288,6 +288,103 @@ export function missingRequired(fields, values) {
   return (fields || []).filter((field) => field.required && !isFilled(field, values?.[field.key]));
 }
 
+// Tipo de elemento constructivo sugerido por tipología. Es una sugerencia
+// editable, no una restricción: el tipo de elemento sigue siendo una decisión
+// del usuario y se guarda aparte de la tipología.
+export const ELEMENT_TYPE_BY_TYPOLOGY = {
+  tocador: "otro",
+  mueble_tablaroca: "otro",
+  barra: "otro",
+  muro_divisorio: "muro",
+  muro_exterior: "muro",
+  plafon: "otro",
+  piso: "piso",
+  puerta_vano: "puerta",
+  panel_cementicio: "panel_cementicio",
+  elemento_personalizado: "otro",
+};
+
+// Valores del esquema a partir de un elemento guardado: recupera medidas y
+// técnico sin perder unidad, procedencia ni verificación.
+export function valuesFromElement(element, fields) {
+  const list = Array.isArray(fields) ? fields : [];
+  const values = emptyValues(list);
+  const measures = Array.isArray(element?.measurements) ? element.measurements : [];
+  const meta = element?.technical_meta && typeof element.technical_meta === "object"
+    ? element.technical_meta
+    : {};
+
+  list.forEach((field) => {
+    if (field.type === FIELD_TYPES.MEDIDA) {
+      const measure = measures.find((item) => item?.key === field.key);
+      if (measure) {
+        values[field.key] = {
+          value: measure.value ?? "",
+          unit: measure.unit || emptyValue(field).unit,
+          source: measure.source || "declarada",
+          verified: measure.verified === true,
+        };
+      }
+      return;
+    }
+    if (meta[field.key] !== undefined && meta[field.key] !== null) {
+      values[field.key] = meta[field.key];
+    }
+  });
+
+  return values;
+}
+
+// Medidas para `BuildingElement.measurements[]`. Una medida capturada aquí
+// siempre nace sin verificar.
+export function measurementsFromValues(fields, values) {
+  return (fields || [])
+    .filter((field) => field.type === FIELD_TYPES.MEDIDA && isFilled(field, values?.[field.key]))
+    .map((field) => {
+      const item = values[field.key];
+      return {
+        key: field.key,
+        value: Number(item.value),
+        unit: item.unit,
+        source: item.source || "declarada",
+        verified: item.verified === true,
+      };
+    });
+}
+
+// Decisiones no dimensionales para `technical_meta`.
+export function technicalMetaFromValues(fields, values) {
+  return (fields || [])
+    .filter((field) => field.type !== FIELD_TYPES.MEDIDA)
+    .reduce((acc, field) => (
+      isFilled(field, values?.[field.key]) ? { ...acc, [field.key]: values[field.key] } : acc
+    ), {});
+}
+
+// Coherencia interna: avisa, no bloquea. No hay mínimos ni máximos normativos
+// sin una fuente técnica vigente.
+export function coherenceWarnings(fields, values) {
+  const has = (key) => (fields || []).some((field) => field.key === key);
+  const num = (key) => {
+    const raw = values?.[key];
+    if (!raw) return null;
+    const value = typeof raw === "object" ? raw.value : raw;
+    if (value === "" || value === null || value === undefined) return null;
+    return Number.isFinite(Number(value)) ? Number(value) : null;
+  };
+
+  const warnings = [];
+  const functional = num("altura_funcional");
+  const total = num("altura_total");
+  if (has("altura_funcional") && functional !== null && total !== null && functional > total) {
+    warnings.push("La altura funcional es mayor que la altura total de composición.");
+  }
+  ["ancho", "profundidad", "altura_libre", "longitud"].forEach((key) => {
+    if (has(key) && num(key) === 0) warnings.push(`La medida ${key.replace(/_/g, " ")} es 0.`);
+  });
+  return warnings;
+}
+
 // Resumen legible de las medidas capturadas: valor, unidad y procedencia
 // siempre separados.
 export function measureSummary(fields, values) {

@@ -1,15 +1,22 @@
 import React, { useState } from "react";
-import { Loader2, Trash2 } from "lucide-react";
+import { Loader2, Pencil, Trash2 } from "lucide-react";
 import {
   ELEMENT_LABEL, ELEMENT_COLOR, MEASUREMENT_SOURCE_LABEL, stageRangeLabel, formatDimensions, formatArea,
 } from "@/lib/buildingElements";
 
+const prettyKey = (key) => String(key || "").replace(/_/g, " ");
+
 // Fila de un elemento constructivo de la escena maestra.
-export default function ElementRow({ element, busy, onArchive }) {
+export default function ElementRow({ element, busy, onArchive, onEdit }) {
   const [confirming, setConfirming] = useState(false);
   const color = ELEMENT_COLOR[element.element_type] || "#6B7280";
   const dims = formatDimensions(element.dimensions);
   const area = formatArea(element.geometry);
+  const measures = Array.isArray(element.measurements) ? element.measurements.length : 0;
+  const components = Array.isArray(element.technical_meta?.components)
+    ? element.technical_meta.components.length
+    : 0;
+  const geometryClass = element.technical_meta?.functional_geometry?.geometry_class || "";
 
   return (
     <div className="rounded-xl border border-gray-200 px-2.5 py-2">
@@ -21,8 +28,8 @@ export default function ElementRow({ element, busy, onArchive }) {
           </p>
           <p className="text-[10px] text-gray-500 mt-0.5 truncate">
             {ELEMENT_LABEL[element.element_type] || element.element_type}
+            {element.typology_key ? ` · ${prettyKey(element.typology_key)}` : ""}
             {element.system_label ? ` · ${element.system_label}` : ""}
-            {element.material ? ` · ${element.material}` : ""}
           </p>
           <p className="text-[10px] text-gray-400 mt-0.5">
             Etapas {stageRangeLabel(element)}
@@ -31,6 +38,9 @@ export default function ElementRow({ element, busy, onArchive }) {
           </p>
           <p className="text-[9px] text-gray-400">
             {MEASUREMENT_SOURCE_LABEL[element.measurement_source] || "Sin escala"}
+            {measures ? ` · ${measures} medida(s)` : ""}
+            {components ? ` · ${components} componente(s)` : ""}
+            {geometryClass ? ` · ${geometryClass}` : ""}
             {element.element_code ? ` · ${element.element_code}` : ""}
           </p>
         </div>
@@ -54,14 +64,27 @@ export default function ElementRow({ element, busy, onArchive }) {
             </button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => setConfirming(true)}
-            aria-label="Quitar elemento"
-            className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 shrink-0"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
+          <div className="flex items-center gap-0.5 shrink-0">
+            {onEdit && (
+              <button
+                type="button"
+                onClick={() => onEdit(element)}
+                disabled={busy}
+                aria-label="Editar elemento"
+                className="p-1.5 rounded-lg text-gray-400 hover:text-[#013144] hover:bg-[#E8F1F5] disabled:opacity-50"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setConfirming(true)}
+              aria-label="Quitar elemento"
+              className="p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         )}
       </div>
     </div>
