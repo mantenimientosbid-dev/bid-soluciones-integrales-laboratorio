@@ -13,6 +13,7 @@ import { buildSceneExport } from '../../shared/sceneEngine/contracts.js';
 import {
   buildAutoProposal, autoKey, findRelationCycles, findReciprocalPairs,
 } from '../../shared/sceneEngine/autoScene.js';
+import { prepareSceneFromProposal as runPrepareScene } from '../../shared/sceneEngine/prepareScene.js';
 
 // BID Scene Engine — Fase 2.
 //
@@ -246,6 +247,14 @@ async function markStagesStale(base44, sr, sessionId, orders, reason) {
   }
   return stages.length;
 }
+
+// La escritura de la preparación vive en el módulo compartido; aquí solo se le
+// pasan los helpers de escena de este archivo. El flujo real y la preparación
+// de prueba usan la misma implementación.
+const prepareSceneFromProposal = (args) => runPrepareScene({
+  ...args,
+  ensureScene, bumpScene, recordVersion, elementPayload, sceneSummary,
+});
 
 export default async function (req) {
   try {
@@ -541,114 +550,10 @@ export default async function (req) {
       }
 
       // ── creación idempotente ─────────────────────────────────────────────
-      const targetScene = scene || await ensureScene(base44, user, session, sourceImage);
-      const idByKey = new Map(siblings.filter((e) => e.element_key).map((e) => [String(e.element_key), e.id]));
-      const createdRows = [];
-      let reused = 0;
-
-      for (const item of proposal.proposals) {
-        const key = autoKey(item.element_key, item.region_index);
-        const already = siblings.find((e) => String(e?.technical_meta?.auto_key || '') === key);
-        if (already) { reused += 1; continue; }
-
-        const region = regions.intervention[item.region_index];
-        if (!region) continue;
-
-        const summary = geometrySummary({
-          shape: region.shape,
-          points: region.points,
-          imageWidth: targetScene.image_width,
-          imageHeight: targetScene.image_height,
-          pixelsPerMeter: targetScene?.scale?.pixels_per_meter,
-        });
-
-        const payload = elementPayload({
-          scene: targetScene,
-          session,
-          user,
-          element: {
-            element_type: item.element_type,
-            element_key: item.element_key,
-            label: item.label,
-            system_key: systemKey,
-            system_label: system?.name || '',
-            geometry: { shape: region.shape, points: region.points },
-            material: item.material,
-            appears_stage: item.appears_stage,
-            partial_stage: item.partial_stage,
-            closes_stage: item.closes_stage,
-            removed_stage: item.removed_stage,
-            region_index: item.region_index,
-            technical_meta: {
-              auto_key: key,
-              auto_created: true,
-              system_version: Number(system?.version) || 0,
-            },
-          },
-          summary,
-        });
-
-        const count = await sr.entities.BuildingElement
-          .count({ visual_scene_id: targetScene.id, is_deleted: { $ne: true } })
-          .catch(() => 0);
-        const saved = await base44.entities.BuildingElement.create({
-          ...payload,
-          element_code: `EL-${String((Number(count) || 0) + 1).padStart(2, '0')}`,
-          status: 'propuesto',
-          version: 1,
-          is_deleted: false,
-        });
-        createdRows.push({ saved, item });
-        idByKey.set(item.element_key, saved.id);
-      }
-
-      // Relaciones: solo en los elementos recién creados y solo hacia elementos
-      // que existen en la escena. Nada se reescribe en los elementos manuales.
-      for (const { saved, item } of createdRows) {
-        const relations = (item.relations || [])
-          .map((relation) => ({ type: relation.type, target_id: idByKey.get(relation.target_key) }))
-          .filter((relation) => relation.target_id && relation.target_id !== saved.id);
-        if (!relations.length) continue;
-        await base44.entities.BuildingElement.update(saved.id, { relations });
-      }
-
-      const updatedScene = createdRows.length
-        ? await bumpScene(
-          base44, sr, targetScene, user, 'escena_automatica',
-          `Preparación automática: ${createdRows.length} elemento(s) desde ${system?.name || 'la zona marcada'}`,
-        )
-        : targetScene;
-
-      if (createdRows.length) {
-        await recordVersion(base44, user, {
-          scene: updatedScene,
-          changeType: 'elemento_agregado',
-          reason: 'Escena preparada desde la fotografía y las regiones',
-          elementsAffected: createdRows.map((row) => row.saved.id),
-        });
-      }
-
-      return Response.json({
-        prepared: true,
-        scene: sceneSummary(updatedScene),
-        system: systemPayload,
-        stages_count: templates.length,
-        created: createdRows.length,
-        reused: reused + proposal.skipped.filter((item) => item.reason === 'existente').length,
-        manual_kept: proposal.skipped.filter((item) => item.reason === 'manual').length,
-        elements: createdRows.map((row) => ({
-          id: row.saved.id,
-          code: row.saved.element_code,
-          label: row.saved.label,
-          element_type: row.saved.element_type,
-          appears_stage: row.saved.appears_stage,
-        })),
-        ambiguities: proposal.ambiguities,
-        sync,
-        note: createdRows.length
-          ? 'Escena preparada. No se generó ninguna imagen ni se consumió cuota.'
-          : 'La escena ya estaba preparada: no se duplicó nada.',
-      });
+      return Response.json(await prepareSceneFromProposal({
+        base44, sr, user, session, sourceImage, system, systemKey,
+        regions, templates, proposal, scene, siblings, sync, systemPayload,
+      }));
     }
 
     // ── simulate_prepare: simulación administrativa, sin escribir nada ──────
@@ -857,6 +762,198 @@ export default async function (req) {
         },
         warnings,
         note: 'Simulación: no se escribió ningún registro ni se consumió cuota.',
+      });
+    }
+
+    // ── prepare_test: preparación constructiva real de un fixture en Test ────
+    //
+    // El guard `sistema_de_prueba` de auto_prepare queda intacto: no se relaja y
+    // no existe ningún parámetro que lo desactive. Este es un camino
+    // administrativo distinto que exige lo contrario (el sistema DEBE estar
+    // marcado como prueba), administrador, entorno Test verificado por cabecera
+    // y confirmación explícita. Escribe por el mismo camino que el flujo real y
+    // deja auditoría.
+    if (action === 'prepare_test') {
+      const dataEnv = String(req.headers.get('X-Data-Env') || '').toLowerCase();
+      const environment = dataEnv === 'dev'
+        ? { code: 'test', label: 'TEST', verified: true }
+        : dataEnv === 'prod'
+          ? { code: 'production', label: 'PRODUCCIÓN', verified: true }
+          : { code: 'unknown', label: 'Entorno no verificado', verified: false };
+
+      if (environment.code !== 'test') {
+        return Response.json(
+          { error: 'La preparación de prueba solo se permite en Test.', code: 'preparacion_solo_test', environment },
+          { status: 403 },
+        );
+      }
+      if (user?.role !== 'admin') {
+        return Response.json(
+          {
+            error: 'Solo un administrador puede ejecutar la preparación de prueba.',
+            code: 'preparacion_solo_admin',
+            environment,
+          },
+          { status: 403 },
+        );
+      }
+      if (body?.confirm !== true) {
+        return Response.json(
+          {
+            error: 'La preparación de prueba exige confirmación explícita.',
+            code: 'confirmacion_requerida',
+            environment,
+          },
+          { status: 400 },
+        );
+      }
+
+      const access = await resolveVisualTarget(base44, user, body?.session_id || '', { write: true });
+      if (access.error) return Response.json({ error: access.error }, { status: access.status });
+      const { session } = access;
+
+      const sourceImageId = body?.source_image_id || session.active_source_image_id || '';
+      const sourceImage = sourceImageId
+        ? await sr.entities.SourceImage.get(sourceImageId).catch(() => null)
+        : null;
+      if (!sourceImage || sourceImage.visual_session_id !== session.id) {
+        return Response.json({ error: 'La fotografía no pertenece a esta sesión' }, { status: 400 });
+      }
+
+      const requestedId = String(body?.system_id || '');
+      const requestedKey = String(body?.system_key || '');
+      if (!requestedId && !requestedKey) {
+        return Response.json({ error: 'Indica el sistema de prueba', code: 'sistema_requerido' }, { status: 400 });
+      }
+      let system = requestedId
+        ? await sr.entities.ConstructionSystem.get(requestedId).catch(() => null)
+        : null;
+      if (!system && requestedKey) {
+        const rows = await sr.entities.ConstructionSystem
+          .filter({ system_key: requestedKey }, { sort: '-version', limit: 1 })
+          .catch(() => []);
+        system = asList(rows)[0] || null;
+      }
+      if (!system) {
+        return Response.json({ error: 'Sistema no encontrado' }, { status: 404 });
+      }
+
+      // Inverso exacto del guard comercial: aquí solo se admiten fixtures.
+      if (system.is_test !== true) {
+        return Response.json(
+          {
+            error: 'Esta preparación solo admite sistemas marcados como prueba. El flujo real es auto_prepare.',
+            code: 'sistema_no_es_prueba',
+          },
+          { status: 400 },
+        );
+      }
+      if (system.status !== 'publicado') {
+        return Response.json(
+          {
+            error: 'El sistema de prueba debe estar publicado para validar el mismo contrato que el flujo real.',
+            code: 'sistema_requerido',
+          },
+          { status: 400 },
+        );
+      }
+
+      const systemKey = String(system.system_key || requestedKey);
+      const regions = await editorRegions(sr, session.id, sourceImage.id);
+      if (!regions.intervention.length) {
+        return Response.json(
+          { error: 'Marca primero la zona de la obra sobre la fotografía.', code: 'regiones_requeridas' },
+          { status: 409 },
+        );
+      }
+
+      const templates = asList(await sr.entities.ConstructionStageTemplate
+        .filter({ system_id: system.id, active: true }, { sort: 'stage_order', limit: 100 })
+        .catch(() => []));
+      const definitions = asList(await sr.entities.ConstructionSystemElement
+        .filter({ system_id: system.id }, { sort: 'element_key', limit: 300 })
+        .catch(() => []));
+      if (!templates.length) {
+        return Response.json(
+          { error: 'El sistema de prueba no declara etapas.', code: 'sistema_sin_etapas' },
+          { status: 400 },
+        );
+      }
+      if (!definitions.length) {
+        return Response.json(
+          { error: 'El sistema de prueba no declara elementos.', code: 'sistema_sin_elementos' },
+          { status: 409 },
+        );
+      }
+
+      const scene = await sceneForImage(sr, session.id, sourceImage.id);
+      const siblings = scene ? await sceneElements(sr, scene.id) : [];
+      const proposal = buildAutoProposal({
+        regions: regions.intervention,
+        systemElements: definitions,
+        templates,
+        existingElements: siblings,
+      });
+
+      const cycles = findRelationCycles(proposal.proposals);
+      if (cycles.length) {
+        return Response.json(
+          {
+            error: 'Las relaciones de orden del sistema de prueba forman un ciclo.',
+            code: 'relaciones_circulares',
+            relation_cycles: cycles,
+          },
+          { status: 400 },
+        );
+      }
+
+      let sync = null;
+      if (scene) {
+        const diff = diffRegions(scene.intervention_regions || [], regions.intervention);
+        const summary = {
+          added: diff.added?.length || 0,
+          removed: diff.removed?.length || 0,
+          changed: diff.changed?.length || 0,
+        };
+        sync = {
+          version: Number(scene.version) || 1,
+          status: scene.sync_status || 'sincronizada',
+          summary,
+          needs_review: hasChanges(summary),
+        };
+      }
+
+      const systemPayload = {
+        id: system.id,
+        name: system.name,
+        version: Number(system.version) || 1,
+        key: system.system_key,
+      };
+
+      const prepared = await prepareSceneFromProposal({
+        base44, sr, user, session, sourceImage, system, systemKey,
+        regions, templates, proposal, scene, siblings, sync, systemPayload,
+      });
+
+      await sr.entities.OpAuditLog.create({
+        entity: 'VisualScene',
+        entity_id: prepared.scene?.id || '',
+        action: 'create',
+        field: 'prepare_test',
+        old_value: '',
+        new_value: String(prepared.created || 0),
+        actor: user.full_name || user.email || '',
+        timestamp: new Date().toISOString(),
+        description: `Preparación de prueba ${system.system_key} v${Number(system.version) || 1} · ${prepared.created || 0} elemento(s) creados · ${prepared.reused || 0} reutilizados`,
+      }).catch(() => {});
+
+      return Response.json({
+        ...prepared,
+        test_mode: {
+          environment,
+          system_is_test: true,
+          commercial_guard: 'intacto: auto_prepare sigue rechazando sistemas de prueba',
+        },
       });
     }
 
