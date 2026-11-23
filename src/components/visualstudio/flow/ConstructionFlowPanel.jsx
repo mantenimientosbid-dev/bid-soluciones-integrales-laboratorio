@@ -3,7 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, Layers, Loader2, Wand2 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import StageTimeline from "../StageTimeline";
-import SceneElementsPanel from "../scene/SceneElementsPanel";
 import RenderPlanPanel from "../RenderPlanPanel";
 import StageSelection from "./StageSelection";
 import GenerateStagesDialog from "./GenerateStagesDialog";
@@ -23,7 +22,7 @@ const byOrder = (list) => (list || []).slice().sort((a, b) => Number(a.stage_ord
 export default function ConstructionFlowPanel({
   sessionId, session, activeImage, regions, finalVariant,
   instructions, materials, preserve, measurements,
-  sourceUrl, finalUrl, onCompare, onSaveRegions, selectedIndex=-1, elementOpenRequest=0,
+  sourceUrl, finalUrl, onCompare, onSaveRegions,
 }) {
   const queryClient = useQueryClient();
   const [systemKey, setSystemKey] = useState("");
@@ -551,14 +550,7 @@ export default function ConstructionFlowPanel({
         </>
       )}
 
-      <AdvancedSection allowed={canAdvanced} openRequest={elementOpenRequest}>
-        <SceneElementsPanel
-          sessionId={sessionId}
-          activeImage={activeImage}
-          regions={regions}
-          selectedIndex={selectedIndex}
-          openRequest={elementOpenRequest}
-        />
+      <AdvancedSection id="bid-advanced-render" title="Planes de render avanzados" allowed={canAdvanced}>
         <RenderPlanPanel
           sessionId={sessionId}
           session={session}

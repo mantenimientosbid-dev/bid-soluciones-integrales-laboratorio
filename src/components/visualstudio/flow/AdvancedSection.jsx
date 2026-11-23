@@ -4,12 +4,12 @@ import { ChevronDown, ChevronUp, Lock, Settings2 } from "lucide-react";
 // Edición constructiva avanzada: elementos manuales y detalle de planes.
 // Solo se abre para perfiles autorizados; el backend valida el permiso real en
 // cada escritura, esto solo evita ofrecer herramientas que no corresponden.
-export default function AdvancedSection({ allowed, children, openRequest=0 }) {
+export default function AdvancedSection({ allowed, children, openRequest=0, id="bid-advanced-scene", title="Edición constructiva avanzada" }) {
   const [open, setOpen] = useState(false);
   useEffect(()=>{if(allowed && openRequest>0)setOpen(true)},[allowed,openRequest]);
 
   return (
-    <div id="bid-advanced-scene" className="rounded-2xl border border-gray-200 bg-white">
+    <div id={id} className="rounded-2xl border border-gray-200 bg-white">
       <button
         type="button"
         onClick={() => allowed && setOpen((value) => !value)}
@@ -18,7 +18,7 @@ export default function AdvancedSection({ allowed, children, openRequest=0 }) {
       >
         <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
           {allowed ? <Settings2 className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-          Edición constructiva avanzada
+          {title}
         </span>
         {allowed && (open ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />)}
       </button>

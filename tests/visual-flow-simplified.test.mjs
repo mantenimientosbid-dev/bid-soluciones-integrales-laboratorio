@@ -5,7 +5,10 @@ const load=p=>readFileSync(new URL(p,import.meta.url),"utf8");
 test("configurador sin salida dejó de ser el panel principal",()=>{
  const s=load("../src/pages/VisualStudioSession.jsx");
  assert.ok(!s.includes("<ConfiguradorConstructivo"));
- assert.ok(s.indexOf("<ObjectPlacementToolbar")<s.indexOf("<CanvasEditor"));
+ assert.ok(s.includes("<ObjectPlacementToolbar"));
+ assert.ok(s.includes("<CanvasEditor"));
+ // En móviles la barra de objetos se adelanta visualmente mediante clases order.
+ assert.ok(s.includes("order-1 lg:order-2"));
 });
 test("se permite una propuesta visual sin inventar medidas",()=>{
  const s=load("../src/components/visualstudio/scene/ElementForm.jsx");

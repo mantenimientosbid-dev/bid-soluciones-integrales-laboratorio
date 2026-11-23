@@ -13,6 +13,9 @@ import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
 import VariantsPanel from "@/components/visualstudio/VariantsPanel";
 import ConstructionFlowPanel from "@/components/visualstudio/flow/ConstructionFlowPanel";
+import VisualWorkflowNav from "@/components/visualstudio/VisualWorkflowNav";
+import SceneElementsPanel from "@/components/visualstudio/scene/SceneElementsPanel";
+import AdvancedSection from "@/components/visualstudio/flow/AdvancedSection";
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
 import {
@@ -36,6 +39,7 @@ export default function VisualStudioSession() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
+  const [activeStep, setActiveStep] = useState("foto");
   const [tool, setTool] = useState("pincel");
   const [regionType, setRegionType] = useState("remodelacion");
   const [regions, setRegions] = useState([]);
@@ -178,6 +182,7 @@ export default function VisualStudioSession() {
 
   const configureSelectedObject = async () => {
     if(!canEditObjects || !isObjectRegion(regions[selectedIndex]))return;
+    setActiveStep("disenar");
     setConfiguringObject(true);
     try {
       await saveRegions();
@@ -243,6 +248,7 @@ export default function VisualStudioSession() {
       const first = created[0];
       if (first) {
         setActiveImageId(first.id);
+        setActiveStep("disenar");
         loadedImageRef.current = "";
         await base44.entities.VisualSession.update(sessionId, {
           active_source_image_id: first.id,
@@ -603,126 +609,174 @@ export default function VisualStudioSession() {
           </p>
         </div>
 
-        <div className="grid lg:grid-cols-[minmax(0,1fr)_380px] gap-3 items-start">
-          {/* Editor */}
-          <div className="min-w-0 space-y-3">
+        <div className="space-y-4">
+          <VisualWorkflowNav
+            active={activeStep}
+            onChange={setActiveStep}
+            hasPhoto={!!activeImage}
+            hasRegions={regions.length > 0}
+            hasVariants={variants.length > 0}
+            hasApproved={!!approvedVariant}
+          />
+
+          <section id="bid-panel-foto" role="tabpanel" aria-labelledby="bid-tab-foto"
+            className={activeStep === "foto" ? "space-y-3" : "hidden"}>
             <SourceStrip
               images={images}
               activeId={activeImage?.id || ""}
               uploading={uploadingSource}
-              onSelect={(img) => setActiveImageId(img.id)}
+              onSelect={(img) => { setActiveImageId(img.id); setActiveStep("disenar"); }}
               onAdd={uploadFiles}
             />
+            {activeImage ? (
+              <div className="bg-white rounded-2xl border border-gray-200 p-3 space-y-2">
+                <img src={pickFile(fileMap, "source", activeImage.id, activeImage.file_url)}
+                  alt="Fotografía elegida para la propuesta"
+                  className="w-full max-h-[55vh] object-contain rounded-xl bg-slate-100"/>
+                <button type="button" onClick={() => setActiveStep("disenar")}
+                  className="w-full rounded-xl bg-[#013144] text-white text-sm font-bold py-3">
+                  Diseñar sobre esta fotografía
+                </button>
+              </div>
+            ) : (
+              <p className="bg-white rounded-xl p-4 text-sm text-gray-600">Usa Cámara o Subir para empezar. Puedes agregar más ángulos después.</p>
+            )}
+          </section>
 
+          <section id="bid-panel-disenar" role="tabpanel" aria-labelledby="bid-tab-disenar"
+            className={activeStep === "disenar" ? "space-y-3" : "hidden"}>
             {activeImage ? (
               <>
-                {canEditObjects && <ObjectPlacementToolbar
-                  selectedRegion={regions[selectedIndex]}
-                  onAdd={addObject}
-                  onTransform={transformSelectedObject}
-                  onConfigure={configureSelectedObject}
-                  configuring={configuringObject}
-                />}
-                <CanvasEditor
-                  imageUrl={pickFile(fileMap, "source", activeImage.id, activeImage.file_url)}
-                  regions={regions}
-                  tool={tool}
-                  regionType={regionType}
-                  selectedIndex={selectedIndex}
-                  onSelect={setSelectedIndex}
-                  onChange={applyRegions}
-                  onBeginDrag={beginDrag}
-                />
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-[11px] text-gray-500">
-                    {regions.length} marca(s){savedAt ? ` · guardado ${savedAt}` : ""}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleSave}
-                    disabled={savingRegions}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#013144] disabled:opacity-50"
-                  >
-                    {savingRegions ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Guardar zona
-                  </button>
+                <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-3 items-start">
+                  <div className="min-w-0 space-y-3 order-2 lg:order-1">
+                    <CanvasEditor
+                      imageUrl={pickFile(fileMap, "source", activeImage.id, activeImage.file_url)}
+                      regions={regions}
+                      tool={tool}
+                      regionType={regionType}
+                      selectedIndex={selectedIndex}
+                      onSelect={setSelectedIndex}
+                      onChange={applyRegions}
+                      onBeginDrag={beginDrag}
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs text-gray-500">{regions.length} marca(s){savedAt ? ` · guardado ${savedAt}` : ""}</p>
+                      <button type="button" onClick={handleSave} disabled={savingRegions}
+                        className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#013144] disabled:opacity-50">
+                        {savingRegions ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                        Guardar zonas
+                      </button>
+                    </div>
+                    <EditorToolbar
+                      allowObjects={canEditObjects}
+                      tool={tool}
+                      setTool={setTool}
+                      regionType={regionType}
+                      setRegionType={applyRegionType}
+                      operation={operation}
+                      operationLabel={OPERATION_LABELS[operation]}
+                      canUndo={undoStack.length > 0}
+                      canRedo={redoStack.length > 0}
+                      onUndo={undo}
+                      onRedo={redo}
+                      selectedIndex={selectedIndex}
+                      onDeleteSelected={deleteSelected}
+                    />
+                  </div>
+                  <div className="min-w-0 space-y-3 order-1 lg:order-2">
+                    {canEditObjects && <ObjectPlacementToolbar
+                      selectedRegion={regions[selectedIndex]}
+                      onAdd={addObject}
+                      onTransform={transformSelectedObject}
+                      onConfigure={configureSelectedObject}
+                      configuring={configuringObject}
+                    />}
+                    <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2 text-xs text-gray-600">
+                      <p className="font-bold text-[#013144]">Más formas de editar</p>
+                      <p>Usa Pincel, Rectángulo o Polígono debajo de la foto para marcar zonas.</p>
+                      <button type="button" onClick={() => setActiveStep("foto")}
+                        className="font-semibold underline text-[#013144]">Cambiar fotografía</button>
+                    </div>
+                  </div>
                 </div>
-                <EditorToolbar
-                  allowObjects={canEditObjects}
-                  tool={tool}
-                  setTool={setTool}
-                  regionType={regionType}
-                  setRegionType={applyRegionType}
-                  operation={operation}
-                  operationLabel={OPERATION_LABELS[operation]}
-                  canUndo={undoStack.length > 0}
-                  canRedo={redoStack.length > 0}
-                  onUndo={undo}
-                  onRedo={redo}
-                  selectedIndex={selectedIndex}
-                  onDeleteSelected={deleteSelected}
-                />
+                {canEditObjects && <AdvancedSection allowed title="Elementos y propiedades de la escena" openRequest={elementOpenRequest}>
+                  <SceneElementsPanel
+                    sessionId={sessionId}
+                    activeImage={activeImage}
+                    regions={regions}
+                    selectedIndex={selectedIndex}
+                    openRequest={elementOpenRequest}
+                  />
+                </AdvancedSection>}
+                <button type="button" onClick={() => setActiveStep("visualizar")}
+                  className="w-full rounded-xl bg-[#013144] py-3 text-white font-bold text-sm">
+                  Continuar para visualizar propuesta
+                </button>
               </>
             ) : (
-              <div className="bg-white rounded-2xl border border-gray-200 p-6 text-center">
-                <Layers className="w-7 h-7 text-gray-300 mx-auto mb-2" />
-                <p className="text-sm font-bold text-gray-700">Captura la zona a intervenir</p>
-                <p className="text-xs text-gray-500 mt-1">Toma una foto con la cámara o sube una imagen existente.</p>
+              <div className="bg-white border rounded-xl p-4 space-y-2">
+                <p className="text-sm text-gray-600">Necesitas una fotografía antes de colocar objetos o dibujar.</p>
+                <button type="button" onClick={() => setActiveStep("foto")} className="text-sm font-bold text-[#013144] underline">Ir a fotografías</button>
               </div>
             )}
-          </div>
+          </section>
 
-          {/* Paneles */}
-          <div className="min-w-0 space-y-3">
-            {quoteResult && (
-              <div className="rounded-2xl bg-green-50 border border-green-200 p-3">
-                <p className="flex items-center gap-1.5 text-xs font-bold text-green-800">
-                  <CheckCircle2 className="w-4 h-4" /> Cotización {quoteResult.folio} creada
-                </p>
-                <a href={quoteResult.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-[11px] font-bold text-green-700 mt-1 underline">
-                  Ver cotización <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-            )}
-
-            <InterventionPanel
-              operation={operation}
-              setOperation={applyOperation}
-              instructions={instructions}
-              setInstructions={setInstructions}
-              materials={materials}
-              setMaterials={setMaterials}
-              measurements={measurements}
-              setMeasurements={setMeasurements}
-              preserve={preserve}
-              setPreserve={setPreserve}
-              onBidai={handleBidai}
-              bidaiLoading={bidaiLoading}
-              bidaiHints={hints}
-              onGenerate={handleGenerate}
-              generating={generating}
-              canGenerate={!!activeImage && regions.length > 0 && instructions.trim().length > 0}
-              error={error}
-              hasRegions={regions.length > 0}
-            />
-
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Variantes ({variants.length})</p>
-              <VariantsPanel
-                variants={variants}
-                busyId={busyId}
-                onApprove={setApproveTarget}
-                onDuplicate={duplicateVariant}
-                onDelete={deleteVariant}
-                onQuote={requestQuote}
-                onCompare={(v, imageUrl, sourceUrl) => setCompare({
-                  beforeUrl: sourceUrl || v.source_image_url,
-                  afterUrl: imageUrl || v.image_url,
-                  beforeLabel: "Original",
-                  afterLabel: v.variant_label,
-                })}
+          <section id="bid-panel-visualizar" role="tabpanel" aria-labelledby="bid-tab-visualizar"
+            className={activeStep === "visualizar" ? "space-y-3" : "hidden"}>
+            {!activeImage && <p className="text-sm text-amber-700 bg-amber-50 p-3 rounded-xl">Primero toma o sube una fotografía en el paso Foto.</p>}
+            {!regions.length && <p className="text-xs text-amber-700 bg-amber-50 p-3 rounded-xl">Primero marca una zona en el paso Diseñar.</p>}
+            <div className="grid lg:grid-cols-2 items-start gap-3">
+              <InterventionPanel
+                operation={operation}
+                setOperation={applyOperation}
+                instructions={instructions}
+                setInstructions={setInstructions}
+                materials={materials}
+                setMaterials={setMaterials}
+                measurements={measurements}
+                setMeasurements={setMeasurements}
+                preserve={preserve}
+                setPreserve={setPreserve}
+                onBidai={handleBidai}
+                bidaiLoading={bidaiLoading}
+                bidaiHints={hints}
+                onGenerate={handleGenerate}
+                generating={generating}
+                canGenerate={!!activeImage && regions.length > 0 && instructions.trim().length > 0}
+                error={error}
+                hasRegions={regions.length > 0}
               />
+              <div className="min-w-0 space-y-3">
+                {quoteResult && (
+                  <div className="rounded-2xl bg-green-50 border border-green-200 p-3">
+                    <p className="flex items-center gap-1.5 text-xs font-bold text-green-800">
+                      <CheckCircle2 className="w-4 h-4" /> Cotización {quoteResult.folio} creada
+                    </p>
+                    <a href={quoteResult.url} target="_blank" rel="noreferrer"
+                      className="text-xs font-bold text-green-700 underline">Ver cotización <ExternalLink className="w-3 h-3 inline" /></a>
+                  </div>
+                )}
+                <p className="text-xs font-bold uppercase text-gray-500">Propuestas visuales ({variants.length})</p>
+                <VariantsPanel
+                  variants={variants}
+                  busyId={busyId}
+                  onApprove={setApproveTarget}
+                  onDuplicate={duplicateVariant}
+                  onDelete={deleteVariant}
+                  onQuote={requestQuote}
+                  onCompare={(v, imageUrl, sourceUrl) => setCompare({
+                    beforeUrl: sourceUrl || v.source_image_url,
+                    afterUrl: imageUrl || v.image_url,
+                    beforeLabel: "Original",
+                    afterLabel: v.variant_label,
+                  })}
+                />
+              </div>
             </div>
+          </section>
 
+          <section id="bid-panel-etapas" role="tabpanel" aria-labelledby="bid-tab-etapas"
+            className={activeStep === "etapas" ? "space-y-3" : "hidden"}>
             <ConstructionFlowPanel
               sessionId={sessionId}
               session={session}
@@ -737,10 +791,18 @@ export default function VisualStudioSession() {
               finalUrl={pickFile(fileMap, "variant", finalVariant?.id, finalVariant?.image_url)}
               onCompare={setCompare}
               onSaveRegions={saveRegions}
-              selectedIndex={selectedIndex}
-              elementOpenRequest={elementOpenRequest}
             />
+          </section>
 
+          <section id="bid-panel-resultado" role="tabpanel" aria-labelledby="bid-tab-resultado"
+            className={activeStep === "resultado" ? "space-y-3" : "hidden"}>
+            {!approvedVariant && (
+              <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2">
+                <p className="text-xs text-gray-600">Aprueba una propuesta en Visualizar antes de documentar la ejecución. Puedes subir fotos de avance cuando corresponda.</p>
+                <button type="button" onClick={() => setActiveStep("visualizar")}
+                  className="text-xs font-bold text-[#013144] underline">Ir a propuestas para aprobar o cotizar</button>
+              </div>
+            )}
             <ProgressPanel
               project={project}
               session={session}
@@ -750,14 +812,14 @@ export default function VisualStudioSession() {
               onUpload={uploadPhotos}
               onCompare={setCompare}
             />
+          </section>
 
-            <div className="flex items-start gap-2 rounded-2xl bg-amber-50 border border-amber-200 p-3">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <p className="text-[10px] leading-snug text-amber-800">
-                Visualización conceptual. El resultado final puede variar y está sujeto a validación técnica, materiales, medidas y condiciones de obra. No es un plano ni una representación dimensionalmente exacta.
-              </p>
+          {(activeStep === "visualizar" || activeStep === "etapas" || activeStep === "resultado") && (
+            <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-3">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5"/>
+              <p className="text-xs text-amber-800">Visualización conceptual, no plano técnico. Las dimensiones, los sistemas y las condiciones de obra requieren verificación profesional.</p>
             </div>
-          </div>
+          )}
         </div>
       </div>
 
