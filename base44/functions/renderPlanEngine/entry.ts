@@ -12,6 +12,7 @@ import { invalidateRenderPlans, CHANGE_TYPES } from '../../shared/renderEngine/i
 import { summarizeBudget } from '../../shared/renderEngine/budget.js';
 import { qualityIndicators, stageConsistency } from '../../shared/renderEngine/quality.js';
 import { toPortablePlan, RENDERPLAN_CONTRACT_VERSION } from '../../shared/renderEngine/contracts.js';
+import { planValidityReport, supersessionUpdates } from '../../shared/renderEngine/validity.js';
 
 // BID Construction Engine — Fase 3: motor de planificación de renders.
 //
@@ -246,6 +247,21 @@ export default async function (req) {
       });
     }
 
+    // ── validity: clasificación de vigencia (solo lectura) ─────────────────
+    if (action === 'validity') {
+      const plans = asList(await sr.entities.RenderPlan
+        .filter({ stage_sequence_id: sequence.id }, { sort: 'stage_order', limit: 200 })
+        .catch(() => []));
+      const report = planValidityReport({ plans, sceneVersion: context.scene?.version || 0 });
+      return Response.json({
+        sequence_id: sequence.id,
+        scene_id: context.scene?.id || '',
+        sync_status: context.scene?.sync_status || '',
+        ...report,
+        contract: RENDERPLAN_CONTRACT_VERSION,
+      });
+    }
+
     // ── invalidate ─────────────────────────────────────────────────────────
     if (action === 'invalidate') {
       const change = body?.change || {};
@@ -419,6 +435,29 @@ export default async function (req) {
         }
       }
 
+      // ── Control de vigencia ──────────────────────────────────────────────
+      // Al compilar sobre la versión vigente, los planes de versiones anteriores
+      // dejan de ser ejecutables: se marcan y se anota qué plan los sustituye.
+      // No se borra ninguno, no se toca un trabajo en vuelo y no se reescribe el
+      // resultado de un plan completado.
+      let supersession = { marked: 0, kept_historical: 0, omitted_in_flight: 0, unchanged: 0, updates: [] };
+      if (body?.persist) {
+        const allPlans = asList(await sr.entities.RenderPlan
+          .filter({ stage_sequence_id: sequence.id }, { sort: 'stage_order', limit: 200 })
+          .catch(() => []));
+        const pass = supersessionUpdates({ plans: allPlans, sceneVersion: context.scene?.version || 0 });
+        for (const item of pass.updates) {
+          await sr.entities.RenderPlan.update(item.id, item.patch).catch(() => null);
+        }
+        supersession = {
+          marked: pass.updates.filter((item) => !item.keep_result).length,
+          kept_historical: pass.updates.filter((item) => item.keep_result).length,
+          omitted_in_flight: pass.omitted.length,
+          unchanged: pass.unchanged,
+          updates: pass.updates.map((item) => ({ id: item.id, stage_key: item.stage_key, ...item.patch })),
+        };
+      }
+
       return Response.json({
         contract: RENDERPLAN_CONTRACT_VERSION,
         session_id: session.id,
@@ -440,6 +479,7 @@ export default async function (req) {
         blocked_reason: blockingQuota?.message || (budget.blocked ? 'La selección excede un límite configurado.' : ''),
         persisted: body?.persist ? persisted : [],
         duplicates,
+        supersession,
         execution_note: body?.persist
           ? 'Planes guardados. No se envió nada a ningún proveedor: la ejecución real se habilita en la prueba autorizada.'
           : 'Vista previa del plan. No se guardó nada ni se envió nada al proveedor.',

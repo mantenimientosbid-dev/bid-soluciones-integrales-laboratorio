@@ -152,6 +152,51 @@ async function releaseReservation(sr, eventId, reason) {
   await markCancelled(sr, eventId, { reason, remoteStateKnown: true }).catch(() => null);
 }
 
+// Revalidación de último momento: relee el plan y su escena justo antes de
+// llamar al proveedor. Repite la verificación inicial cuando ya hay reclamo,
+// trabajo y cuota reservada, para que una carrera no envíe la instrucción de
+// una escena que ya cambió ni de un plan sustituido.
+async function revalidateBeforeSend(sr, plan, jobId) {
+  const current = await sr.entities.RenderPlan.get(plan.id).catch(() => null);
+  if (!current) {
+    return { ok: false, stale: true, code: 'plan_inexistente', error: 'El plan ya no existe.', detail: '' };
+  }
+  if (String(current.execution_job_id || '') !== String(jobId)) {
+    return {
+      ok: false,
+      stale: false,
+      code: 'ejecucion_en_curso',
+      error: 'Otra solicitud tomó el plan.',
+      detail: 'No se envió nada al proveedor y la unidad reservada se liberó.',
+    };
+  }
+  if (current.execution_status === 'desactualizado' || current.superseded_by_id) {
+    return {
+      ok: false,
+      stale: true,
+      code: 'plan_desactualizado',
+      error: 'El plan quedó desactualizado antes del envío.',
+      detail: current.stale_reason || 'Una revisión posterior de la misma etapa lo sustituye.',
+    };
+  }
+  if (current.scene_id) {
+    const scene = await sr.entities.VisualScene.get(current.scene_id).catch(() => null);
+    if (!scene) {
+      return { ok: false, stale: true, code: 'escena_inexistente', error: 'La escena del plan ya no existe.', detail: '' };
+    }
+    if (Number(scene.version) !== Number(current.scene_version)) {
+      return {
+        ok: false,
+        stale: true,
+        code: 'plan_desactualizado',
+        error: 'La escena cambió justo antes del envío.',
+        detail: `El plan usa la versión ${current.scene_version} y la escena está en la ${scene.version}. Compila una nueva revisión.`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
 export default async function (req) {
   // Estado del reclamo en curso: si algo falla a mitad de la ejecución (por
   // ejemplo, un límite de consultas) el plan se libera en lugar de quedar
@@ -643,6 +688,27 @@ export default async function (req) {
         code: 'ejecucion_en_curso',
         detail: 'No se envió nada al proveedor y la unidad reservada se liberó.',
       }, { status: 409 });
+    }
+
+    // 8.5 Revalidación inmediata antes del envío externo. Entre la verificación
+    // inicial y este punto otra solicitud pudo cambiar la escena o invalidar el
+    // plan: si dejó de ser vigente no se envía nada y la unidad se libera.
+    const guard = await revalidateBeforeSend(sr, plan, job.id);
+    if (!guard.ok) {
+      await sr.entities.AIProcessingJob.update(job.id, {
+        status: 'cancelado',
+        error_message: guard.detail || guard.error,
+        finished_at: new Date().toISOString(),
+      }).catch(() => null);
+      await releaseReservation(sr, usageEventId, 'plan_dejo_de_ser_vigente');
+      await sr.entities.RenderPlan.update(plan.id, {
+        execution_status: guard.stale ? 'desactualizado' : 'planificado',
+        remote_state: 'sin_enviar',
+        last_error: guard.detail || guard.error,
+        execution_claim: '',
+        ...(guard.stale ? { stale_reason: guard.detail || guard.error } : {}),
+      }).catch(() => null);
+      return Response.json({ error: guard.error, code: guard.code, detail: guard.detail }, { status: 409 });
     }
 
     await sr.entities.VisualStage.update(plan.stage_id, {
