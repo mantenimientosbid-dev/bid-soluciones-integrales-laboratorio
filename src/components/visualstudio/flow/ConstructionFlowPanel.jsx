@@ -11,7 +11,7 @@ import AdvancedSection from "./AdvancedSection";
 import { FLOW_STATUS } from "./labels";
 import { ensureStageSequence } from "@/lib/stageSequence";
 import { useRenderResume } from "@/hooks/useRenderResume";
-import EnvironmentBadge from "../EnvironmentBadge";
+import EnvironmentBadge, { useDataEnvironment } from "../EnvironmentBadge";
 
 const byOrder = (list) => (list || []).slice().sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
 
@@ -70,19 +70,27 @@ export default function ConstructionFlowPanel({
   );
 
   // La elección es siempre explícita: nunca se toma el primer sistema de la
-  // lista. Se conserva la que el usuario ya había elegido para esta sesión.
-  const choiceKey = `bid:visual:system:${sessionId}`;
+  // lista. Se guarda por entorno, proyecto y sesión, porque el navegador
+  // comparte almacenamiento entre Test y Producción y una selección no debe
+  // cruzarse. `env` sale del backend verificado: si es desconocido no se guarda
+  // nada y tampoco se recuperan claves antiguas sin entorno.
+  const { code: envCode } = useDataEnvironment();
+  const projectId = session?.visual_project_id || "";
+  const choiceKey = envCode && envCode !== "unknown" && sessionId
+    ? `bid:visual:system:${envCode}:${projectId}:${sessionId}`
+    : "";
+
   useEffect(() => {
-    if (!sessionId) return;
+    if (!choiceKey) { setSystemKey(""); return; }
     setSystemKey(window.localStorage.getItem(choiceKey) || "");
-  }, [sessionId]);
+  }, [choiceKey]);
 
   const chooseSystem = (key) => {
     setSystemKey(key);
     setProposal(null);
     setPreview(null);
     setNoElements(false);
-    if (sessionId) window.localStorage.setItem(choiceKey, key);
+    if (choiceKey) window.localStorage.setItem(choiceKey, key);
   };
 
   const selectedSystem = systems.find((system) => system.key === systemKey) || null;
