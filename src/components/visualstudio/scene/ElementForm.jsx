@@ -69,19 +69,22 @@ export default function ElementForm({
   const [status, setStatus] = useState(element ? "guardado" : "borrador");
   const [error, setError] = useState("");
   const [recovered, setRecovered] = useState(false);
+  // El cliente puede visualizar sin medir. La geometría visual no equivale a escala física.
+  const [conceptual, setConceptual] = useState(!element || element?.technical_meta?.measurement_pending === true);
 
   const { fields, generic } = fieldsForTypology(typologyKey);
 
   // El borrador local solo se recupera al crear un elemento. Al editar, manda
   // siempre el registro del backend.
   useEffect(() => {
-    if (!draftKey || element) return;
+    if (!draftKey || element || suggestedTypology) return;
     try {
       const saved = JSON.parse(window.localStorage.getItem(draftKey) || "null");
       if (!saved) return;
       const key = saved.typology_key || "";
       setTypologyKey(key);
       setValues({ ...emptyValues(fieldsForTypology(key).fields), ...(saved.values || {}) });
+      setConceptual(saved.conceptual !== false);
       setSystem(saved.system || null);
       setComponents(Array.isArray(saved.components) ? saved.components : []);
       setLabel(saved.label || "");
@@ -103,9 +106,10 @@ export default function ElementForm({
       components,
       label,
       element_type: elementType,
+      conceptual,
       updated_at: new Date().toISOString(),
     }));
-  }, [draftKey, typologyKey, values, system, components, label, elementType, status]);
+  }, [draftKey, typologyKey, values, system, components, label, elementType, conceptual, status]);
 
   const touch = () => setStatus((current) => (current === "guardando" ? current : "sucio"));
 
@@ -130,7 +134,7 @@ export default function ElementForm({
     event.preventDefault();
     setError("");
 
-    const missing = missingRequired(fields, values);
+    const missing = conceptual ? [] : missingRequired(fields, values);
     if (missing.length) {
       setError(`Completa los campos obligatorios: ${missing.map((field) => field.label).join(", ")}.`);
       setStatus("error");
@@ -150,8 +154,10 @@ export default function ElementForm({
       && Number.isInteger(storedRegion)
       && storedRegion === Number(regionIndex);
 
-    const measurements = measurementsFromValues(fields, values);
-    const meta = technicalMetaFromValues(fields, values);
+    const measurements = conceptual ? [] : measurementsFromValues(fields, values);
+    const meta = conceptual
+      ? { measurement_pending: true, configuration_status: "conceptual" }
+      : { ...technicalMetaFromValues(fields, values), measurement_pending: false, configuration_status: "detallada" };
     const derivedSource = measurements.some((item) => item.source === "calibrada")
       ? "calibrada"
       : (measurements.length ? "declarada" : "sin_escala");
@@ -167,16 +173,16 @@ export default function ElementForm({
         elementType,
         label: label || region.label || "",
         typologyKey,
-        componentKey: components[0]?.component_key || "",
-        systemKey: system?.key || "",
-        systemLabel: system?.label || "",
+        componentKey: conceptual ? "" : (components[0]?.component_key || ""),
+        systemKey: conceptual ? "" : (system?.key || ""),
+        systemLabel: conceptual ? "" : (system?.label || ""),
         appearsStage: Number(appearsStage) || 1,
         closesStage: Number(closesStage) || 0,
         measurementSource: derivedSource,
         measurements,
         technicalMeta: {
           ...meta,
-          ...(system
+          ...(!conceptual && system
             ? {
               system: {
                 id: system.id || "",
@@ -186,7 +192,7 @@ export default function ElementForm({
               },
             }
             : {}),
-          ...(components.length
+          ...(!conceptual && components.length
             ? {
               components: components.map((item) => ({
                 component_key: item.component_key,
@@ -258,24 +264,32 @@ export default function ElementForm({
         )}
       </div>
 
-      {fields.length > 0 && (
+      <div className="space-y-2 rounded-xl border border-[#B7D6DD] bg-white p-3">
+        <p className="text-xs font-extrabold text-[#013144]">¿Tienes medidas?</p>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => { setConceptual(true); touch(); }} className={`rounded-lg border p-2 text-xs font-bold ${conceptual ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}>No, por ahora</button>
+          <button type="button" onClick={() => { setConceptual(false); touch(); }} className={`rounded-lg border p-2 text-xs font-bold ${!conceptual ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}>Sí, las tengo</button>
+        </div>
+        {conceptual && <p className="text-[11px] text-gray-600">Se guardará un borrador visual con medidas pendientes, sin inventar dimensiones ni calcular materiales. Podrás completarlas más adelante.</p>}
+      </div>
+      {!conceptual && fields.length > 0 && (
         <FieldGroup fields={fields} values={values} onChange={setValue} idPrefix="el" dense />
       )}
 
-      {warnings.map((warning) => (
+      {!conceptual && warnings.map((warning) => (
         <p key={warning} className="text-[9px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-1.5">
           {warning} No bloquea el guardado.
         </p>
       ))}
 
-      <SystemPicker
+      {!conceptual && <SystemPicker
         typologyKey={typologyKey}
         useScope={values.uso_previsto || ""}
         system={system}
         onSystemChange={(next) => { setSystem(next); touch(); }}
         components={components}
         onComponentsChange={(next) => { setComponents(next); touch(); }}
-      />
+      />}
 
       <div className="grid grid-cols-2 gap-2">
         <div>
@@ -355,7 +369,7 @@ export default function ElementForm({
           style={{ backgroundColor: "#013144" }}
         >
           {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-          {saving ? "Guardando…" : "Guardar elemento"}
+          {saving ? "Guardando…" : (conceptual ? "Guardar propuesta sin medidas" : "Guardar elemento")}
         </button>
       </div>
     </form>
