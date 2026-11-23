@@ -28,7 +28,7 @@ import { buildAutoProposal, autoKey } from '../../shared/sceneEngine/autoScene.j
 
 const MAX_HISTORY = 40;
 const ELEMENT_TYPES = [
-  'muro', 'perfil_metalico', 'panel_yeso', 'columna', 'viga', 'cubierta',
+  'muro', 'perfil_metalico', 'panel_yeso', 'panel_cementicio', 'columna', 'viga', 'cubierta',
   'piso', 'recubrimiento', 'puerta', 'ventana', 'demolicion', 'otro',
 ];
 const MEASUREMENT_SOURCES = ['sin_escala', 'declarada', 'calibrada'];

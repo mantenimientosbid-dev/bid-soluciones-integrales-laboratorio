@@ -6,6 +6,7 @@ export const ELEMENT_TYPES = [
   { key: "muro", label: "Muro", color: "#2563EB" },
   { key: "perfil_metalico", label: "Perfil metálico", color: "#64748B" },
   { key: "panel_yeso", label: "Panel de yeso", color: "#94A3B8" },
+  { key: "panel_cementicio", label: "Panel cementicio", color: "#8B7BB8" },
   { key: "columna", label: "Columna", color: "#0EA5E9" },
   { key: "viga", label: "Viga", color: "#0891B2" },
   { key: "cubierta", label: "Cubierta", color: "#7C3AED" },

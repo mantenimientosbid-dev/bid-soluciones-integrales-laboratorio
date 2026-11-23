@@ -29,7 +29,7 @@ import {
 // secuencias existentes guardan el id de la versión con la que se planearon.
 
 const ELEMENT_TYPES = [
-  'muro', 'perfil_metalico', 'panel_yeso', 'columna', 'viga', 'cubierta',
+  'muro', 'perfil_metalico', 'panel_yeso', 'panel_cementicio', 'columna', 'viga', 'cubierta',
   'piso', 'recubrimiento', 'puerta', 'ventana', 'demolicion', 'otro',
 ];
 const OPERATIONS = ['construct', 'finish', 'repair'];
@@ -95,6 +95,15 @@ function normalizeElementInput(element) {
         .map((r) => ({ type: r.type, target_key: String(r.target_key).slice(0, 60) }))
       : [],
     material_default: String(element?.material_default || '').slice(0, 120),
+    component_key: String(element?.component_key || '').slice(0, 80),
+    unit: String(element?.unit || '').slice(0, 20),
+    dimension_template: element?.dimension_template && typeof element.dimension_template === 'object'
+      ? {
+        width_m: Number(element.dimension_template.width_m) || null,
+        height_m: Number(element.dimension_template.height_m) || null,
+        thickness_m: Number(element.dimension_template.thickness_m) || null,
+      }
+      : {},
     notes: String(element?.notes || '').slice(0, 400),
   };
 }
@@ -253,6 +262,8 @@ export default async function (req) {
           stages_count: 0,
           elements_count: 0,
           created_by_name: user.full_name || user.email || '',
+          typology_key: String(input?.typology_key || '').slice(0, 80),
+          use_scope: ['interior', 'exterior', 'humedo', 'ambos'].includes(input?.use_scope) ? input.use_scope : '',
           notes: String(input?.notes || '').slice(0, 600),
         });
       } else {
@@ -271,6 +282,10 @@ export default async function (req) {
           edit_revision: claimedRevision,
           last_edit_by_name: user.full_name || user.email || '',
           last_edit_at: new Date().toISOString(),
+          typology_key: String(input?.typology_key || system.typology_key || '').slice(0, 80),
+          use_scope: ['interior', 'exterior', 'humedo', 'ambos'].includes(input?.use_scope)
+            ? input.use_scope
+            : (system.use_scope || ''),
         });
 
         const verified = await loadSystem(sr, system.id);
@@ -339,6 +354,9 @@ export default async function (req) {
           removed_stage_key: element.removed_stage_key,
           relations: element.relations,
           material_default: element.material_default,
+          component_key: element.component_key,
+          unit: element.unit,
+          dimension_template: element.dimension_template,
           notes: element.notes,
         });
         elements.push(created);
@@ -472,6 +490,11 @@ export default async function (req) {
         stages_count: 0,
         elements_count: 0,
         created_by_name: user.full_name || user.email || '',
+        typology_key: source.typology_key || '',
+        use_scope: source.use_scope || '',
+        source_ids: Array.isArray(source.source_ids) ? source.source_ids : [],
+        // La revisión técnica no se hereda: una versión nueva debe validarse.
+        technical_status: 'sin_revision',
         notes: `Copia de la versión ${source.version}.`,
       });
 
@@ -508,6 +531,9 @@ export default async function (req) {
           removed_stage_key: element.removed_stage_key || '',
           relations: element.relations || [],
           material_default: element.material_default || '',
+          component_key: element.component_key || '',
+          unit: element.unit || '',
+          dimension_template: element.dimension_template || {},
           notes: element.notes || '',
         });
       }
