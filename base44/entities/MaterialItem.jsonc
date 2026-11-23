@@ -42,6 +42,18 @@
     "description": {
       "type": "string",
       "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    },
+    "yield_value": {
+      "type": "number",
+      "description": "Rendimiento por unidad de compra. Vac\u00edo mientras no haya dato verificado."
+    },
+    "yield_unit": {
+      "type": "string",
+      "description": "Unidad del rendimiento: m2, ml, pza."
+    },
+    "waste_pct": {
+      "type": "number",
+      "description": "Merma estimada en porcentaje. Se declara, no se supone."
     }
   },
   "required": [

@@ -22,6 +22,7 @@
         "muro",
         "perfil_metalico",
         "panel_yeso",
+        "panel_cementicio",
         "columna",
         "viga",
         "cubierta",
@@ -36,6 +37,7 @@
         "blue",
         "gray",
         "gray",
+        "purple",
         "blue",
         "blue",
         "purple",
@@ -97,6 +99,29 @@
     },
     "notes": {
       "type": "string"
+    },
+    "component_key": {
+      "type": "string",
+      "description": "Componente reutilizable (ConstructionComponent.key) que describe este elemento."
+    },
+    "dimension_template": {
+      "type": "object",
+      "description": "Dimensiones de referencia del elemento. Cada valor se acompa\u00f1a de su unidad y procedencia en el elemento de la escena; aqu\u00ed solo se declara la plantilla.",
+      "properties": {
+        "width_m": {
+          "type": "number"
+        },
+        "height_m": {
+          "type": "number"
+        },
+        "thickness_m": {
+          "type": "number"
+        }
+      }
+    },
+    "unit": {
+      "type": "string",
+      "description": "Unidad base del elemento: m2, ml, pza, kg."
     }
   },
   "required": [

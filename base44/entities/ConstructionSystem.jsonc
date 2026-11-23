@@ -74,6 +74,57 @@
     },
     "notes": {
       "type": "string"
+    },
+    "typology_key": {
+      "type": "string",
+      "description": "Tipolog\u00eda del cat\u00e1logo (ConstructionTypology.key) a la que pertenece este sistema."
+    },
+    "use_scope": {
+      "type": "string",
+      "enum": [
+        "interior",
+        "exterior",
+        "humedo",
+        "ambos"
+      ],
+      "enumColors": [
+        "blue",
+        "green",
+        "purple",
+        "gray"
+      ],
+      "description": "\u00c1mbito de uso previsto del sistema."
+    },
+    "technical_status": {
+      "type": "string",
+      "enum": [
+        "sin_revision",
+        "en_revision",
+        "validada",
+        "rechazada"
+      ],
+      "enumColors": [
+        "gray",
+        "yellow",
+        "green",
+        "red"
+      ],
+      "description": "Estado de la revisi\u00f3n t\u00e9cnica de la definici\u00f3n. No declara cumplimiento normativo."
+    },
+    "validated_by": {
+      "type": "string",
+      "description": "Responsable profesional que revis\u00f3 la definici\u00f3n."
+    },
+    "validated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "source_ids": {
+      "type": "array",
+      "description": "Fuentes documentales asociadas al sistema.",
+      "items": {
+        "type": "string"
+      }
     }
   },
   "required": [

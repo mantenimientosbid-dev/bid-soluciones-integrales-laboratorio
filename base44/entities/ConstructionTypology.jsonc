@@ -1,0 +1,94 @@
+{
+  "name": "ConstructionTypology",
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "description": "Identificador estable de la tipolog\u00eda (muro_divisorio, puerta_vano, plafon...). No cambia entre versiones."
+    },
+    "label": {
+      "type": "string",
+      "description": "Nombre visible de la tipolog\u00eda."
+    },
+    "parent_key": {
+      "type": "string",
+      "description": "Clave de la tipolog\u00eda padre. Vac\u00edo en las ra\u00edces (muros, pisos, plafones)."
+    },
+    "applies_to": {
+      "type": "string",
+      "enum": [
+        "interior",
+        "exterior",
+        "ambos"
+      ],
+      "enumColors": [
+        "blue",
+        "green",
+        "gray"
+      ],
+      "default": "ambos",
+      "description": "\u00c1mbito de uso previsto de la tipolog\u00eda."
+    },
+    "default_system_family": {
+      "type": "string",
+      "description": "family_key del sistema constructivo sugerido para esta tipolog\u00eda."
+    },
+    "order": {
+      "type": "number",
+      "default": 0,
+      "description": "Orden de presentaci\u00f3n dentro de su nivel."
+    },
+    "active": {
+      "type": "boolean",
+      "default": true,
+      "description": "Si est\u00e1 apagada no se ofrece al crear componentes ni sistemas."
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "key",
+    "label"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

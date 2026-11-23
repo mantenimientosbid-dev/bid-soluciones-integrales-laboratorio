@@ -2,6 +2,16 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { loadAccessProfile, sanitizeMessage } from '../../shared/visualStudioAccess.js';
 import { validateStageGraph, validateSystemElements } from '../../shared/sceneEngine/dependencies.js';
 import { RELATION_TYPES } from '../../shared/sceneEngine/relations.js';
+import {
+  COMPONENT_KINDS,
+  SOURCE_STATUS,
+  VERIFICATION_STATUS,
+  unitError,
+  validateSourceInput,
+  validateRuleInput,
+  componentGraphErrors,
+  publishBlockers,
+} from '../../shared/constructionCore.js';
 
 // BID Construction Engine — biblioteca de sistemas constructivos versionada.
 //
@@ -395,6 +405,29 @@ export default async function (req) {
         return Response.json({ error: 'El sistema necesita al menos una etapa' }, { status: 400 });
       }
 
+      // Puerta técnica: un sistema con requisitos obligatorios sin verificar no
+      // se publica. Una regla verificada solo acredita respaldo documental; no
+      // declara cumplimiento normativo del proyecto.
+      const [ruleRows, sourceRows] = await Promise.all([
+        sr.entities.ConstructionRule.list({ limit: 500 }).catch(() => []),
+        sr.entities.TechnicalSource.list({ limit: 500 }).catch(() => []),
+      ]);
+      const blockers = publishBlockers({
+        system,
+        rules: asList(ruleRows),
+        sources: asList(sourceRows),
+      });
+      if (blockers.length) {
+        return Response.json(
+          {
+            error: 'No se puede publicar: hay requisitos obligatorios sin verificar',
+            code: 'requisitos_sin_verificar',
+            blockers,
+          },
+          { status: 409 },
+        );
+      }
+
       // La versión anterior de la familia deja de estar vigente (no se borra).
       const familyRows = await sr.entities.ConstructionSystem
         .filter({ family_key: system.family_key, status: 'publicado' }, { limit: 50 })
@@ -495,6 +528,262 @@ export default async function (req) {
         notes: String(body?.reason || system.notes || 'Archivado desde la biblioteca.').slice(0, 600),
       });
       return Response.json({ system: archived });
+    }
+
+    // ── Núcleo constructivo: fuentes, reglas y componentes ──────────────────
+    const audit = async ({ entity, entity_id, audit_action, field, old_value, new_value, description }) => {
+      await sr.entities.OpAuditLog.create({
+        entity,
+        entity_id,
+        action: audit_action,
+        field: field || '',
+        old_value: old_value === undefined || old_value === null ? '' : String(old_value).slice(0, 900),
+        new_value: new_value === undefined || new_value === null ? '' : String(new_value).slice(0, 900),
+        actor: user.full_name || user.email || '',
+        timestamp: new Date().toISOString(),
+        description: String(description || '').slice(0, 900),
+      }).catch(() => {});
+    };
+
+    if (action === 'core_status') {
+      const [ruleRows, sourceRows, componentRows] = await Promise.all([
+        sr.entities.ConstructionRule.list({ limit: 500 }).catch(() => []),
+        sr.entities.TechnicalSource.list({ limit: 500 }).catch(() => []),
+        sr.entities.ConstructionComponent.list({ limit: 500 }).catch(() => []),
+      ]);
+      const rules = asList(ruleRows);
+      const sources = asList(sourceRows);
+      const components = asList(componentRows);
+      const system = body?.system_id ? await loadSystem(sr, body.system_id) : null;
+      return Response.json({
+        counts: { rules: rules.length, sources: sources.length, components: components.length },
+        component_errors: componentGraphErrors(components),
+        blockers: system ? publishBlockers({ system, rules, sources }) : [],
+      });
+    }
+
+    if (action === 'save_source') {
+      const input = body?.source || {};
+      const errors = validateSourceInput(input);
+      if (errors.length) return Response.json({ error: errors[0], errors }, { status: 400 });
+
+      const payload = {
+        jurisdiction: String(input.jurisdiction || '').slice(0, 120),
+        source_kind: input.source_kind,
+        authority: String(input.authority || '').slice(0, 200),
+        document_title: String(input.document_title || '').slice(0, 240),
+        document_id: String(input.document_id || '').slice(0, 140),
+        version: String(input.version || '').slice(0, 60),
+        effective_from: input.effective_from || null,
+        effective_to: input.effective_to || null,
+        scope: String(input.scope || '').slice(0, 800),
+        applicability: input.applicability && typeof input.applicability === 'object' ? input.applicability : {},
+        file_uri: String(input.file_uri || ''),
+        review_date: input.review_date || null,
+        reviewed_by: String(input.reviewed_by || '').slice(0, 200),
+        status: SOURCE_STATUS.includes(String(input.status)) ? input.status : 'en_revision',
+        notes: String(input.notes || '').slice(0, 600),
+      };
+
+      let saved;
+      if (body?.source_id) {
+        const existing = await sr.entities.TechnicalSource.get(body.source_id).catch(() => null);
+        if (!existing) return Response.json({ error: 'Fuente no encontrada' }, { status: 404 });
+        saved = await sr.entities.TechnicalSource.update(body.source_id, payload);
+        await audit({ entity: 'TechnicalSource', entity_id: saved.id, audit_action: 'update', description: `Fuente actualizada: ${payload.document_title}` });
+      } else {
+        saved = await sr.entities.TechnicalSource.create(payload);
+        await audit({ entity: 'TechnicalSource', entity_id: saved.id, audit_action: 'create', description: `Fuente creada: ${payload.document_title}` });
+      }
+      return Response.json({ source: saved });
+    }
+
+    if (action === 'save_rule') {
+      const input = body?.rule || {};
+      let existing = null;
+      if (body?.rule_id) {
+        existing = await sr.entities.ConstructionRule.get(body.rule_id).catch(() => null);
+        if (!existing) return Response.json({ error: 'Regla no encontrada' }, { status: 404 });
+        if (existing.system_id) {
+          const owner = await loadSystem(sr, existing.system_id);
+          if (owner && owner.status === 'publicado') {
+            return Response.json(
+              { error: 'Esta regla pertenece a una versión publicada. Duplica el sistema para cambiarla.', code: 'version_publicada' },
+              { status: 409 },
+            );
+          }
+        }
+      }
+
+      const systemId = String(input.system_id || existing?.system_id || '').slice(0, 80);
+      let familyKey = String(input.family_key || existing?.family_key || '').slice(0, 80);
+      if (systemId && !familyKey) {
+        const owner = await loadSystem(sr, systemId);
+        if (!owner) return Response.json({ error: 'Sistema no encontrado' }, { status: 404 });
+        if (owner.status === 'publicado') {
+          return Response.json(
+            { error: 'No se agregan reglas a una versión publicada. Duplica el sistema.', code: 'version_publicada' },
+            { status: 409 },
+          );
+        }
+        familyKey = owner.family_key;
+      }
+
+      const payload = {
+        rule_key: String(input.rule_key || existing?.rule_key || '').slice(0, 100),
+        label: String(input.label || existing?.label || '').slice(0, 200),
+        source_id: String(input.source_id || '').slice(0, 80),
+        system_id: systemId,
+        family_key: familyKey,
+        target_kind: String(input.target_kind || existing?.target_kind || 'sistema'),
+        target_key: String(input.target_key || existing?.target_key || '').slice(0, 100),
+        parameter: String(input.parameter || '').slice(0, 140),
+        value_text: String(input.value_text || '').slice(0, 200),
+        value_number: input.value_number !== '' && Number.isFinite(Number(input.value_number)) ? Number(input.value_number) : null,
+        unit: String(input.unit || '').slice(0, 20),
+        condition: String(input.condition || '').slice(0, 600),
+        scope: String(input.scope || '').slice(0, 600),
+        mandatory: !!input.mandatory,
+        // Toda edición reinicia la verificación: si el valor cambió, debe volver
+        // a acreditarse con evidencia.
+        verification_status: 'sin_verificar',
+        verified_by: '',
+        verified_at: null,
+        evidence: '',
+        notes: String(input.notes || '').slice(0, 600),
+      };
+
+      if (!payload.rule_key) return Response.json({ error: 'La regla necesita una clave' }, { status: 400 });
+      const errors = validateRuleInput({ ...payload, verification_status: 'sin_verificar' });
+      if (errors.length) return Response.json({ error: errors[0], errors }, { status: 400 });
+
+      const saved = existing
+        ? await sr.entities.ConstructionRule.update(existing.id, payload)
+        : await sr.entities.ConstructionRule.create(payload);
+      await audit({
+        entity: 'ConstructionRule',
+        entity_id: saved.id,
+        audit_action: existing ? 'update' : 'create',
+        description: `Regla ${payload.rule_key}: ${payload.label}`,
+      });
+      return Response.json({ rule: saved });
+    }
+
+    if (action === 'verify_rule') {
+      const rule = await sr.entities.ConstructionRule.get(body?.rule_id || '').catch(() => null);
+      if (!rule) return Response.json({ error: 'Regla no encontrada' }, { status: 404 });
+      if (rule.system_id) {
+        const owner = await loadSystem(sr, rule.system_id);
+        if (owner && owner.status === 'publicado') {
+          return Response.json(
+            { error: 'No se verifica una regla de una versión publicada. Duplica el sistema.', code: 'version_publicada' },
+            { status: 409 },
+          );
+        }
+      }
+
+      const source = await sr.entities.TechnicalSource.get(rule.source_id || '').catch(() => null);
+      if (!source) {
+        return Response.json(
+          { error: 'La regla necesita una fuente documental registrada antes de verificarse' },
+          { status: 400 },
+        );
+      }
+
+      const patch = {
+        verification_status: 'verificada',
+        evidence: String(body?.evidence || '').slice(0, 400),
+        scope: String(body?.scope || '').slice(0, 600),
+        verified_by: user.full_name || user.email || '',
+        verified_at: new Date().toISOString(),
+      };
+      const errors = validateRuleInput({ ...rule, ...patch }, source);
+      if (errors.length) return Response.json({ error: errors[0], errors }, { status: 400 });
+
+      const saved = await sr.entities.ConstructionRule.update(rule.id, patch);
+      await audit({
+        entity: 'ConstructionRule',
+        entity_id: rule.id,
+        audit_action: 'status_change',
+        field: 'verification_status',
+        old_value: rule.verification_status,
+        new_value: 'verificada',
+        description: `Regla verificada: ${rule.label}`,
+      });
+      return Response.json({ rule: saved });
+    }
+
+    if (action === 'save_component') {
+      const input = body?.component || {};
+      const key = String(input.key || '').slice(0, 100);
+      if (!key) return Response.json({ error: 'El componente necesita una clave' }, { status: 400 });
+      if (!COMPONENT_KINDS.includes(String(input.component_kind))) {
+        return Response.json({ error: 'Tipo de componente no válido' }, { status: 400 });
+      }
+      if (input.unit) {
+        const unitIssue = unitError(input.unit);
+        if (unitIssue) return Response.json({ error: unitIssue }, { status: 400 });
+      }
+
+      const existingRows = await sr.entities.ConstructionComponent.list({ limit: 500 }).catch(() => []);
+      const others = asList(existingRows).filter((c) => c.id !== body?.component_id && c.key !== key);
+      const candidate = {
+        key,
+        component_kind: input.component_kind,
+        unit: String(input.unit || '').slice(0, 20),
+        children: Array.isArray(input.children)
+          ? input.children.slice(0, 40).map((child) => ({
+            component_key: String(child?.component_key || '').slice(0, 100),
+            quantity: Number(child?.quantity) || 0,
+            unit: String(child?.unit || '').slice(0, 20),
+          }))
+          : [],
+      };
+
+      // El ensamble se valida contra la biblioteca completa: claves únicas,
+      // hijos existentes y ningún ciclo, incluso a través de otros ensambles.
+      const graphErrors = componentGraphErrors([...others, candidate]);
+      if (graphErrors.length) return Response.json({ error: graphErrors[0], errors: graphErrors }, { status: 400 });
+
+      const payload = {
+        key,
+        label: String(input.label || key).slice(0, 200),
+        component_kind: candidate.component_kind,
+        unit: candidate.unit,
+        material_ref: String(input.material_ref || '').slice(0, 80),
+        typology_keys: Array.isArray(input.typology_keys) ? input.typology_keys.filter(Boolean).slice(0, 20) : [],
+        spec_parameters: Array.isArray(input.spec_parameters)
+          ? input.spec_parameters.slice(0, 60).map((param) => ({
+            parameter: String(param?.parameter || '').slice(0, 140),
+            value_text: String(param?.value_text || '').slice(0, 200),
+            value_number: param?.value_number !== '' && Number.isFinite(Number(param?.value_number)) ? Number(param.value_number) : null,
+            unit: String(param?.unit || '').slice(0, 20),
+            source_id: String(param?.source_id || '').slice(0, 80),
+            verification_status: VERIFICATION_STATUS.includes(String(param?.verification_status))
+              ? param.verification_status
+              : 'sin_verificar',
+          }))
+          : [],
+        children: candidate.children,
+        layer_order: Number(input.layer_order) || 0,
+        active: input.active !== false,
+        notes: String(input.notes || '').slice(0, 600),
+      };
+
+      let saved;
+      if (body?.component_id) {
+        const existing = await sr.entities.ConstructionComponent.get(body.component_id).catch(() => null);
+        if (!existing) return Response.json({ error: 'Componente no encontrado' }, { status: 404 });
+        saved = await sr.entities.ConstructionComponent.update(body.component_id, {
+          ...payload,
+          version: (Number(existing.version) || 1) + 1,
+        });
+        await audit({ entity: 'ConstructionComponent', entity_id: saved.id, audit_action: 'update', description: `Componente actualizado: ${payload.key}` });
+      } else {
+        saved = await sr.entities.ConstructionComponent.create({ ...payload, version: 1 });
+        await audit({ entity: 'ConstructionComponent', entity_id: saved.id, audit_action: 'create', description: `Componente creado: ${payload.key}` });
+      }
+      return Response.json({ component: saved });
     }
 
     return Response.json({ error: 'Acción no reconocida' }, { status: 400 });

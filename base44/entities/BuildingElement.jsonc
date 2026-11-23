@@ -24,6 +24,7 @@
         "muro",
         "perfil_metalico",
         "panel_yeso",
+        "panel_cementicio",
         "columna",
         "viga",
         "cubierta",
@@ -38,6 +39,7 @@
         "blue",
         "gray",
         "gray",
+        "purple",
         "blue",
         "blue",
         "purple",
@@ -279,6 +281,46 @@
     "description": {
       "type": "string",
       "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    },
+    "typology_key": {
+      "type": "string",
+      "description": "Tipolog\u00eda del cat\u00e1logo (ConstructionTypology.key) del elemento."
+    },
+    "component_key": {
+      "type": "string",
+      "description": "Componente reutilizable (ConstructionComponent.key) que este elemento instancia."
+    },
+    "measurements": {
+      "type": "array",
+      "description": "Medidas con unidad, procedencia y estado de verificaci\u00f3n. Una medida sin procedencia no se considera v\u00e1lida para cotizar.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "declarada",
+              "calibrada",
+              "importada"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "source_id": {
+            "type": "string"
+          }
+        }
+      }
     }
   },
   "required": [

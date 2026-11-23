@@ -1,0 +1,146 @@
+{
+  "name": "ConstructionRule",
+  "type": "object",
+  "properties": {
+    "rule_key": {
+      "type": "string",
+      "description": "Clave estable de la regla t\u00e9cnica."
+    },
+    "label": {
+      "type": "string"
+    },
+    "source_id": {
+      "type": "string",
+      "description": "Fuente documental que respalda el valor. Vac\u00edo mientras el requisito no tenga documento."
+    },
+    "system_id": {
+      "type": "string",
+      "description": "Versi\u00f3n de ConstructionSystem a la que pertenece la regla, si aplica."
+    },
+    "family_key": {
+      "type": "string",
+      "description": "Familia del sistema, para agrupar reglas entre versiones."
+    },
+    "target_kind": {
+      "type": "string",
+      "enum": [
+        "sistema",
+        "componente",
+        "elemento",
+        "tipologia"
+      ],
+      "enumColors": [
+        "blue",
+        "purple",
+        "green",
+        "gray"
+      ]
+    },
+    "target_key": {
+      "type": "string",
+      "description": "Clave del sistema, componente, elemento o tipolog\u00eda a la que aplica."
+    },
+    "parameter": {
+      "type": "string",
+      "description": "Par\u00e1metro regulado: separaci\u00f3n de perfiles, espesor de panel, altura m\u00e1xima..."
+    },
+    "value_text": {
+      "type": "string",
+      "description": "Valor o rango declarado, tal como lo dice el documento."
+    },
+    "value_number": {
+      "type": "number"
+    },
+    "unit": {
+      "type": "string",
+      "description": "Unidad del valor. Obligatoria cuando hay valor."
+    },
+    "condition": {
+      "type": "string",
+      "description": "Condici\u00f3n bajo la que aplica la regla."
+    },
+    "scope": {
+      "type": "string",
+      "description": "Alcance declarado de la verificaci\u00f3n."
+    },
+    "mandatory": {
+      "type": "boolean",
+      "default": false,
+      "description": "Un requisito obligatorio sin verificar impide publicar el sistema."
+    },
+    "verification_status": {
+      "type": "string",
+      "enum": [
+        "sin_verificar",
+        "verificada",
+        "rechazada"
+      ],
+      "enumColors": [
+        "yellow",
+        "green",
+        "red"
+      ],
+      "default": "sin_verificar"
+    },
+    "verified_by": {
+      "type": "string"
+    },
+    "verified_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "evidence": {
+      "type": "string",
+      "description": "P\u00e1gina, secci\u00f3n o tabla del documento que sostiene el valor."
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "rule_key",
+    "label",
+    "target_kind",
+    "target_key"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}

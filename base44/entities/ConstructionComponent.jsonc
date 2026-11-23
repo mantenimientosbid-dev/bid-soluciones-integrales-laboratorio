@@ -1,0 +1,165 @@
+{
+  "name": "ConstructionComponent",
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "description": "Clave estable del componente reutilizable (panel_cementicio, bastidor_perfiles, tornilleria)."
+    },
+    "label": {
+      "type": "string",
+      "description": "Nombre visible del componente."
+    },
+    "component_kind": {
+      "type": "string",
+      "enum": [
+        "panel",
+        "perfil",
+        "fijacion",
+        "tratamiento",
+        "membrana",
+        "acabado",
+        "ensamble",
+        "otro"
+      ],
+      "enumColors": [
+        "blue",
+        "gray",
+        "yellow",
+        "purple",
+        "green",
+        "pink",
+        "blue",
+        "gray"
+      ],
+      "default": "otro",
+      "description": "Naturaleza de la pieza. ensamble agrupa otros componentes."
+    },
+    "unit": {
+      "type": "string",
+      "description": "Unidad base del componente: m, m2, m3, ml, pza, kg, l, bolsa, cubeta, rollo."
+    },
+    "material_ref": {
+      "type": "string",
+      "description": "ID del material del cat\u00e1logo (MaterialItem) que surte este componente. Vac\u00edo si a\u00fan no se asocia."
+    },
+    "typology_keys": {
+      "type": "array",
+      "description": "Tipolog\u00edas en las que este componente es reutilizable.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "spec_parameters": {
+      "type": "array",
+      "description": "Par\u00e1metros t\u00e9cnicos declarados. Un par\u00e1metro sin documento de respaldo se guarda vac\u00edo y sin_verificar: nunca se rellena con un valor supuesto.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "parameter": {
+            "type": "string"
+          },
+          "value_text": {
+            "type": "string"
+          },
+          "value_number": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string"
+          },
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "sin_verificar",
+              "verificada",
+              "rechazada"
+            ]
+          }
+        }
+      }
+    },
+    "children": {
+      "type": "array",
+      "description": "Componentes que forman este ensamble. Permite ensamblajes compuestos por otros ensamblajes, sin ciclos.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "component_key": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "layer_order": {
+      "type": "number",
+      "default": 0,
+      "description": "Orden de capa dentro del sistema: 1 = primera capa instalada."
+    },
+    "version": {
+      "type": "number",
+      "default": 1
+    },
+    "active": {
+      "type": "boolean",
+      "default": true
+    },
+    "notes": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string",
+      "description": "Descripci\u00f3n opcional del registro (texto libre, hasta 1000 caracteres)."
+    }
+  },
+  "required": [
+    "key",
+    "label",
+    "component_kind"
+  ],
+  "rls": {
+    "create": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "read": {
+      "$or": [
+        {
+          "user_condition": {
+            "role": "admin"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "arquitecto"
+          }
+        },
+        {
+          "user_condition": {
+            "role": "user"
+          }
+        }
+      ]
+    },
+    "update": {
+      "user_condition": {
+        "role": "admin"
+      }
+    },
+    "delete": {
+      "user_condition": {
+        "role": "admin"
+      }
+    }
+  }
+}
