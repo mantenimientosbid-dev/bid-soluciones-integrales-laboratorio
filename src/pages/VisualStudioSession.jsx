@@ -43,6 +43,12 @@ export default function VisualStudioSession() {
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [elementOpenRequest,setElementOpenRequest]=useState(0);
   const [configuringObject,setConfiguringObject]=useState(false);
+  const [canEditObjects,setCanEditObjects]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    base44.auth.me().then(user=>{if(active)setCanEditObjects(user?.role==="admin"||user?.role==="arquitecto")}).catch(()=>{if(active)setCanEditObjects(false)});
+    return ()=>{active=false};
+  },[]);
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
   const [activeImageId, setActiveImageId] = useState("");
@@ -621,13 +627,13 @@ export default function VisualStudioSession() {
                   onChange={applyRegions}
                   onBeginDrag={beginDrag}
                 />
-                <ObjectPlacementToolbar
+                {canEditObjects && <ObjectPlacementToolbar
                   selectedRegion={regions[selectedIndex]}
                   onAdd={addObject}
                   onTransform={transformSelectedObject}
                   onConfigure={configureSelectedObject}
                   configuring={configuringObject}
-                />
+                />}
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[11px] text-gray-500">
                     {regions.length} marca(s){savedAt ? ` · guardado ${savedAt}` : ""}
