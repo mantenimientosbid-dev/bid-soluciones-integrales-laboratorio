@@ -15,6 +15,7 @@
 //    plan a medias.
 
 import { resolveStageStates } from "../sceneEngine/states.js";
+import { projectElementConfiguration } from "./elementConfiguration.js";
 import { validateElementStageRules } from "../sceneEngine/dependencies.js";
 import { validateRelations } from "../sceneEngine/relations.js";
 import { buildPlanDocument, validatePlanDocument, RENDERPLAN_WORKFLOW_VERSION } from "./contracts.js";
@@ -274,6 +275,10 @@ export function compileRenderPlan(ctx = {}) {
     key: element.key,
     label: element.label,
     bounds: elementBounds(byId.get(element.id)),
+    // Configuración funcional P5: forma parte de geometry.elements y por tanto
+    // de la huella inmutable del plan. Solo elementos visibles en esta etapa.
+    ...(projectElementConfiguration(byId.get(element.id))
+      ? { configuration: projectElementConfiguration(byId.get(element.id)) } : {}),
   }));
   const missingGeometry = geometryElements.filter((item) => !item.bounds);
   if (missingGeometry.length) {
