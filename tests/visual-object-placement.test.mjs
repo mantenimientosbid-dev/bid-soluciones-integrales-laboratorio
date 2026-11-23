@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {makeObjectRegion,isObjectRegion,objectTypologyFromRegion,moveObjectRegion,transformObjectRegion,hitObjectHandle} from "../src/lib/visualObjectPlacement.js";
+const valid=r=>r.points.every(p=>p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1);
+test("tipología persistida y región compatible con EditRegion",()=>{const r=makeObjectRegion("muro_divisorio");assert.equal(objectTypologyFromRegion(r),"muro_divisorio");assert.equal(isObjectRegion(r),true);assert.equal(r.points.length,4)});
+test("requiere clave de catálogo",()=>assert.throws(()=>makeObjectRegion("")));
+test("desplazamiento mantiene objeto dentro de la fotografía",()=>{const r=moveObjectRegion(makeObjectRegion("tocador"),20,-20);assert.ok(valid(r));assert.equal(r.type,"construccion")});
+test("escala y rotación mantienen vértices válidos",()=>{let r=makeObjectRegion("piso");for(let i=0;i<12;i++)r=transformObjectRegion(r,{degrees:30,scaleX:1.1,scaleY:1.1});assert.ok(valid(r));assert.equal(r.shape,"polygon")});
+test("señal de controles en coordenadas de pantalla",()=>{const r=makeObjectRegion("muro_divisorio");assert.equal(hitObjectHandle(r,r.points[0],400,300)?.mode,"object-resize")});
+test("marcas libres no se convierten en objetos",()=>{const r={type:"construccion",shape:"polygon",points:makeObjectRegion("muro").points,label:"Marca normal"};assert.equal(isObjectRegion(r),false);assert.equal(transformObjectRegion(r,{degrees:90}),r)});
