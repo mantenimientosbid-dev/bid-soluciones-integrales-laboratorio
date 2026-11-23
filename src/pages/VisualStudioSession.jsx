@@ -11,6 +11,7 @@ import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
 import VariantsPanel from "@/components/visualstudio/VariantsPanel";
 import ConstructionFlowPanel from "@/components/visualstudio/flow/ConstructionFlowPanel";
+import ConfiguradorConstructivo from "@/components/visualstudio/configurador/ConfiguradorConstructivo";
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
 import {
@@ -639,6 +640,11 @@ export default function VisualStudioSession() {
                 </a>
               </div>
             )}
+
+            <ConfiguradorConstructivo
+              sessionId={sessionId}
+              projectId={session?.visual_project_id || ""}
+            />
 
             <InterventionPanel
               operation={operation}
