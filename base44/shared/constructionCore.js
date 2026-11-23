@@ -69,6 +69,38 @@ export function validateRuleInput(input = {}, source = null) {
   return errors;
 }
 
+export const MEASUREMENT_SOURCES = ['declarada', 'calibrada', 'importada'];
+
+// Medidas: cada valor exige unidad, procedencia y estado de verificación. Una
+// medida declarada por el usuario nunca se da por verificada sola: para eso
+// hace falta calibración o documento.
+export function measurementErrors(measurements = []) {
+  const errors = [];
+  (Array.isArray(measurements) ? measurements : []).forEach((measure, index) => {
+    const name = str(measure?.key) || `medida ${index + 1}`;
+    if (!str(measure?.key)) errors.push('Hay una medida sin clave');
+    if (!Number.isFinite(Number(measure?.value))) {
+      errors.push(`La medida ${name} no tiene valor numérico`);
+      return;
+    }
+    if (!str(measure?.unit)) errors.push(`La medida ${name} no tiene unidad`);
+    else if (!UNITS.includes(str(measure.unit))) errors.push(`Unidad no reconocida en ${name}: ${measure.unit}`);
+    if (!MEASUREMENT_SOURCES.includes(str(measure?.source))) {
+      errors.push(`La medida ${name} no declara procedencia`);
+    }
+    if (typeof measure?.verified !== 'boolean') {
+      errors.push(`La medida ${name} no declara estado de verificación`);
+    }
+    if (str(measure?.source) === 'declarada' && measure?.verified === true) {
+      errors.push(`La medida ${name} es declarada y no puede considerarse verificada sin calibración o documento`);
+    }
+    if (measure?.verified === true && str(measure?.source) !== 'calibrada' && !str(measure?.source_id)) {
+      errors.push(`La medida ${name} está verificada sin documento que la respalde`);
+    }
+  });
+  return errors;
+}
+
 // Ensamblajes: claves únicas, hijos existentes y ningún ciclo. Un ensamble que
 // se contiene a sí mismo, directa o indirectamente, se rechaza.
 export function componentGraphErrors(components = []) {

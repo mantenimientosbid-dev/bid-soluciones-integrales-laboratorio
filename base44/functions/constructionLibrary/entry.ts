@@ -10,6 +10,7 @@ import {
   validateSourceInput,
   validateRuleInput,
   componentGraphErrors,
+  measurementErrors,
   publishBlockers,
 } from '../../shared/constructionCore.js';
 
@@ -786,6 +787,11 @@ export default async function (req) {
       return Response.json({ component: saved });
     }
 
+    if (action === 'validate_measurements') {
+      const errors = measurementErrors(body?.measurements || []);
+      return Response.json({ ok: errors.length === 0, errors });
+    }
+
     // ── Autocomprobación del núcleo (solo lectura, sin base de datos) ───────
     // Ejecuta los validadores reales contra casos conocidos. No escribe nada:
     // sirve para acreditar las reglas del núcleo sin depender de datos.
@@ -834,6 +840,23 @@ export default async function (req) {
       check('norma sin identificador', validateSourceInput({
         source_kind: 'norma_obligatoria', document_title: 'Documento',
       }), 'identificador');
+
+      check('medida declarada no se verifica sola', measurementErrors([
+        { key: 'ancho', value: 3, unit: 'm', source: 'declarada', verified: true },
+      ]), 'no puede considerarse verificada');
+
+      check('medida sin procedencia', measurementErrors([
+        { key: 'alto', value: 2.4, unit: 'm', verified: false },
+      ]), 'no declara procedencia');
+
+      check('medida sin estado de verificación', measurementErrors([
+        { key: 'largo', value: 4, unit: 'm', source: 'declarada' },
+      ]), 'no declara estado de verificación');
+
+      const cleanMeasures = measurementErrors([
+        { key: 'alto', value: 2.4, unit: 'm', source: 'calibrada', verified: true },
+      ]);
+      results.push({ name: 'medida completa aceptada', ok: cleanMeasures.length === 0, errors: cleanMeasures });
 
       const blockers = publishBlockers({
         system: { id: 'sys1', family_key: 'f1', technical_status: 'sin_revision' },
