@@ -46,8 +46,8 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
   if (!stages?.length) return null;
 
   return (
-    <div className="space-y-1">
-    <div className="w-full max-w-full min-w-0 flex gap-2 overflow-x-auto overscroll-x-contain pb-1 -mx-1 px-1">
+    <div className="space-y-1 min-w-0 max-w-full">
+    <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-2 w-full max-w-full min-w-0 sm:flex sm:gap-2 sm:overflow-x-auto sm:overscroll-x-contain sm:pb-1 sm:-mx-1 sm:px-1">
       {stages.map((stage) => {
         const url = pickFile(map, "stage", stage.id, stage.image_url, stage.image_uri);
         const fileFailed = !!stage.image_uri && !url
@@ -67,7 +67,7 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
         return (
           <div
             key={stage.id}
-            className={`shrink-0 w-36 rounded-xl border overflow-hidden bg-white ${active ? "border-[#013144] ring-2 ring-[#013144]/20" : "border-gray-200"}`}
+            className={`min-w-0 w-full sm:w-36 sm:shrink-0 rounded-xl border overflow-hidden bg-white ${active ? "border-[#013144] ring-2 ring-[#013144]/20" : "border-gray-200"}`}
           >
             <button
               type="button"

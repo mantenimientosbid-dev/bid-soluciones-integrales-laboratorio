@@ -570,7 +570,7 @@ export default function VisualStudioSession() {
 
         <div className="grid lg:grid-cols-[minmax(0,1fr)_380px] gap-3 items-start">
           {/* Editor */}
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             <SourceStrip
               images={images}
               activeId={activeImage?.id || ""}
@@ -629,7 +629,7 @@ export default function VisualStudioSession() {
           </div>
 
           {/* Paneles */}
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             {quoteResult && (
               <div className="rounded-2xl bg-green-50 border border-green-200 p-3">
                 <p className="flex items-center gap-1.5 text-xs font-bold text-green-800">
