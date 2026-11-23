@@ -154,17 +154,18 @@ export function evaluatePlanExecution({
 
   const sceneVersion = Number(scene?.version) || 0;
   const validity = classifyPlan(plan, { sceneVersion, plans });
-  // Sin versión registrada en ninguno de los dos lados se conserva el
-  // comportamiento anterior: se permite, pero queda señalado.
-  const legacyAllowed = validity.state === "indeterminado"
-    && !sceneVersion
-    && !Number(plan.scene_version || 0);
-
-  checks.push(check("plan_vigente", validity.state === "vigente" || legacyAllowed, {
+  // Un plan sin versión registrada queda indeterminado y NO se ejecuta: no se
+  // puede confirmar que corresponda a la escena vigente. Se conserva tal cual y
+  // no se le inventa una versión. La compatibilidad heredada vive en el modo
+  // stage_heredada (secuencias sin planificación), nunca en permitir que un
+  // plan indeterminado pase como vigente.
+  checks.push(check("plan_vigente", validity.state === "vigente", {
     code: VALIDITY_CODES[validity.state] || "plan_desactualizado",
     message: validity.state === "historico"
       ? "Este plan ya se ejecutó y conserva su imagen."
-      : "El plan no está vigente.",
+      : validity.state === "indeterminado"
+        ? "El plan no registra la versión de escena: no se puede confirmar que esté vigente."
+        : "El plan no está vigente.",
     detail: validity.reason,
   }));
 
@@ -245,10 +246,13 @@ export function evaluateStageGeneration({
     const firstVerdict = stagePlans.length
       ? classifyPlan(stagePlans[0], { sceneVersion, plans: sequencePlans })
       : null;
+    const indeterminate = firstVerdict?.state === "indeterminado";
     checks.push(check("planificacion", !!vigente, {
-      code: stagePlans.length ? "plan_desactualizado" : "plan_requerido",
+      code: stagePlans.length ? (indeterminate ? "plan_indeterminado" : "plan_desactualizado") : "plan_requerido",
       message: stagePlans.length
-        ? "Ningún plan de esta etapa está vigente."
+        ? (indeterminate
+          ? "El plan de esta etapa no registra la versión de escena: no se puede confirmar que esté vigente."
+          : "Ningún plan de esta etapa está vigente.")
         : "Esta etapa no tiene un plan compilado.",
       detail: vigente
         ? ""

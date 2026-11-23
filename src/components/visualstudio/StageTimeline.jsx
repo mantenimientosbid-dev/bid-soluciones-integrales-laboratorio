@@ -10,16 +10,18 @@ const AMBER = { color: "#B45309", bg: "#FEF3C7" };
 
 const PLAN_BADGES = {
   desactualizado: { label: "Desactualizado", ...AMBER },
-  aprobada: { label: "Aprobado", ...GREEN },
+  aprobada: { label: "Plan aprobado", ...GREEN },
   planificado: { label: "Plan listo", ...NEUTRAL },
 };
 
-// Estado real de una etapa. "Lista" solo se muestra cuando la imagen privada ya
-// se entregó: una etapa con archivo guardado pero sin URL firmada es una
-// visualización en curso (o un error de visualización), nunca "Lista".
+// Estado real de una etapa. "Imagen lista" solo se muestra cuando la imagen
+// privada ya se entregó: una etapa con archivo guardado pero sin URL firmada es
+// una visualización en curso (o un error de visualización), nunca "lista".
+// El estado describe la generación visual, no la ejecución ni la validación de
+// la obra: "completado" significa que la etapa ya tiene su imagen.
 function stageState(stage, plan, url, fileFailed) {
   if (stage.status === "completado") {
-    if (url) return { label: "Lista", ...GREEN };
+    if (url) return { label: "Imagen lista", ...GREEN };
     if (fileFailed) return { label: "Error de visualización", ...RED };
     return { label: "Cargando visualización", ...BLUE };
   }
@@ -44,6 +46,7 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
   if (!stages?.length) return null;
 
   return (
+    <div className="space-y-1">
     <div className="w-full max-w-full min-w-0 flex gap-2 overflow-x-auto overscroll-x-contain pb-1 -mx-1 px-1">
       {stages.map((stage) => {
         const url = pickFile(map, "stage", stage.id, stage.image_url, stage.image_uri);
@@ -131,6 +134,10 @@ export default function StageTimeline({ stages, currentId, onOpen, onCompareFina
           </div>
         );
       })}
+    </div>
+    <p className="text-[9px] leading-snug text-gray-500 px-1">
+      Los estados describen la generación visual de cada etapa, no la ejecución ni la validación de la obra.
+    </p>
     </div>
   );
 }

@@ -504,15 +504,27 @@ export default async function (req) {
     if (!scene) {
       return Response.json({ error: 'La escena del plan ya no existe.', code: 'escena_inexistente' }, { status: 409 });
     }
-    if (Number(scene.version) !== Number(plan.scene_version)) {
+    const currentSceneVersion = Number(scene.version) || 0;
+    const compiledSceneVersion = Number(plan.scene_version) || 0;
+    // Sin versión en el plan o en la escena no se puede confirmar la vigencia:
+    // el plan queda indeterminado, se conserva intacto y no se ejecuta. No se le
+    // inventa una versión a un registro histórico.
+    if (!currentSceneVersion || !compiledSceneVersion) {
+      return Response.json({
+        error: 'El plan no registra la versión de escena con la que se compiló.',
+        code: 'plan_indeterminado',
+        detail: 'Se conserva para revisión y no se ejecuta. Compila una revisión para generarlo.',
+      }, { status: 409 });
+    }
+    if (currentSceneVersion !== compiledSceneVersion) {
       await sr.entities.RenderPlan.update(plan.id, {
         execution_status: 'desactualizado',
-        stale_reason: `La escena cambió a la versión ${scene.version} después de compilar el plan.`,
+        stale_reason: `La escena cambió a la versión ${currentSceneVersion} después de compilar el plan.`,
       }).catch(() => null);
       return Response.json({
         error: 'La escena cambió después de compilar el plan.',
         code: 'plan_desactualizado',
-        detail: `El plan usa la versión ${plan.scene_version} y la escena está en la ${scene.version}. Compila una nueva revisión.`,
+        detail: `El plan usa la versión ${compiledSceneVersion} y la escena está en la ${currentSceneVersion}. Compila una nueva revisión.`,
       }, { status: 409 });
     }
     if (plan.construction_system_id) {
