@@ -127,18 +127,37 @@ export function buildAutoProposal({
 // formar un ciclo imposible de instanciar.
 export const ORDERING_RELATIONS = ["depende_de", "instala_antes_de", "retira_antes_de"];
 
-function relationEdges(proposals, relationTypes) {
+// Dirección de precedencia: qué componente se ejecuta antes.
+//   depende_de        "A depende de B"  → B antes que A (se lee al revés)
+//   instala_antes_de  "A instala antes de B" → A antes que B
+//   retira_antes_de   "A retira antes de B"  → A antes que B
+const PRECEDENCE = {
+  depende_de: "target_before_source",
+  instala_antes_de: "source_before_target",
+  retira_antes_de: "source_before_target",
+};
+
+// Aristas ya normalizadas a "ejecuta antes que". Sin esta normalización, un
+// depende_de y un instala_antes_de coherentes parecerían un ciclo.
+function precedenceEdges(proposals, relationTypes) {
   const edges = new Map();
   const keys = new Set();
+  const push = (from, to) => {
+    if (!from || !to || from === to) return;
+    edges.set(from, [...(edges.get(from) || []), to]);
+  };
   asArray(proposals).forEach((proposal) => {
-    const from = String(proposal?.element_key || "").trim();
-    if (!from) return;
-    keys.add(from);
-    const targets = asArray(proposal?.relations)
-      .filter((relation) => relationTypes.includes(String(relation?.type || "")))
-      .map((relation) => String(relation?.target_key || "").trim())
-      .filter((target) => target && target !== from);
-    edges.set(from, [...(edges.get(from) || []), ...targets]);
+    const source = String(proposal?.element_key || "").trim();
+    if (!source) return;
+    keys.add(source);
+    asArray(proposal?.relations).forEach((relation) => {
+      const type = String(relation?.type || "");
+      if (!relationTypes.includes(type)) return;
+      const target = String(relation?.target_key || "").trim();
+      if (!target) return;
+      if (PRECEDENCE[type] === "target_before_source") push(target, source);
+      else push(source, target);
+    });
   });
   return { edges, keys };
 }
@@ -150,7 +169,7 @@ function relationEdges(proposals, relationTypes) {
 // bastidor" + "el bastidor soporta el panel" describe la misma unión física y
 // no es un ciclo. Se reporta aparte con findReciprocalPairs.
 export function findRelationCycles(proposals = [], relationTypes = ORDERING_RELATIONS) {
-  const { edges, keys } = relationEdges(proposals, relationTypes);
+  const { edges, keys } = precedenceEdges(proposals, relationTypes);
   const state = new Map();
   const cycles = new Set();
 

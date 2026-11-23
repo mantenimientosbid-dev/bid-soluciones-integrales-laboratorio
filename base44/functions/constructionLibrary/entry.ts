@@ -586,6 +586,96 @@ export default async function (req) {
       }).catch(() => {});
     };
 
+    // ── classify_system: cambia solo la clasificación is_test (Test) ────────
+    //
+    // No toca versión, estado, fechas de publicación ni la definición. Es
+    // idempotente: si el valor ya es el pedido no escribe nada. Queda auditado
+    // con actor, fecha, motivo y valores anterior y nuevo.
+    // El bloqueo de administrador de arriba ya cubre esta acción.
+    if (action === 'classify_system') {
+      const dataEnv = String(req.headers.get('X-Data-Env') || '').toLowerCase();
+      const environment = dataEnv === 'dev'
+        ? { code: 'test', label: 'TEST', verified: true }
+        : dataEnv === 'prod'
+          ? { code: 'production', label: 'PRODUCCIÓN', verified: true }
+          : { code: 'unknown', label: 'Entorno no verificado', verified: false };
+
+      if (environment.code !== 'test') {
+        return Response.json(
+          {
+            error: 'La clasificación de fixtures solo se permite en Test.',
+            code: 'clasificacion_solo_test',
+            environment,
+          },
+          { status: 403 },
+        );
+      }
+
+      const systemId = String(body?.system_id || '');
+      const reason = String(body?.reason || '').trim();
+      const requested = body?.is_test;
+
+      if (!systemId) {
+        return Response.json({ error: 'Falta el sistema', code: 'sistema_requerido' }, { status: 400 });
+      }
+      if (typeof requested !== 'boolean') {
+        return Response.json(
+          { error: 'Indica is_test como verdadero o falso', code: 'is_test_requerido' },
+          { status: 400 },
+        );
+      }
+      if (reason.length < 5) {
+        return Response.json(
+          { error: 'El motivo es obligatorio (mínimo 5 caracteres)', code: 'motivo_requerido' },
+          { status: 400 },
+        );
+      }
+
+      const system = await loadSystem(sr, systemId);
+      if (!system) return Response.json({ error: 'Sistema no encontrado' }, { status: 404 });
+
+      const previous = system.is_test === true;
+      if (previous === requested) {
+        return Response.json({
+          system: {
+            id: system.id,
+            system_key: system.system_key,
+            version: system.version,
+            status: system.status,
+            is_test: previous,
+          },
+          unchanged: true,
+          environment,
+          note: 'Ya tenía esa clasificación: no se escribió nada.',
+        });
+      }
+
+      // Solo la clasificación.
+      const updated = await sr.entities.ConstructionSystem.update(system.id, { is_test: requested });
+
+      await audit({
+        entity: 'ConstructionSystem',
+        entity_id: system.id,
+        audit_action: 'status_change',
+        field: 'is_test',
+        old_value: previous,
+        new_value: requested,
+        description: `${system.system_key} v${system.version} · ${reason}`,
+      });
+
+      return Response.json({
+        system: {
+          id: updated.id,
+          system_key: updated.system_key,
+          version: updated.version,
+          status: updated.status,
+          is_test: updated.is_test === true,
+        },
+        unchanged: false,
+        environment,
+      });
+    }
+
     if (action === 'core_status') {
       const [ruleRows, sourceRows, componentRows] = await Promise.all([
         sr.entities.ConstructionRule.list({ limit: 500 }).catch(() => []),
