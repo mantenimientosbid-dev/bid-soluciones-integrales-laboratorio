@@ -648,6 +648,7 @@ export default function VisualStudioSession() {
                   </button>
                 </div>
                 <EditorToolbar
+                  allowObjects={canEditObjects}
                   tool={tool}
                   setTool={setTool}
                   regionType={regionType}

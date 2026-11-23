@@ -10,11 +10,12 @@ const TOOLS = [
   { key: "seleccionar", label: "Mover zona", icon: MousePointer2 },
   { key: "borrar", label: "Borrar", icon: Eraser },
   { key: "mover", label: "Desplazar", icon: Hand },
+  { key: "objeto", label: "Editar objeto", icon: MousePointer2 },
 ];
 
 export default function EditorToolbar({
   tool, setTool, regionType, setRegionType, operation, operationLabel,
-  canUndo, canRedo, onUndo, onRedo, selectedIndex, onDeleteSelected,
+  canUndo, canRedo, onUndo, onRedo, selectedIndex, onDeleteSelected, allowObjects=false,
 }) {
   return (
     <div className="bg-white rounded-2xl border border-gray-200 p-3 space-y-3">
@@ -52,7 +53,7 @@ export default function EditorToolbar({
       <div>
         <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Herramienta</p>
         <div className="grid grid-cols-4 gap-1.5">
-          {TOOLS.map((t) => {
+          {TOOLS.filter(t=>t.key!=="objeto"||allowObjects).map((t) => {
             const active = tool === t.key;
             return (
               <button
