@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes, Plus } from "lucide-react";
 import { base44 } from "@/api/base44Client";
@@ -6,7 +6,7 @@ import ElementForm from "./ElementForm";
 import ElementRow from "./ElementRow";
 import SceneSyncDialog from "./SceneSyncDialog";
 import { MEASUREMENT_SOURCE_LABEL } from "@/lib/buildingElements";
-import {objectTypologyFromRegion} from "@/lib/visualObjectPlacement";
+import { isObjectRegion, objectTypologyFromRegion } from "@/lib/visualObjectPlacement";
 
 const SYNC_LABEL = {
   sincronizada: "Sincronizada",
@@ -17,28 +17,28 @@ const SYNC_LABEL = {
 // Escena maestra de la sesión: elementos constructivos reales con su etapa de
 // aparición y de cierre. La escena se crea sola al guardar el primer elemento.
 // No genera imágenes: solo estructura los datos que después usará el motor.
-export default function SceneElementsPanel({ sessionId, activeImage, regions, selectedIndex=-1, openRequest=0 }) {
+export default function SceneElementsPanel({
+  sessionId, activeImage, regions, selectedIndex = -1, photoObject,
+  onEditPhotoObject, onCancelPhotoObject, onPhotoObjectSaved, onElementArchived, onSavingObject,
+}) {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
-  useEffect(()=>{if(openRequest>0){setEditing(null);setAdding(true)}},[openRequest]);
+  const saveLock = useRef(false);
+  const photoId = activeImage?.id;
 
-  const { data: scenes = [] } = useQuery({
-    queryKey: ["visual-scenes", sessionId],
-    queryFn: () => base44.entities.VisualScene.filter({ visual_session_id: sessionId }, "-created_date"),
-    enabled: !!sessionId,
+  const { data: scenes = [], isPending: scenesPending, isError: scenesFailed } = useQuery({
+    queryKey: ["visual-scenes", sessionId, photoId],
+    queryFn: () => base44.entities.VisualScene.filter({ visual_session_id: sessionId, source_image_id: photoId }, "-created_date"),
+    enabled: !!sessionId && !!photoId,
   });
 
-  const scene = useMemo(() => {
-    const list = scenes || [];
-    const forImage = activeImage ? list.filter((s) => s.source_image_id === activeImage.id) : [];
-    return forImage[0] || list[0] || null;
-  }, [scenes, activeImage]);
+  const scene = scenes.find((item) => !item.is_deleted);
 
-  const { data: elements = [] } = useQuery({
+  const { data: elements = [], isPending: elementsPending, isError: elementsFailed } = useQuery({
     queryKey: ["scene-elements", scene?.id],
     queryFn: () => base44.entities.BuildingElement.filter({ visual_scene_id: scene.id, is_deleted: { $ne: true } }, "created_date"),
     enabled: !!scene?.id,
@@ -49,12 +49,16 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
     queryFn: () => base44.entities.StageSequence.filter({ visual_session_id: sessionId }, "-created_date"),
     enabled: !!sessionId,
   });
-  const sequence = (sequences || [])[0] || null;
+  const sequence = sequences.find((item) => item.source_image_id === photoId || (scene && item.scene_id === scene.id))
+    || sequences.find((item) => !item.source_image_id && !item.scene_id)
+    || null;
 
   const { data: states } = useQuery({
-    queryKey: ["scene-states", sequence?.id],
+    queryKey: ["scene-states", sequence?.id, photoId],
     queryFn: async () => {
-      const res = await base44.functions.invoke("visualSceneEngine", { action: "states", sequence_id: sequence.id });
+      const res = await base44.functions.invoke("visualSceneEngine", {
+        action: "states", sequence_id: sequence.id, source_image_id: photoId,
+      });
       return res?.data ?? res;
     },
     enabled: !!sequence?.id,
@@ -70,8 +74,11 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
   // desde el formulario para no mover la marca de un elemento que solo cambia
   // sus medidas.
   const saveElement = async (payload) => {
+    if (saveLock.current) return;
+    saveLock.current = true;
     setError("");
     setBusyId(payload.elementId || "new");
+    if (photoObject) onSavingObject(true);
     try {
       if (!payload.geometry) throw new Error("Marca primero la zona sobre la fotografía.");
 
@@ -80,6 +87,7 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
         session_id: sessionId,
         source_image_id: activeImage?.id || "",
         element_id: payload.elementId || undefined,
+        photo_object: payload.photoObject,
         element: {
           element_type: payload.elementType,
           label: payload.label,
@@ -98,13 +106,17 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
       });
       const data = res?.data ?? res;
       if (data?.error) throw new Error(data.detail || data.error);
+      if (!data?.element) throw new Error("El servidor no confirmó el elemento guardado.");
 
       refresh();
+      if (photoObject) onPhotoObjectSaved(photoObject.region, data.element, photoId);
       return data;
     } catch (e) {
       setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo guardar el elemento.");
       throw e;
     } finally {
+      saveLock.current = false;
+      if (photoObject) onSavingObject(false);
       setBusyId("");
     }
   };
@@ -120,6 +132,7 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
       const data = res?.data ?? res;
       if (data?.error) throw new Error(data.detail || data.error);
       refresh();
+      onElementArchived(element.id, photoId);
     } catch (e) {
       setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo quitar el elemento.");
     } finally {
@@ -128,6 +141,22 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
   };
 
   const stageStates = states?.stages || [];
+  const photoElementId = photoObject?.region.elementId;
+  const photoElement = elements.find((item) => item.id === photoElementId);
+
+  const editElement = (element) => {
+    const index = regions.findIndex((region) => region.elementId === element.id);
+    setError("");
+    setAdding(false);
+    setEditing(null);
+    if (index >= 0) onEditPhotoObject(index);
+    else setEditing(element);
+  };
+
+  const addElement = () => {
+    if (isObjectRegion(regions[selectedIndex])) onEditPhotoObject(selectedIndex);
+    else setAdding(true);
+  };
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
@@ -173,29 +202,36 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
               element={element}
               busy={busyId === element.id}
               onArchive={archiveElement}
-              onEdit={(target) => { setError(""); setAdding(false); setEditing(target); }}
+              onEdit={editElement}
             />
           ))}
         </div>
       )}
 
-      {adding || editing ? (
+      {photoObject && (scenesFailed || elementsFailed) ? (
+        <p role="alert" className="text-xs text-red-700">No se pudo cargar la escena de esta fotografía.</p>
+      ) : photoObject && (scenesPending || (photoElementId && elementsPending)) ? (
+        <p role="status" className="text-xs text-gray-600">Cargando el elemento…</p>
+      ) : photoElementId && !photoElement ? (
+        <p role="alert" className="text-xs text-red-700">Este elemento ya no está disponible en la escena.</p>
+      ) : photoObject || adding || editing ? (
         <ElementForm
           sessionId={sessionId}
           regions={regions || []}
           defaultRegion={selectedIndex >= 0 ? selectedIndex : 0}
-          suggestedTypology={objectTypologyFromRegion(regions?.[selectedIndex])}
-          element={editing}
-          key={editing?.id || `nuevo:${openRequest}`}
+          suggestedTypology={objectTypologyFromRegion(photoObject?.region)}
+          photoObject={photoObject}
+          element={photoObject ? photoElement : editing}
+          key={photoObject?.key || editing?.id || "nuevo"}
           busy={!!busyId}
-          onCancel={() => { setAdding(false); setEditing(null); }}
+          onCancel={() => { onCancelPhotoObject(); setAdding(false); setEditing(null); }}
           onSubmit={saveElement}
           onSaved={() => { setAdding(false); setEditing(null); }}
         />
       ) : (
         <button
           type="button"
-          onClick={() => setAdding(true)}
+          onClick={addElement}
           disabled={!activeImage || !regions?.length}
           className="w-full flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-50"
           style={{ backgroundColor: "#013144" }}
@@ -242,6 +278,7 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
         open={syncOpen}
         onClose={() => setSyncOpen(false)}
         sessionId={sessionId}
+        sourceImageId={photoId}
         onApplied={() => refresh()}
       />
     </div>

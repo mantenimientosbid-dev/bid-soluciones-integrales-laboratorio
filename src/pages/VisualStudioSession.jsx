@@ -4,10 +4,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
-import { ChevronLeft, Loader2, Save, AlertTriangle, CheckCircle2, ExternalLink, Layers } from "lucide-react";
+import { ChevronLeft, Loader2, Save, AlertTriangle, CheckCircle2, ExternalLink } from "lucide-react";
 import CanvasEditor from "@/components/visualstudio/CanvasEditor";
 import ObjectPlacementToolbar from "@/components/visualstudio/ObjectPlacementToolbar";
-import {makeObjectRegion,isObjectRegion,transformObjectRegion} from "@/lib/visualObjectPlacement";
+import { makeObjectRegion, isObjectRegion, transformObjectRegion } from "@/lib/visualObjectPlacement";
+import { asPhotoMaskZone, hasUnsavedPhotoGeometry, mergePhotoRegions, objectRegionLabel } from "../../base44/shared/sceneEngine/photoObjects.js";
 import EditorToolbar from "@/components/visualstudio/EditorToolbar";
 import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
@@ -42,10 +43,13 @@ export default function VisualStudioSession() {
   const [activeStep, setActiveStep] = useState("foto");
   const [tool, setTool] = useState("pincel");
   const [regionType, setRegionType] = useState("remodelacion");
-  const [regions, setRegions] = useState([]);
+  const [photoRegions, setRegions] = useState([]);
+  const [loadedPhotoId, setLoadedPhotoId] = useState("");
+  const [photoLoadError, setPhotoLoadError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState(-1);
-  const [elementOpenRequest,setElementOpenRequest]=useState(0);
-  const [configuringObject,setConfiguringObject]=useState(false);
+  const [photoObjectRequest, setPhotoObjectRequest] = useState(null);
+  const [savingObject, setSavingObject] = useState(false);
   const [canEditObjects,setCanEditObjects]=useState(false);
   useEffect(()=>{
     let active=true;
@@ -89,7 +93,8 @@ export default function VisualStudioSession() {
     if (mapped) setRegionType(mapped);
   };
 
-  const loadedImageRef = useRef("");
+  const currentPhotoRef = useRef("");
+  const regionSaveRef = useRef(false);
 
   const { data: session } = useQuery({
     queryKey: ["visual-session", sessionId],
@@ -121,7 +126,11 @@ export default function VisualStudioSession() {
     enabled: !!project?.id,
   });
 
-  const activeImage = images.find((i) => i.id === activeImageId) || images[0];
+  const activeImage = images.find((i) => i.id === (activeImageId || session?.active_source_image_id)) || images[0];
+  const photoId = activeImage?.id || "";
+  currentPhotoRef.current = photoId;
+  const regionsReady = !!photoId && loadedPhotoId === photoId;
+  const regions = regionsReady ? photoRegions : [];
   const approvedVariant = variants.find((v) => v.status === "aprobada");
   const finalVariant = approvedVariant || variants[0];
 
@@ -142,21 +151,38 @@ export default function VisualStudioSession() {
   }, [session]);
 
   useEffect(() => {
-    if (activeImage && activeImage.id !== loadedImageRef.current) {
-      loadedImageRef.current = activeImage.id;
-      setActiveImageId(activeImage.id);
-      base44.entities.EditRegion
-        .filter({ visual_session_id: sessionId, source_image_id: activeImage.id }, "order_index")
-        .then((rows) => {
-          setRegions(rows.map((r) => ({ type: r.type, shape: r.shape, points: r.points || [], label: r.label || "" })));
-          setUndoStack([]);
-          setRedoStack([]);
-          setSelectedIndex(-1);
-        });
-    }
-  }, [activeImage, sessionId]);
+    if (!photoId) return;
+    let active = true;
+    setLoadedPhotoId("");
+    setPhotoLoadError("");
+    setPhotoObjectRequest(null);
+    setSavedAt("");
+    setSelectedIndex(-1);
+    setUndoStack([]);
+    setRedoStack([]);
+    const scope = { visual_session_id: sessionId, source_image_id: photoId };
+    Promise.all([
+      base44.entities.EditRegion.filter(scope, "order_index"),
+      base44.entities.VisualScene.filter(scope, "-created_date"),
+    ]).then(async ([rows, scenes]) => {
+      const scene = scenes.find((item) => !item.is_deleted);
+      const elements = scene
+        ? await base44.entities.BuildingElement.filter({ visual_scene_id: scene.id }, "created_date", 200)
+        : [];
+      if (!active) return;
+      const zones = rows.map(({ id, type, shape, points, label, photo_object_id }) => ({
+        id, type, shape, points: points || [], label: label || "", photo_object_id,
+      }));
+      setRegions(mergePhotoRegions(zones, elements));
+      setLoadedPhotoId(photoId);
+    }).catch(() => {
+      if (active) setPhotoLoadError("No se pudieron cargar las zonas y los elementos de esta fotografía.");
+    });
+    return () => { active = false; };
+  }, [photoId, sessionId, loadAttempt]);
 
   const applyRegions = (next, live = false) => {
+    if (!regionsReady || savingObject || savingRegions) return;
     if (!live) {
       setUndoStack((s) => [...s, regions]);
       setRedoStack([]);
@@ -166,30 +192,74 @@ export default function VisualStudioSession() {
   };
 
   const addObject = (key) => {
-    if(!activeImage || !canEditObjects)return;
-    applyRegions([...regions,makeObjectRegion(key)]);
+    if (!regionsReady || !canEditObjects || savingObject || savingRegions) return;
+    const object = { ...makeObjectRegion(key), photoObjectId: crypto.randomUUID() };
+    applyRegions([...regions, object]);
     setSelectedIndex(regions.length);
     setTool("objeto");
     applyRegionType("construccion");
+    if (window.matchMedia("(max-width: 1023px)").matches) {
+      requestAnimationFrame(() => document.querySelector("#bid-panel-disenar canvas")?.scrollIntoView({ block: "nearest" }));
+    }
   };
 
   const transformSelectedObject = (change) => {
-    if(!canEditObjects || !isObjectRegion(regions[selectedIndex]))return;
-    applyRegions(regions.map((r,i)=>i===selectedIndex?transformObjectRegion(r,change):r));
+    if (!canEditObjects || !isObjectRegion(regions[selectedIndex]) || savingObject || savingRegions) return;
+    const photo = { width: activeImage.width || 1, height: activeImage.height || 1 };
+    applyRegions(regions.map((region, index) => index === selectedIndex ? transformObjectRegion(region, change, photo) : region));
     setSelectedIndex(selectedIndex);
     setTool("objeto");
   };
 
-  const configureSelectedObject = async () => {
-    if(!canEditObjects || !isObjectRegion(regions[selectedIndex]))return;
-    setActiveStep("disenar");
-    setConfiguringObject(true);
-    try {
-      await saveRegions();
-      setElementOpenRequest(n=>n+1);
-      window.setTimeout(()=>document.getElementById("bid-advanced-scene")?.scrollIntoView({behavior:"smooth",block:"start"}),150);
-    } catch(e) {setError(e?.message||"No se pudo guardar la zona.");}
-    finally {setConfiguringObject(false);}
+  const selectObject = (index) => {
+    setSelectedIndex(index);
+    setTool("objeto");
+  };
+
+  const configureSelectedObject = (index = selectedIndex) => {
+    const region = regions[index];
+    if (!canEditObjects || !isObjectRegion(region) || savingObject || savingRegions) return;
+    selectObject(index);
+    setPhotoObjectRequest({
+      key: crypto.randomUUID(),
+      photoId,
+      photoObjectId: region.photoObjectId || crypto.randomUUID(),
+      region,
+    });
+    requestAnimationFrame(() => document.getElementById("bid-advanced-scene")?.scrollIntoView({ block: "start" }));
+  };
+
+  const photoObject = photoObjectRequest?.photoId === photoId
+    ? regions.find((region) => region === photoObjectRequest.region
+      || (region.photoObjectId && region.photoObjectId === photoObjectRequest.region.photoObjectId)
+      || (region.id && region.id === photoObjectRequest.region.id))
+    : null;
+
+  const onPhotoObjectSaved = (original, saved, savedPhotoId) => {
+    if (currentPhotoRef.current !== savedPhotoId) return;
+    setRegions((current) => current.map((region) => region === original ? {
+      ...(original.id ? { id: original.id, maskPoints: original.maskPoints || original.points } : {}),
+      type: "construccion", shape: saved.geometry.shape, points: saved.geometry.points,
+      savedPoints: saved.geometry.points,
+      label: objectRegionLabel(saved.typology_key), objectLabel: saved.label,
+      elementId: saved.id, photoObjectId: saved.technical_meta.photo_object_id,
+    } : region));
+    setPhotoObjectRequest(null);
+    setUndoStack([]);
+    setRedoStack([]);
+    toast({ title: "Elemento guardado" });
+  };
+
+  const onSceneElementArchived = (elementId, savedPhotoId) => {
+    if (currentPhotoRef.current !== savedPhotoId) return;
+    setRegions((current) => current.flatMap((region) => {
+      if (region.elementId !== elementId) return [region];
+      if (!region.photoObjectId) return [{ ...region, elementId: undefined, objectLabel: undefined, savedPoints: undefined }];
+      return region.id ? [asPhotoMaskZone(region)] : [];
+    }));
+    setSelectedIndex(-1);
+    setUndoStack([]);
+    setRedoStack([]);
   };
 
   const beginDrag = () => {
@@ -198,7 +268,7 @@ export default function VisualStudioSession() {
   };
 
   const undo = () => {
-    if (!undoStack.length) return;
+    if (!undoStack.length || savingObject || savingRegions) return;
     const prev = undoStack[undoStack.length - 1];
     setRedoStack((s) => [...s, regions]);
     setUndoStack((s) => s.slice(0, -1));
@@ -206,7 +276,7 @@ export default function VisualStudioSession() {
   };
 
   const redo = () => {
-    if (!redoStack.length) return;
+    if (!redoStack.length || savingObject || savingRegions) return;
     const next = redoStack[redoStack.length - 1];
     setUndoStack((s) => [...s, regions]);
     setRedoStack((s) => s.slice(0, -1));
@@ -214,7 +284,7 @@ export default function VisualStudioSession() {
   };
 
   const deleteSelected = () => {
-    if (selectedIndex < 0) return;
+    if (selectedIndex < 0 || regions[selectedIndex]?.elementId) return;
     applyRegions(regions.filter((_, i) => i !== selectedIndex));
   };
 
@@ -249,7 +319,6 @@ export default function VisualStudioSession() {
       if (first) {
         setActiveImageId(first.id);
         setActiveStep("disenar");
-        loadedImageRef.current = "";
         await base44.entities.VisualSession.update(sessionId, {
           active_source_image_id: first.id,
           active_source_image_uri: first.file_uri,
@@ -270,6 +339,16 @@ export default function VisualStudioSession() {
 
   const saveRegions = async () => {
     if (!activeImage) return { maskUri: session?.mask_file_uri || "", image: null };
+    if (!regionsReady || savingObject || regionSaveRef.current) {
+      throw new Error("Espera a que termine la operación sobre la fotografía.");
+    }
+    const pendingObject = regions.findIndex(hasUnsavedPhotoGeometry);
+    if (pendingObject >= 0) {
+      const message = "Confirma la posición en «Editar y guardar elemento» antes de actualizar la máscara.";
+      selectObject(pendingObject);
+      throw new Error(message);
+    }
+    regionSaveRef.current = true;
     setSavingRegions(true);
     try {
       const maskWidth = activeImage.width || 1200;
@@ -280,8 +359,9 @@ export default function VisualStudioSession() {
       const up = await base44.integrations.Core.UploadPrivateFile({ file: maskFile });
 
       await base44.entities.EditRegion.deleteMany({ visual_session_id: sessionId, source_image_id: activeImage.id });
-      if (regions.length) {
-        await base44.entities.EditRegion.bulkCreate(regions.map((r, i) => ({
+      const maskZones = regions.filter((region) => region.id || !region.photoObjectId || !region.elementId);
+      if (maskZones.length) {
+        const created = await base44.entities.EditRegion.bulkCreate(maskZones.map((r, i) => ({
           visual_session_id: sessionId,
           source_image_id: activeImage.id,
           client_email: session?.client_email || "",
@@ -289,8 +369,16 @@ export default function VisualStudioSession() {
           shape: normalizeShape(r.shape),
           points: r.points,
           label: r.label || "",
+          ...(r.photoObjectId ? { photo_object_id: r.photoObjectId } : {}),
           order_index: i,
         })));
+        if (currentPhotoRef.current === photoId && Array.isArray(created)) {
+          const ids = new Map(created.map((row) => [row.order_index, row.id]));
+          const updates = new Map(maskZones.map((region, index) => [region, ids.get(index)]));
+          setRegions((current) => current.map((region) => updates.has(region)
+            ? { ...region, id: updates.get(region), ...(region.elementId && region.photoObjectId ? { maskPoints: region.points } : {}) }
+            : region));
+        }
       }
       await base44.entities.VisualSession.update(sessionId, {
         mask_file_uri: up.file_uri,
@@ -305,6 +393,7 @@ export default function VisualStudioSession() {
       queryClient.invalidateQueries({ queryKey: ["visual-session", sessionId] });
       return { maskUri: up.file_uri, image: activeImage };
     } finally {
+      regionSaveRef.current = false;
       setSavingRegions(false);
     }
   };
@@ -315,6 +404,7 @@ export default function VisualStudioSession() {
       toast({ title: "Zona guardada", description: `${regions.length} marca(s) y su máscara quedaron guardadas.` });
     } catch (e) {
       setError(e?.message || "No se pudo guardar la zona.");
+      toast({ title: "No se guardaron las zonas", description: e?.message, variant: "destructive" });
     }
   };
 
@@ -650,6 +740,7 @@ export default function VisualStudioSession() {
                 <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-3 items-start">
                   <div className="min-w-0 space-y-3 order-2 lg:order-1">
                     <CanvasEditor
+                      key={photoId}
                       imageUrl={pickFile(fileMap, "source", activeImage.id, activeImage.file_url)}
                       regions={regions}
                       tool={tool}
@@ -658,10 +749,18 @@ export default function VisualStudioSession() {
                       onSelect={setSelectedIndex}
                       onChange={applyRegions}
                       onBeginDrag={beginDrag}
+                      disabled={!regionsReady || savingRegions || savingObject}
                     />
+                    {!regionsReady && (
+                      <p role="status" className="text-sm text-gray-600">
+                        {photoLoadError || "Cargando zonas y elementos…"}
+                        {photoLoadError && <button type="button" onClick={() => setLoadAttempt((count) => count + 1)}
+                          className="ml-2 font-bold underline">Reintentar</button>}
+                      </p>
+                    )}
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-xs text-gray-500">{regions.length} marca(s){savedAt ? ` · guardado ${savedAt}` : ""}</p>
-                      <button type="button" onClick={handleSave} disabled={savingRegions}
+                      <button type="button" onClick={handleSave} disabled={!regionsReady || savingRegions || savingObject}
                         className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-gray-200 text-xs font-bold text-[#013144] disabled:opacity-50">
                         {savingRegions ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
                         Guardar zonas
@@ -679,17 +778,20 @@ export default function VisualStudioSession() {
                       canRedo={redoStack.length > 0}
                       onUndo={undo}
                       onRedo={redo}
-                      selectedIndex={selectedIndex}
+                      selectedIndex={regions[selectedIndex]?.elementId ? -1 : selectedIndex}
                       onDeleteSelected={deleteSelected}
                     />
                   </div>
                   <div className="min-w-0 space-y-3 order-1 lg:order-2">
                     {canEditObjects && <ObjectPlacementToolbar
-                      selectedRegion={regions[selectedIndex]}
+                      key={photoId}
+                      regions={regions}
+                      selectedIndex={selectedIndex}
+                      onSelect={selectObject}
                       onAdd={addObject}
                       onTransform={transformSelectedObject}
-                      onConfigure={configureSelectedObject}
-                      configuring={configuringObject}
+                      onConfigure={() => configureSelectedObject()}
+                      disabled={!regionsReady || savingRegions || savingObject}
                     />}
                     <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2 text-xs text-gray-600">
                       <p className="font-bold text-[#013144]">Más formas de editar</p>
@@ -699,13 +801,18 @@ export default function VisualStudioSession() {
                     </div>
                   </div>
                 </div>
-                {canEditObjects && <AdvancedSection allowed title="Elementos y propiedades de la escena" openRequest={elementOpenRequest}>
+                {canEditObjects && <AdvancedSection key={photoId} allowed title="Elementos y propiedades de la escena" openRequest={photoObjectRequest?.key}>
                   <SceneElementsPanel
                     sessionId={sessionId}
                     activeImage={activeImage}
                     regions={regions}
                     selectedIndex={selectedIndex}
-                    openRequest={elementOpenRequest}
+                    photoObject={photoObject ? { ...photoObjectRequest, region: photoObject } : null}
+                    onEditPhotoObject={configureSelectedObject}
+                    onCancelPhotoObject={() => setPhotoObjectRequest(null)}
+                    onPhotoObjectSaved={onPhotoObjectSaved}
+                    onElementArchived={onSceneElementArchived}
+                    onSavingObject={setSavingObject}
                   />
                 </AdvancedSection>}
                 <button type="button" onClick={() => setActiveStep("visualizar")}

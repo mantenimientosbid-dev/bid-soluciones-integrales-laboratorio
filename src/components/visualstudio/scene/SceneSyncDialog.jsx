@@ -6,16 +6,18 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 
 // Revisión de cambios entre las regiones del editor y el snapshot de la escena.
 // Nunca sincroniza sola: muestra la comparación y el usuario elige qué hacer.
-export default function SceneSyncDialog({ open, onClose, sessionId, onApplied }) {
+export default function SceneSyncDialog({ open, onClose, sessionId, sourceImageId, onApplied }) {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
   const { data: preview, isLoading, refetch } = useQuery({
-    queryKey: ["scene-sync", sessionId, open],
+    queryKey: ["scene-sync", sessionId, sourceImageId, open],
     queryFn: async () => {
-      const res = await base44.functions.invoke("visualSceneEngine", { action: "sync_preview", session_id: sessionId });
+      const res = await base44.functions.invoke("visualSceneEngine", {
+        action: "sync_preview", session_id: sessionId, source_image_id: sourceImageId,
+      });
       return res?.data ?? res;
     },
     enabled: open && !!sessionId,
@@ -28,6 +30,7 @@ export default function SceneSyncDialog({ open, onClose, sessionId, onApplied })
       const res = await base44.functions.invoke("visualSceneEngine", {
         action: "sync_apply",
         session_id: sessionId,
+        source_image_id: sourceImageId,
         mode,
         reason,
         expected_version: preview?.scene?.version,
