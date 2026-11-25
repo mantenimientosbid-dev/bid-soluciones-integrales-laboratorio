@@ -1,7 +1,8 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useRef, useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes, Plus } from "lucide-react";
 import { base44 } from "@/api/base44Client";
+import { usePhotoInterventionElements } from "@/lib/usePhotoInterventionElements";
 import ElementForm from "./ElementForm";
 import ElementRow from "./ElementRow";
 import SceneSyncDialog from "./SceneSyncDialog";
@@ -17,32 +18,26 @@ const SYNC_LABEL = {
 // Escena maestra de la sesión: elementos constructivos reales con su etapa de
 // aparición y de cierre. La escena se crea sola al guardar el primer elemento.
 // No genera imágenes: solo estructura los datos que después usará el motor.
-export default function SceneElementsPanel({ sessionId, activeImage, regions, selectedIndex=-1, openRequest=0 }) {
+export default function SceneElementsPanel({
+  sessionId, activeImage, regions, selectedIndex = -1, openRequest = 0, editElementId, onElementSaved,
+}) {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [syncOpen, setSyncOpen] = useState(false);
   const [busyId, setBusyId] = useState("");
   const [error, setError] = useState("");
-  useEffect(()=>{if(openRequest>0){setEditing(null);setAdding(true)}},[openRequest]);
+  const handledRequest = useRef(0);
 
-  const { data: scenes = [] } = useQuery({
-    queryKey: ["visual-scenes", sessionId],
-    queryFn: () => base44.entities.VisualScene.filter({ visual_session_id: sessionId }, "-created_date"),
-    enabled: !!sessionId,
-  });
-
-  const scene = useMemo(() => {
-    const list = scenes || [];
-    const forImage = activeImage ? list.filter((s) => s.source_image_id === activeImage.id) : [];
-    return forImage[0] || list[0] || null;
-  }, [scenes, activeImage]);
-
-  const { data: elements = [] } = useQuery({
-    queryKey: ["scene-elements", scene?.id],
-    queryFn: () => base44.entities.BuildingElement.filter({ visual_scene_id: scene.id, is_deleted: { $ne: true } }, "created_date"),
-    enabled: !!scene?.id,
-  });
+  const { scene, elements } = usePhotoInterventionElements(sessionId, activeImage?.id);
+  useEffect(() => {
+    if (!openRequest || handledRequest.current === openRequest) return;
+    const target = editElementId ? elements.find((element) => element.id === editElementId) : null;
+    if (editElementId && !target) return;
+    handledRequest.current = openRequest;
+    setEditing(target);
+    setAdding(!target);
+  }, [openRequest, editElementId, elements]);
 
   const { data: sequences = [] } = useQuery({
     queryKey: ["stage-sequences", sessionId],
@@ -90,6 +85,7 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
           geometry: payload.geometry,
           region_index: payload.regionIndex,
           measurements: payload.measurements,
+          ...(payload.technicalMeta?.intervention_kind === "cerrar_vano" ? { dimensions: {} } : {}),
           technical_meta: payload.technicalMeta,
           measurement_source: payload.measurementSource,
           appears_stage: payload.appearsStage,
@@ -99,6 +95,7 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
       const data = res?.data ?? res;
       if (data?.error) throw new Error(data.detail || data.error);
 
+      if (data?.element?.id) onElementSaved?.(data.element.id, regions[payload.regionIndex], activeImage?.id);
       refresh();
       return data;
     } catch (e) {
@@ -182,6 +179,7 @@ export default function SceneElementsPanel({ sessionId, activeImage, regions, se
       {adding || editing ? (
         <ElementForm
           sessionId={sessionId}
+          sourceImageId={activeImage?.id}
           regions={regions || []}
           defaultRegion={selectedIndex >= 0 ? selectedIndex : 0}
           suggestedTypology={objectTypologyFromRegion(regions?.[selectedIndex])}

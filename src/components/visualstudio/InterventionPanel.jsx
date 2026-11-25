@@ -1,155 +1,147 @@
 import React from "react";
-import { Sparkles, Loader2, Wand2, AlertTriangle, Ruler } from "lucide-react";
-import { OPERATION_LABELS, OPERATION_HINTS } from "@/lib/visualStudio";
+import { ArrowUpRight, Loader2, Ruler, Sparkles } from "lucide-react";
 import MaterialPicker from "./MaterialPicker";
 
-const OPERATIONS = ["remove", "finish", "construct", "repair"];
+const OPERATIONS = [
+  ["construct", "Construir"],
+  ["remove", "Quitar"],
+  ["repair", "Reparar"],
+  ["finish", "Cambiar acabado"],
+];
+const measureFields = [["width_m", "Ancho"], ["height_m", "Altura"], ["depth_m", "Espesor o fondo"]];
+const inputClass = "min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900";
+const measureformat = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 3 });
 
-// Panel de intervención: tipo de trabajo, materiales, medidas, instrucciones
-// para BIDAI y el botón de generación.
 export default function InterventionPanel({
-  operation, setOperation,
-  instructions, setInstructions,
-  materials, setMaterials,
-  measurements, setMeasurements,
-  preserve, setPreserve,
-  onBidai, bidaiLoading, bidaiHints = [],
-  onGenerate, generating, canGenerate, error, hasRegions,
+  operation, setOperation, instructions, setInstructions, materials, setMaterials,
+  measurements, setMeasurements, preserve, setPreserve, configured, modeIsRegistered, onEditWork,
+  onBidai, bidaiLoading, bidaiHints = [], bidaiSummary, bidaiSuggestions, onApplySuggestions, onGenerate, generating,
+  canGenerate, error, hasRegions,
 }) {
-  const toggleMaterial = (mat) => {
-    setMaterials((prev) => {
-      const exists = prev.some((m) => m.name === mat.name);
-      return exists ? prev.filter((m) => m.name !== mat.name) : [...prev, mat];
-    });
-  };
-
-  const setMeasure = (key, value) => {
-    setMeasurements((prev) => ({ ...prev, [key]: value === "" ? 0 : Number(value) }));
-  };
+  const toggleMaterial = (material) => setMaterials((previous) => (
+    previous.some((item) => item.name === material.name)
+      ? previous.filter((item) => item.name !== material.name)
+      : [...previous, material]
+  ));
+  const registeredMeasures = measureFields.flatMap(([key, label]) => (
+    measurements[key] ? [`${label}: ${measureformat.format(measurements[key])} m`] : []
+  ));
+  const suggestions = [
+    ...measureFields.flatMap(([key, label]) => !measurements[key] && bidaiSuggestions?.measurements[key]
+      ? [`${label}: ${measureformat.format(bidaiSuggestions.measurements[key])} m`] : []),
+    ...(!materials.length ? (bidaiSuggestions?.materials || []).map(({ name }) => name) : []),
+    ...(!preserve.trim() && bidaiSuggestions?.preserve ? [`Conservar ${bidaiSuggestions.preserve}`] : []),
+  ];
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-4">
-      <div>
-        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Modo de intervención</p>
-        <div className="grid grid-cols-2 gap-1.5">
-          {OPERATIONS.map((op) => (
-            <button
-              key={op}
-              type="button"
-              onClick={() => setOperation(op)}
-              className={`py-2 px-2 rounded-xl text-[11px] font-bold border text-left leading-tight ${operation === op ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}
-            >
-              {OPERATION_LABELS[op]}
-            </button>
-          ))}
-        </div>
-        <p className="text-[10px] text-gray-400 mt-1.5">{OPERATION_HINTS[operation]}</p>
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white" aria-labelledby="bid-work-heading">
+      <header className="border-l-4 border-[#E8A72D] bg-[#013144] px-4 py-4 text-white sm:px-5">
+        <h2 id="bid-work-heading" className="text-lg font-bold tracking-tight">Trabajo sobre la foto</h2>
+      </header>
+      <div className="space-y-5 p-4 sm:p-5">
+        {!modeIsRegistered && <fieldset>
+          <legend className="mb-2 text-sm font-semibold text-[#013144]">Qué quieres hacer</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {OPERATIONS.map(([value, label]) => (
+              <button key={value} type="button" onClick={() => setOperation(value)} aria-pressed={operation === value}
+                className={`min-h-11 rounded-lg border px-3 text-left text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#013144] ${operation === value ? "border-[#013144] bg-[#E8F1F5] text-[#013144]" : "border-slate-300 text-slate-700"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </fieldset>}
         {operation === "remove" && (
-          <div className="text-[10px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-1.5 space-y-1.5">
-            <p>
-              El motor de Eliminar trabaja solo con la máscara: <strong>no lee la instrucción ni agrega elementos</strong>.
-              Borra el área marcada y reconstruye lo que queda detrás.
-            </p>
-            <p>
-              Si además de quitar quieres poner algo (un muro de tablaroca, por ejemplo), usa Construir:
-              ese motor sí recibe la instrucción y los materiales.
-            </p>
-            <button
-              type="button"
-              onClick={() => setOperation("construct")}
-              className="w-full py-1.5 rounded-lg text-white font-bold text-[10px]"
-              style={{ backgroundColor: "#013144" }}
-            >
-              Cambiar a Construir
+          <p className="border-l-2 border-[#E8A72D] pl-3 text-sm text-slate-700">
+            Si hay dudas sobre la estructura o las instalaciones, solicita una revisión profesional antes de retirar el elemento.
+          </p>
+        )}
+
+        {configured ? (
+          <div className="border-y border-slate-200 py-4">
+            <div className="flex flex-wrap items-start justify-between gap-x-4">
+              <div>
+                {modeIsRegistered && <p className="text-sm font-semibold text-slate-600">{OPERATIONS.find(([key]) => key === operation)?.[1]}</p>}
+                <h3 className="text-base font-bold text-[#013144]">{configured.kind === "cerrar_vano" ? "Cierre de vano" : (configured.label || "Trabajo configurado")}</h3>
+              </div>
+              <button type="button" onClick={onEditWork} className="min-h-11 text-sm font-semibold text-[#013144] underline underline-offset-4">
+                Volver a Diseñar <ArrowUpRight className="inline h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <dl className="grid gap-2 text-sm leading-relaxed">
+              {!!registeredMeasures.length && <div><dt className="font-semibold text-slate-800">Medidas declaradas</dt><dd className="text-slate-600">{registeredMeasures.join(" · ")}</dd></div>}
+              {configured.material && <div><dt className="font-semibold text-slate-800">Material</dt><dd className="text-slate-600">{configured.material}</dd></div>}
+              {configured.finish && <div><dt className="font-semibold text-slate-800">Acabado</dt><dd className="text-slate-600">{configured.finish}</dd></div>}
+              {configured.systemLabel && <div><dt className="font-semibold text-slate-800">Sistema</dt><dd className="text-slate-600">{configured.systemLabel}</dd></div>}
+              {configured.frame && <div><dt className="font-semibold text-slate-800">Puerta y marco</dt><dd className="text-slate-600">{configured.frame === "retirar" ? "Retiro previsto" : "Hueco libre"}</dd></div>}
+              {configured.jointTreatment && <div><dt className="font-semibold text-slate-800">Juntas</dt><dd className="text-slate-600">{configured.jointTreatment}</dd></div>}
+            </dl>
+            {!registeredMeasures.length && <p className="text-sm text-slate-600">Medidas pendientes de levantamiento.</p>}
+          </div>
+        ) : (
+          <details className="border-y border-slate-200 py-2">
+            <summary className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-[#013144]">
+              <Ruler className="h-4 w-4" aria-hidden="true" /> Materiales y medidas de la zona
+            </summary>
+            <div className="space-y-3 pb-3">
+              <MaterialPicker selected={materials} onToggle={toggleMaterial}
+                onAddCustom={(material) => setMaterials((previous) => [...previous, material])} />
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {measureFields.map(([key, label]) => (
+                  <label key={key} className="space-y-1 text-sm text-slate-700">
+                    <span>{label} (m)</span>
+                    <input type="number" inputMode="decimal" min="0" step="0.01" value={measurements[key] || ""}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setMeasurements((previous) => ({ ...previous, [key]: value === "" ? undefined : Number(value) }));
+                      }} className={inputClass} />
+                  </label>
+                ))}
+              </div>
+            </div>
+          </details>
+        )}
+
+        <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="bid-visual-instructions" className="text-sm font-semibold text-[#013144]">Resultado que buscas</label>
+            <button type="button" onClick={onBidai} disabled={bidaiLoading || !instructions.trim()}
+              className="flex min-h-11 items-center gap-2 text-sm font-semibold text-[#013144] disabled:opacity-50">
+              {bidaiLoading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Sparkles className="h-4 w-4" aria-hidden="true" />}
+              Interpretar con BIDAI
             </button>
           </div>
-        )}
-        <p className="text-[10px] text-gray-400 mt-1.5">
-          La marca cubre solo lo que dibujaste. Cubre toda la superficie con Pincel o Polígono: un trazo delgado
-          se reconstruye como una línea y la foto parece no cambiar.
-        </p>
-      </div>
-
-      <div>
-        <div className="flex items-center justify-between mb-1.5">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400">Instrucción para BIDAI</p>
-          <button
-            type="button"
-            onClick={onBidai}
-            disabled={bidaiLoading || !instructions.trim()}
-            className="flex items-center gap-1 text-[11px] font-bold text-[#013144] disabled:opacity-40"
-          >
-            {bidaiLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-            Interpretar
-          </button>
+          <textarea id="bid-visual-instructions" value={instructions} onChange={(event) => setInstructions(event.target.value)}
+            rows={3} placeholder="Ej. Cierra el hueco de la puerta y conserva el zoclo existente."
+            className={`${inputClass} resize-y py-2`} />
+          {!!(bidaiSummary || bidaiHints.length) && (
+            <div role="status" className="mt-3 border-l-2 border-[#013144]/40 bg-slate-50 px-3 py-2 text-sm leading-relaxed text-slate-700">
+              {bidaiSummary && <p>{bidaiSummary}</p>}
+              {bidaiHints.map((hint) => <p key={hint}>{hint}</p>)}
+            </div>
+          )}
+          {!configured && suggestions.length > 0 && (
+            <div className="mt-3 border-t border-slate-200 pt-2 text-sm text-slate-700">
+              <p>{suggestions.join(" · ")}</p>
+              <button type="button" onClick={onApplySuggestions} className="min-h-11 font-semibold text-[#013144] underline underline-offset-4">
+                Usar sugerencias
+              </button>
+            </div>
+          )}
         </div>
-        <textarea
-          value={instructions}
-          onChange={(e) => setInstructions(e.target.value)}
-          rows={3}
-          placeholder="Ej. Construye una barda de dos metros en el área marcada, con acabado de concreto aparente."
-          className="w-full rounded-xl border border-gray-200 p-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#013144]/20"
-        />
-        {!!bidaiHints.length && (
-          <div className="mt-2 rounded-xl bg-amber-50 border border-amber-200 p-2.5">
-            <p className="flex items-center gap-1 text-[11px] font-bold text-amber-700 mb-1">
-              <AlertTriangle className="w-3 h-3" /> Datos que faltan
-            </p>
-            <ul className="text-[11px] text-amber-800 space-y-0.5 list-disc pl-4">
-              {bidaiHints.map((h) => <li key={h}>{h}</li>)}
-            </ul>
-          </div>
-        )}
+
+        <label className="block space-y-1 text-sm font-semibold text-[#013144]">
+          <span>Qué debe conservarse</span>
+          <input value={preserve} onChange={(event) => setPreserve(event.target.value)}
+            placeholder="Ej. zoclo y piso existente" className={inputClass} />
+        </label>
+        {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        <button type="button" onClick={onGenerate} disabled={!canGenerate || generating}
+          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#013144] px-4 text-sm font-bold text-white disabled:opacity-50">
+          {generating && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+          {generating ? "Generando propuesta…" : "Generar propuesta visual"}
+        </button>
+        {!hasRegions && <p className="text-sm text-slate-600">Marca una zona en Diseñar para generar la propuesta.</p>}
       </div>
-
-      <div>
-        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Materiales y acabados</p>
-        <MaterialPicker
-          selected={materials}
-          onToggle={toggleMaterial}
-          onAddCustom={(m) => setMaterials((prev) => [...prev, m])}
-        />
-      </div>
-
-      <div>
-        <p className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">
-          <Ruler className="w-3 h-3" /> Medidas declaradas (m)
-        </p>
-        <div className="grid grid-cols-3 gap-1.5">
-          <input type="number" min="0" step="0.1" value={measurements.width_m || ""} onChange={(e) => setMeasure("width_m", e.target.value)} placeholder="Ancho" className="h-9 px-2 rounded-lg border border-gray-200 text-xs" />
-          <input type="number" min="0" step="0.1" value={measurements.height_m || ""} onChange={(e) => setMeasure("height_m", e.target.value)} placeholder="Alto" className="h-9 px-2 rounded-lg border border-gray-200 text-xs" />
-          <input type="number" min="0" step="0.1" value={measurements.depth_m || ""} onChange={(e) => setMeasure("depth_m", e.target.value)} placeholder="Prof." className="h-9 px-2 rounded-lg border border-gray-200 text-xs" />
-        </div>
-        <p className="text-[10px] text-gray-400 mt-1">Si no las tienes, se marcan como pendientes de levantamiento técnico.</p>
-      </div>
-
-      <div>
-        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Elementos que deben conservarse</p>
-        <input
-          value={preserve}
-          onChange={(e) => setPreserve(e.target.value)}
-          placeholder="Ej. ventana, árbol, piso existente"
-          className="w-full h-9 px-3 rounded-lg border border-gray-200 text-xs"
-        />
-      </div>
-
-      {error && (
-        <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-[11px] text-red-700">{error}</div>
-      )}
-
-      <button
-        type="button"
-        onClick={onGenerate}
-        disabled={!canGenerate || generating}
-        className="w-full flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-bold text-white disabled:opacity-50"
-        style={{ backgroundColor: "#013144" }}
-      >
-        {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-        {generating ? "Generando visualización…" : "Generar visualización"}
-      </button>
-      {!hasRegions && (
-        <p className="text-[10px] text-gray-400 text-center -mt-1">Marca al menos una zona sobre la fotografía para generar.</p>
-      )}
-    </div>
+    </section>
   );
 }

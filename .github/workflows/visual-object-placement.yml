@@ -17,5 +17,5 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts
-      - run: node --test tests/visual-object-placement.test.mjs
+      - run: node --test tests/*.test.mjs
       - run: npm run build
