@@ -1,11 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { Layers, Loader2 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import StageTimeline from "../StageTimeline";
-import RenderPlanPanel from "../RenderPlanPanel";
 import GenerateStagesDialog from "./GenerateStagesDialog";
-import AdvancedSection from "./AdvancedSection";
 import { ensureStageSequence } from "@/lib/stageSequence";
 import { pendingVisualStages, prepareVisualProcess, proposalStageSequence, visualPlansByStage } from "@/lib/visualProcess";
 import { useRenderResume } from "@/hooks/useRenderResume";
@@ -18,12 +17,12 @@ const DIMENSION_LABELS = { width_m: "Frente", height_m: "Alto", depth_m: "Profun
 export default function ConstructionFlowPanel({
   sessionId, session, activeImage, regions, finalVariant,
   instructions, materials, preserve, measurements, registeredSystem, workScope,
-  finalUrl, onCompare, onViewImage, onSaveRegions,
+  finalUrl, onCompare, onViewImage, onSaveRegions, onOpenProposal, onEditDesign,
 }) {
   const queryClient = useQueryClient();
   const [systemKey, setSystemKey] = useState("");
   const [scopeCreated, setScopeCreated] = useState(null);
-  const [review, setReview] = useState(null);
+  const [legacyReview, setLegacyReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -47,7 +46,14 @@ export default function ConstructionFlowPanel({
     },
   });
 
-  const typologyKey = registeredSystem?.typology;
+  const snapshot = finalVariant?.design_scope;
+  const processRegions = snapshot?.target_regions || regions;
+  const element = snapshot?.element;
+  const recorded = snapshot ? {
+    typology: element?.typology_key, label: element?.label, systemId: element?.system_id, systemKey: element?.system_key,
+  } : registeredSystem;
+  const typologyKey = recorded?.typology;
+  const requiresLegacySystemChoice = !snapshot && !typologyKey;
   const { data: systemCatalog, isPending: catalogPending } = useQuery({
     queryKey: ["configurator-catalog", typologyKey, ""],
     queryFn: async () => {
@@ -63,7 +69,8 @@ export default function ConstructionFlowPanel({
   const systems = useMemo(
     () => (library?.systems || [])
       .filter((system) => system.status === "publicado" && system.is_test !== true)
-      .filter((system) => !typologyKey || systemCatalog?.compatible?.published?.some((item) => item.id === system.id))
+      .filter((system) => requiresLegacySystemChoice
+        || systemCatalog?.compatible?.published?.some((item) => item.id === system.id))
       .map((system) => ({
         key: system.system_key,
         label: system.name,
@@ -72,7 +79,7 @@ export default function ConstructionFlowPanel({
         stages: Number(system.stages_count) || 0,
         elements: Number(system.elements_count) || 0,
       })),
-    [library, typologyKey, systemCatalog],
+    [library, requiresLegacySystemChoice, systemCatalog],
   );
 
   // La elección es siempre explícita: nunca se toma el primer sistema de la
@@ -94,13 +101,15 @@ export default function ConstructionFlowPanel({
 
   const chooseSystem = (key) => {
     setSystemKey(key);
-    setReview(null);
+    setLegacyReview(false);
     setError("");
     if (choiceKey) window.localStorage.setItem(choiceKey, key);
   };
 
-  const fromWork = registeredConstructionSystem(systems, registeredSystem);
-  const selectedSystem = fromWork || systems.find((system) => system.key === systemKey) || null;
+  const fromWork = registeredConstructionSystem(systems, recorded);
+  const selectedSystem = fromWork || (!recorded?.systemId && !recorded?.systemKey
+    ? systems.find((system) => system.key === systemKey)
+    : null);
 
 
   const sequenceQuery = useQuery({
@@ -147,6 +156,9 @@ export default function ConstructionFlowPanel({
   const plansByStage = useMemo(() => visualPlansByStage(plans || []), [plans]);
   const allStages = stagesQuery.data || scopeCreated?.stages || [];
   const pending = pendingVisualStages(allStages, plansByStage, legacySequence);
+  const total = allStages.length || Number(selectedSystem?.stages) || 0;
+  const rendered = allStages.filter((stage) => stage.image_uri || stage.image_url);
+  const available = rendered.filter((stage) => !stage.stale && plansByStage[stage.id]?.execution_status !== "desactualizado").length;
   const needsRepair = !legacySequence && Number(sequence?.stages_total) > allStages.length;
   const hasLoadError = sequenceQuery.isError || stagesQuery.isError || plansQuery.isError;
   const loading = !!finalVariant && (sequenceQuery.isPending
@@ -159,9 +171,9 @@ export default function ConstructionFlowPanel({
 
   useRenderResume({ plans: plans || [], enabled: !!sequenceId && !generatePlans.length, onSettled: refreshStages });
 
-  const handlePrepare = async (reviewConfirmed = false) => {
+  const handlePrepare = async () => {
     if (preparing.current || loading || hasLoadError || !finalVariant
-      || legacySequence || (sequenceId ? !pending.length && !needsRepair : !regions?.length || !selectedSystem)) return;
+      || legacySequence || (sequenceId ? !pending.length && !needsRepair : !processRegions?.length || !selectedSystem)) return;
     preparing.current = true;
     setBusy(true);
     setError("");
@@ -174,6 +186,7 @@ export default function ConstructionFlowPanel({
           source_image_id: photoId,
           system_key: selectedSystem.key,
           system_id: selectedSystem.systemId,
+          ...(snapshot ? { approved_variant_id: finalVariant.id } : {}),
           confirm,
         });
         const data = result?.data ?? result;
@@ -187,12 +200,13 @@ export default function ConstructionFlowPanel({
         plansByStage,
         needsRepair,
         prepare: async () => {
-          if (!needsRepair && !reviewConfirmed) {
-            await onSaveRegions?.();
+          if (!needsRepair && !legacyReview) {
+            if (!snapshot) await onSaveRegions?.();
             if (selectedSystem.elements > 0) {
               const proposal = await updateScene(false);
               if (proposal.sync?.needs_review || proposal.proposal?.ambiguities?.length) {
-                setReview(proposal);
+                if (!snapshot) setLegacyReview(true);
+                else setError("Revisa el diseño y el sistema constructivo antes de preparar las etapas.");
                 return null;
               }
             }
@@ -202,7 +216,7 @@ export default function ConstructionFlowPanel({
             if (prepared.prepared !== true) throw new Error("La escena sigue pendiente de revisión.");
           }
           const created = await ensureStageSequence({
-            sessionId, session, activeImage, regions, finalVariant,
+            sessionId, session, activeImage, regions: processRegions, finalVariant,
             systemKey: selectedSystem?.key, systemId: selectedSystem?.systemId,
             instructions: finalVariant.instructions || instructions,
             materials: finalVariant.materials?.length ? finalVariant.materials : materials,
@@ -212,8 +226,8 @@ export default function ConstructionFlowPanel({
           });
           if (!created.sequence?.id) throw new Error("No se pudieron guardar las etapas.");
           setScopeCreated(created);
+          setLegacyReview(false);
           queryClient.setQueryData(["visual-stages", created.sequence.id], created.stages || []);
-          setReview(null);
           queryClient.invalidateQueries({ queryKey: ["stage-sequences", sessionId] });
           queryClient.invalidateQueries({ queryKey: ["visual-scenes", sessionId] });
           queryClient.invalidateQueries({ queryKey: ["scene-elements"] });
@@ -258,7 +272,7 @@ export default function ConstructionFlowPanel({
       {finalVariant && (
         <header className="space-y-2 border-b border-slate-200 pb-3 text-[#013144]">
           <h3 className="flex items-center gap-2 text-base font-semibold">
-            <Layers className="size-5 shrink-0" aria-hidden="true" /> {registeredSystem?.label || finalVariant.variant_label}
+            <Layers className="size-5 shrink-0" aria-hidden="true" /> {recorded?.label || finalVariant.variant_label}
           </h3>
           {!!materialNames.length && <p className="text-sm text-slate-700">{materialNames.join(" · ")}</p>}
           {dimensions.length ? (
@@ -273,7 +287,10 @@ export default function ConstructionFlowPanel({
       )}
 
       {!finalVariant ? (
-        <p className="text-sm text-slate-700">Aprueba una propuesta de esta foto en Visualizar para preparar sus etapas.</p>
+        <div>
+          <p className="text-sm text-slate-700">Aprueba una propuesta de esta foto para preparar sus etapas.</p>
+          <button type="button" onClick={onOpenProposal} className="min-h-11 text-sm font-semibold text-[#013144] underline">Volver a propuesta</button>
+        </div>
       ) : (
         <>
           {loading && <p role="status" className="text-sm text-slate-600">Cargando etapas…</p>}
@@ -286,15 +303,15 @@ export default function ConstructionFlowPanel({
               }} className="min-h-11 font-semibold underline">Volver a cargar</button>
             </div>
           )}
-          {!sequenceId && !regions?.length && <p className="text-sm text-slate-700">Marca la zona de intervención en Diseñar.</p>}
-          {!sequenceId && !!regions?.length && !loading && !hasLoadError && (
+          {!sequenceId && !processRegions?.length && <p className="text-sm text-slate-700">Marca la zona de intervención en Diseñar.</p>}
+          {!sequenceId && !!processRegions?.length && !loading && !hasLoadError && (
             fromWork ? (
               <p className="border-l-2 border-[#013144] bg-slate-50 px-3 py-2 text-sm text-slate-700">
                 <strong className="text-[#013144]">Sistema de la ficha</strong> · {fromWork.label}
               </p>
-            ) : systems.length ? (
+            ) : systems.length && !recorded?.systemId && !recorded?.systemKey ? (
               <label className="block max-w-md text-sm font-semibold text-slate-800">
-                Sistema constructivo
+                {requiresLegacySystemChoice ? "Sistema pendiente en esta propuesta anterior" : "Sistema constructivo compatible"}
                 <select value={systemKey} onChange={(event) => chooseSystem(event.target.value)} disabled={busy}
                   className="mt-1 block min-h-11 w-full rounded-md border border-slate-300 bg-white px-2 text-sm font-normal">
                   <option value="">Selecciona un sistema</option>
@@ -302,20 +319,25 @@ export default function ConstructionFlowPanel({
                 </select>
               </label>
             ) : (
-              <p className="text-sm text-slate-700">
-                {typologyKey && catalogPending ? "Consultando sistemas compatibles…" : "No hay un sistema publicado para esta ficha."}
-              </p>
+              <div>
+                <p className="text-sm text-slate-700">
+                  {typologyKey && catalogPending ? "Consultando sistemas compatibles…" : "Falta un sistema constructivo compatible en la ficha."}
+                </p>
+                {!(typologyKey && catalogPending) && <button type="button" onClick={onEditDesign}
+                  className="min-h-11 text-sm font-semibold text-[#013144] underline">Revisar diseño</button>}
+              </div>
             )
           )}
-          {review && (
-            <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-              <p>La escena requiere revisión antes de preparar sus etapas.</p>
-              {review.sync?.needs_review && <p>Cambiaron las zonas marcadas. Se conservará la geometría que ya editaste.</p>}
-              {review.proposal?.ambiguities?.map((item) => <p key={`${item.code}-${item.element_key}`}>{item.message}</p>)}
-            </div>
+          {total > 0 && available < total && (
+            <p role="status" className="text-sm text-slate-600">
+              {available ? `${available} de ${total} imágenes listas.` : `Este proceso tiene ${total} ${total === 1 ? "etapa" : "etapas"}.`}
+            </p>
           )}
+          {legacyReview && <p role="status" className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+            La zona de esta propuesta anterior requiere revisión. Continúa solo si la escena actual coincide con el trabajo.
+          </p>}
           <StageTimeline
-            stages={allStages}
+            stages={rendered}
             showTechnical={false}
             plansByStage={plansByStage}
             onOpen={(stage, url) => onViewImage({ url, title: stageTitle(stage) })}
@@ -326,11 +348,14 @@ export default function ConstructionFlowPanel({
           {sequenceId && !allStages.length && !loading && !hasLoadError && (
             <p className="text-sm text-slate-600">La secuencia aún no tiene etapas.</p>
           )}
-          {!legacySequence && !loading && !hasLoadError && (sequenceId ? !!pending.length || needsRepair : !!regions?.length && !!selectedSystem) && (
-            <button type="button" onClick={() => handlePrepare(!!review)} disabled={busy || generatePlans.length > 0}
+          {!legacySequence && !loading && !hasLoadError && (sequenceId ? !!pending.length || needsRepair : !!processRegions?.length && !!selectedSystem) && (
+            <button type="button" onClick={handlePrepare} disabled={busy || generatePlans.length > 0}
               className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-[#013144] px-4 text-sm font-semibold text-white disabled:opacity-60 sm:w-auto">
               {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
-              {busy ? "Preparando etapas…" : review ? "Continuar con la escena revisada" : "Generar proceso constructivo"}
+              {busy ? "Preparando etapas…"
+                : legacyReview ? "Usar escena revisada"
+                : available > 0 ? (pending.length === 1 ? "Completar 1 etapa" : `Completar ${pending.length} etapas`)
+                  : total > 0 ? `Generar ${total} ${total === 1 ? "etapa" : "etapas"}` : "Generar etapas"}
             </button>
           )}
           {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">{error}</p>}
@@ -338,10 +363,12 @@ export default function ConstructionFlowPanel({
         </>
       )}
 
-      {canAdvanced && !!sequenceId && <AdvancedSection id="bid-advanced-render" title="Planes de render avanzados" allowed={canAdvanced}>
-        <RenderPlanPanel sessionId={sessionId} session={session} activeImage={activeImage}
-          finalVariant={finalVariant} scopedSequenceId={sequenceId} />
-      </AdvancedSection>}
+      {canAdvanced && !!sequenceId && (
+        <Link id="bid-advanced-render" to={`/visual-studio/diagnostico?${new URLSearchParams({ session: sessionId, sequence: sequenceId })}`}
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-[#013144] underline">
+          Abrir diagnóstico administrativo
+        </Link>
+      )}
 
       <GenerateStagesDialog
         open={generatePlans.length > 0}

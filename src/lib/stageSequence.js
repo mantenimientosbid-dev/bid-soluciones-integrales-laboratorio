@@ -10,10 +10,11 @@ export async function ensureStageSequence({
 }) {
   if (!finalVariant?.id) throw new Error("Genera primero la propuesta final: las etapas se vinculan a esa variante.");
 
-  const maskWidth = existingSequence?.mask_width || activeImage?.width || 1200;
-  const maskHeight = existingSequence?.mask_height || activeImage?.height || 900;
-  let maskUri = existingSequence?.mask_uri;
-  if (!existingSequence) {
+  const snapshot = finalVariant.design_scope;
+  const maskWidth = existingSequence?.mask_width || snapshot?.mask_size?.width || activeImage?.width || 1200;
+  const maskHeight = existingSequence?.mask_height || snapshot?.mask_size?.height || activeImage?.height || 900;
+  let maskUri = existingSequence?.mask_uri || (snapshot ? finalVariant.mask_uri : "");
+  if (!existingSequence && !snapshot) {
     const maskData = renderMaskDataUrl(regions, maskWidth, maskHeight);
     const maskFile = dataUrlToFile(maskData, `mascara-etapas-${sessionId}.png`);
     maskUri = (await base44.integrations.Core.UploadPrivateFile({ file: maskFile })).file_uri;
