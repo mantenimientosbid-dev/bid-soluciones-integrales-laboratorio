@@ -22,6 +22,7 @@ import { buildPlanDocument, validatePlanDocument, RENDERPLAN_WORKFLOW_VERSION } 
 import { buildRenderPrompt } from "./prompt.js";
 import { applyEstimate } from "./budget.js";
 import { checkCapabilities, requirementsFromPlan } from "./capabilities.js";
+import { approvedProposalElementIssue, matchesProposalContour } from "../visualProposalScope.js";
 
 export const STAGE_OPERATIONS = ["construct", "finish", "repair", "remove"];
 
@@ -232,15 +233,40 @@ export function validateSceneAgainstSystem({ scene, elements = [], system = null
 
 // ── Compilación ────────────────────────────────────────────────────────────
 
+function proposalElements(elements, { scope, elementStage }, systemKey, systemVersion) {
+  const active = scope.target_regions.filter((region) => region.type !== "conservar");
+  const selected = scope.element;
+  const frozenGeometry = new Map(active.filter((region) => region.element_id).map((region) => [region.element_id, region]));
+  if (selected) frozenGeometry.set(selected.id, selected.geometry);
+  const relevant = elements.filter((element) => !element.is_deleted && element.status !== "archivado" && (
+    frozenGeometry.has(element.id)
+    || (element.technical_meta?.auto_created && element.system_key === systemKey
+      && (!systemVersion || Number(element.technical_meta.system_version) === systemVersion)
+      && active.some((region) => matchesProposalContour(region, element.geometry, 0.00001)))
+  ));
+  const ids = new Set(relevant.map((element) => element.id));
+  return relevant.map((element) => {
+    const stage = selected?.id === element.id ? elementStage : element;
+    return {
+      ...element,
+      ...stage,
+      ...(frozenGeometry.has(element.id) ? { geometry: frozenGeometry.get(element.id) } : {}),
+      ...(selected?.id === element.id ? { label: selected.label, typology_key: selected.typology_key } : {}),
+      relations: asArray(stage.relations).filter((relation) => ids.has(relation.target_id)),
+      depends_on: asArray(stage.depends_on).filter((id) => ids.has(id)),
+    };
+  });
+}
+
 export function compileRenderPlan(ctx = {}) {
   const errors = [];
   const warnings = [];
   const {
-    scene, elements = [], system = null, systemStages = [], systemElements = [],
+    scene, elements: sceneElements = [], system = null, systemStages = [], systemElements = [],
     sequence, stage, stages = [], session = null, project = null,
     engineConfig = {}, provider = "", operation = "",
     instructions = "", materials = [], preserve = [], measurements = {},
-    zone = "", projectTitle = "", sourceImage = null, referenceVariant = null,
+    zone = "", projectTitle = "", sourceImage = null, referenceVariant = null, approvedDesign = null,
     now = new Date().toISOString(),
     createdBy = "",
   } = ctx;
@@ -249,6 +275,26 @@ export function compileRenderPlan(ctx = {}) {
   if (!stage) errors.push({ code: "etapa_inexistente", message: "No hay etapa seleccionada." });
   if (!sequence) errors.push({ code: "secuencia_inexistente", message: "No hay secuencia de etapas." });
 
+  const scope = approvedDesign?.scope;
+  if (scope && (scope.source_image_id !== (sourceImage?.id || sequence?.source_image_id)
+    || scope.source_image_id !== scene?.source_image_id)) {
+    return {
+      ok: false, errors: [{ code: "alcance_fuera_de_foto", message: "La escena y la secuencia deben conservar la fotografía de la propuesta." }],
+      warnings, plan: null,
+    };
+  }
+  const scopedRows = asArray(sceneElements);
+  const elementIssue = approvedProposalElementIssue(scopedRows.find((element) => element.id === scope?.element?.id), approvedDesign || {});
+  if (elementIssue) {
+    return {
+      ok: false, errors: [{ code: "objeto_aprobado_requiere_revision", message: elementIssue }],
+      warnings, plan: null,
+    };
+  }
+  const elements = scope
+    ? proposalElements(scopedRows, approvedDesign, system?.system_key || sequence?.system_key,
+      Number(system?.version || sequence?.system_version) || 0)
+    : sceneElements;
   const validation = validateSceneAgainstSystem({
     scene, elements, system, systemStages, systemElements,
   });
@@ -304,16 +350,19 @@ export function compileRenderPlan(ctx = {}) {
     .filter((state) => state.presence === "retirado")
     .map((state) => brief(byId.get(state.id) || state));
 
-  const geometryElements = visibleElements.map((element) => ({
-    id: element.id,
-    key: element.key,
-    label: element.label,
-    bounds: elementBounds(byId.get(element.id)),
-    // Configuración funcional P5: forma parte de geometry.elements y por tanto
-    // de la huella inmutable del plan. Solo elementos visibles en esta etapa.
-    ...(projectElementConfiguration(byId.get(element.id))
-      ? { configuration: projectElementConfiguration(byId.get(element.id)) } : {}),
-  }));
+  const geometryElements = visibleElements.map((element) => {
+    const stored = byId.get(element.id);
+    // La configuración funcional visible también participa en la huella.
+    const configuration = scope?.element?.id === element.id
+      ? approvedDesign.elementConfiguration : projectElementConfiguration(stored);
+    return {
+      id: element.id,
+      key: element.key,
+      label: element.label,
+      bounds: elementBounds(stored),
+      ...(configuration ? { configuration } : {}),
+    };
+  });
   const missingGeometry = geometryElements.filter((item) => !item.bounds);
   if (missingGeometry.length) {
     warnings.push({
@@ -322,8 +371,10 @@ export function compileRenderPlan(ctx = {}) {
     });
   }
 
-  const interventionRegions = asArray(scene.intervention_regions);
-  const protectedRegions = asArray(scene.protected_regions);
+  const interventionRegions = scope
+    ? scope.target_regions.filter((region) => region.type !== "conservar") : asArray(scene.intervention_regions);
+  const protectedRegions = scope
+    ? scope.target_regions.filter((region) => region.type === "conservar") : asArray(scene.protected_regions);
   const regionBounds = boundsOfPoints(interventionRegions.flatMap((region) => region.points || []));
   const bounds = unionBounds([
     ...geometryElements.map((item) => item.bounds),
@@ -335,9 +386,10 @@ export function compileRenderPlan(ctx = {}) {
     height: Number(sourceImage?.height) || Number(scene.image_height) || 0,
   };
 
-  const maskWidth = Number(sequence?.mask_width) || 0;
-  const maskHeight = Number(sequence?.mask_height) || 0;
-  if (sequence?.mask_uri && (!maskWidth || !maskHeight)) {
+  const maskReference = approvedDesign ? approvedDesign.maskUri : sequence?.mask_uri || "";
+  const maskWidth = Number(scope ? scope.mask_size.width : sequence?.mask_width) || 0;
+  const maskHeight = Number(scope ? scope.mask_size.height : sequence?.mask_height) || 0;
+  if (maskReference && (!maskWidth || !maskHeight)) {
     warnings.push({ code: "mascara_sin_dimensiones", message: "La máscara no declara dimensiones: no se puede comprobar su correspondencia con la fotografía." });
   }
 
@@ -380,7 +432,7 @@ export function compileRenderPlan(ctx = {}) {
     },
     intervention_regions: interventionRegions,
     protected_regions: protectedRegions,
-    binary_mask_reference: sequence?.mask_uri || "",
+    binary_mask_reference: maskReference,
     binary_mask_size: { width: maskWidth, height: maskHeight },
     stage_state: {
       stage_key: stage.stage_key || stageTemplate?.stage_key || "",
@@ -403,16 +455,19 @@ export function compileRenderPlan(ctx = {}) {
     physically_installed_elements: installedElements,
     concealed_elements: concealedElements,
     removed_elements: removedElements,
-    material_configuration: asArray(materials).length ? asArray(materials) : (sequence?.materials || []),
+    material_configuration: approvedDesign ? approvedDesign.materials
+      : asArray(materials).length ? asArray(materials) : (sequence?.materials || []),
     camera_constraints: {
       preserve_perspective: true,
       note: "Conservar encuadre, perspectiva y escala de la fotografía original.",
     },
     visual_constraints: {
       zone: zone || session?.zone_name || sequence?.zone || "",
-      instructions: instructions || sequence?.instructions || "",
-      preserve_items: asArray(preserve).length ? asArray(preserve) : (sequence?.preserve_items || []),
-      measurements: Object.keys(measurements || {}).length ? measurements : (sequence?.measurements || {}),
+      instructions: approvedDesign ? approvedDesign.instructions : instructions || sequence?.instructions || "",
+      preserve_items: approvedDesign ? approvedDesign.preserve
+        : asArray(preserve).length ? asArray(preserve) : (sequence?.preserve_items || []),
+      measurements: approvedDesign ? approvedDesign.measurements
+        : Object.keys(measurements || {}).length ? measurements : (sequence?.measurements || {}),
       total_stages: Number(sequence?.stages_total) || asArray(stages).length,
       project_title: projectTitle || project?.title || "",
     },
@@ -423,7 +478,7 @@ export function compileRenderPlan(ctx = {}) {
     workflow_version: RENDERPLAN_WORKFLOW_VERSION,
     generation_parameters: {
       mask_polarity: provider === "replicate_api" ? (engineConfig?.mask_polarity || "white_is_hole") : "",
-      mask_supplied: !!sequence?.mask_uri,
+      mask_supplied: !!maskReference,
       chain_input: Number(stageOrder) > 1 ? "etapa_anterior" : "escena_maestra",
       seed: null,
     },

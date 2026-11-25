@@ -122,6 +122,9 @@ export function buildRenderPrompt(plan = {}) {
 
     s7_conservacion: [
       "Conserva intacto todo lo que queda fuera de la zona marcada: misma perspectiva, mismo encuadre, misma iluminación y mismos objetos.",
+      (plan.intervention_regions || []).length > 1
+        ? `Aplica el estado de esta etapa en las ${plan.intervention_regions.length} zonas marcadas: ${plan.intervention_regions.map((region, index) => region.label || `zona ${index + 1}`).join(", ")}. No modifiques los espacios entre ellas.`
+        : "",
       (plan.protected_regions || []).length
         ? `Regiones protegidas que no deben cambiar: ${plan.protected_regions.map((r) => r.label || "región").join(", ")}.`
         : "",

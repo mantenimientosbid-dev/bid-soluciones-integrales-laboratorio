@@ -20,7 +20,7 @@ const OPERATION_LABEL = {
 };
 
 // Compatibilidad con registros y llamadas anteriores que envían intervention_type.
-const OPERATION_BY_INTERVENTION = {
+export const OPERATION_BY_INTERVENTION = {
   demolicion: "remove",
   remodelacion: "finish",
   construccion: "construct",
@@ -47,7 +47,36 @@ function fmtMeasurements(measurements = {}) {
   return parts.length ? parts.join(", ") : "";
 }
 
-export function buildVisualPrompt({ operation, intervention_type, instructions, materials, preserve, measurements, zone }) {
+const SHAPE_LABELS = { brush: "trazo del pincel", rect: "rectángulo", polygon: "polígono", line: "línea" };
+const percentage = (value) => `${Number((value * 100).toFixed(3))}%`;
+
+function describeContour(region) {
+  // Los trazos a mano alzada pueden tener cientos de vértices. Su forma exacta
+  // se conserva en la máscara; el texto da referencias de ubicación.
+  const points = region.shape === "brush" && region.points.length > 16
+    ? Array.from({ length: 16 }, (_, index) => region.points[Math.round(index * (region.points.length - 1) / 15)])
+    : region.points;
+  return `${SHAPE_LABELS[region.shape]} ${points.map(({ x, y }) => `(${percentage(x)}, ${percentage(y)})`).join(" → ")}`;
+}
+
+function describeProposalScope(scope) {
+  const active = scope.target_regions.filter((region) => region.type !== "conservar");
+  const protectedRegions = scope.target_regions.filter((region) => region.type === "conservar");
+  const element = scope.element;
+  return [
+    active.length === 1
+      ? "La máscara identifica 1 zona de intervención."
+      : `La máscara identifica ${active.length} zonas de intervención. Aplica la misma instrucción a todas las superficies señaladas sin dejar ninguna sin atender.`,
+    "Si se solicita cerrar, cubrir o tapar una superficie, cubre cada contorno completo de borde a borde. No dejes una franja sin cubrir ni fragmentos visibles de la superficie que se pidió ocultar.",
+    "Fuera de las zonas de intervención deja la fotografía intacta, incluidas las separaciones entre zonas. Dentro de las zonas, respeta las áreas protegidas por la máscara.",
+    "Las coordenadas son porcentajes de ancho y alto de la fotografía original desde la esquina superior izquierda y no representan metros ni una escala física.",
+    ...active.map((region, index) => `Zona ${index + 1}${region.label ? ` (${region.label})` : ""}: ${describeContour(region)}.`),
+    ...protectedRegions.map((region, index) => `Zona protegida ${index + 1}${region.label ? ` (${region.label})` : ""}: ${describeContour(region)}.`),
+    ...(element ? [`Objeto seleccionado: ${element.label || "elemento constructivo"}${element.typology_key ? ` (${element.typology_key})` : ""}. Geometría 2D del objeto: ${describeContour(element.geometry)}.`] : []),
+  ].join("\n");
+}
+
+export function buildVisualPrompt({ operation, intervention_type, instructions, materials, preserve, measurements, zone, designScope }) {
   const op = resolveOperation(operation, intervention_type);
   const blocks = [];
 
@@ -68,6 +97,7 @@ export function buildVisualPrompt({ operation, intervention_type, instructions, 
   if (zone) blocks.push(`Zona del inmueble: ${zone}.`);
   blocks.push(`Tipo de intervención: ${OPERATION_LABEL[op]}.`);
   if (instructions) blocks.push(`Instrucción del usuario: ${instructions}`);
+  if (designScope) blocks.push(describeProposalScope(designScope));
 
   // En eliminación los materiales y acabados son contradictorios: se omiten.
   if (op !== "remove") {
@@ -80,6 +110,10 @@ export function buildVisualPrompt({ operation, intervention_type, instructions, 
 
   const keep = (preserve || []).filter(Boolean);
   if (keep.length) blocks.push(`Elementos que deben conservarse intactos: ${keep.join(", ")}.`);
+
+  if (designScope) blocks.push(
+    "La imagen es conceptual. Si la escena muestra un posible barandal o elemento de protección contra caídas, conserva ese sistema físico salvo indicación explícita y representa cualquier cierre solicitado como una visualización conceptual, sin afirmar que el material es apto para exterior ni que sustituye la protección, los anclajes o la revisión profesional."
+  );
 
   blocks.push(
     op === "remove"

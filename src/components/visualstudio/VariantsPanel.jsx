@@ -10,7 +10,7 @@ const STATUS_STYLE = {
   archivada: { label: "Archivada", bg: "#E5E7EB", color: "#374151" },
 };
 
-export default function VariantsPanel({ variants, onApprove, onOpenProcess, onViewImage, onDuplicate, onCompare, onDelete, onQuote, busyId }) {
+export default function VariantsPanel({ variants, onApprove, onOpenProcess, onViewImage, onDuplicate, onCompare, onDelete, onQuote, onReject, busyId }) {
   // Los renders y las fotografías son privados: se resuelven con URL firmada.
   const refs = variants.flatMap((v) => [
     { kind: "variant", id: v.id },
@@ -91,7 +91,7 @@ export default function VariantsPanel({ variants, onApprove, onOpenProcess, onVi
                 <button
                   type="button"
                   onClick={() => approved ? onOpenProcess(v) : onApprove(v)}
-                  disabled={busy}
+                  disabled={busy || v.status === "rechazada" || v.status === "archivada"}
                   className="flex min-h-11 items-center justify-center gap-1 rounded-lg px-2 text-xs font-bold text-white disabled:opacity-50"
                   style={{ backgroundColor: approved ? "#013144" : "#237744" }}
                 >
@@ -118,6 +118,12 @@ export default function VariantsPanel({ variants, onApprove, onOpenProcess, onVi
 
               {v.cotizacion_id && (
                 <p className="text-[10px] text-green-700 font-semibold">Cotización vinculada</p>
+              )}
+              {v.status === "pendiente" && onReject && (
+                <button type="button" onClick={() => onReject(v)} disabled={busy}
+                  className="min-h-11 px-2 text-xs font-semibold text-[#013144] underline underline-offset-4">
+                  Rechazar propuesta
+                </button>
               )}
 
               <button

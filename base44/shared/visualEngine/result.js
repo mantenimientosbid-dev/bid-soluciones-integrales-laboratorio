@@ -37,9 +37,9 @@ export function variantPayloadFromJob(job, imageUri) {
     materials: meta.materials || [],
     preserve_items: meta.preserve_items || [],
     measurements: meta.measurements || {},
+    ...(meta.design_scope ? { design_scope: meta.design_scope } : {}),
     status: "pendiente",
-    model: job?.model || "",
-    prompt: job?.prompt || "",
+    ...(!meta.design_scope ? { model: job?.model || "", prompt: job?.prompt || "" } : {}),
     generation_round: 1,
     created_by_name: job?.created_by_name || "",
   };

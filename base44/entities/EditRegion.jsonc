@@ -2,6 +2,9 @@
   "name": "EditRegion",
   "type": "object",
   "properties": {
+    "editor_key": {"type":"string"},
+    "element_id": {"type":"string"},
+    "visual_work": {"type":"object"},
     "visual_session_id": {
       "type": "string"
     },

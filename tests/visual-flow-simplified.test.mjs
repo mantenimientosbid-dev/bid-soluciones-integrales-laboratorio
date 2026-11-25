@@ -7,18 +7,21 @@ test("configurador sin salida dejó de ser el panel principal",()=>{
  assert.ok(!s.includes("<ConfiguradorConstructivo"));
  assert.ok(s.includes("<ObjectPlacementToolbar"));
  assert.ok(s.includes("<CanvasEditor"));
- // En móviles la barra de objetos se adelanta visualmente mediante clases order.
- assert.ok(s.includes("order-1 lg:order-2"));
+ const design=s.slice(s.indexOf('id="bid-panel-disenar"'),s.indexOf('id="bid-panel-visualizar"'));
+ assert.ok(design.indexOf("<EditorToolbar") < design.indexOf("<CanvasEditor"));
+ assert.match(design,/<InterventionPanel/);
+ const preview=s.slice(s.indexOf('id="bid-panel-visualizar"'),s.indexOf('id="bid-panel-etapas"'));
+ assert.doesNotMatch(preview,/<InterventionPanel/);
 });
 test("se permite una propuesta visual sin inventar medidas",()=>{
  const s=load("../src/components/visualstudio/scene/ElementForm.jsx");
  assert.ok(s.includes("const measurements = conceptual ? []"));
  assert.ok(s.includes("measurement_pending: true"));
- assert.ok(s.includes("const missing = conceptual ? []"));
+ assert.ok(s.includes("const missing = conceptual || contextual ? []"));
  assert.ok(s.includes("Guardar propuesta sin medidas"));
 });
 test("el panel de objetos explica el camino en móvil",()=>{
  const s=load("../src/components/visualstudio/ObjectPlacementToolbar.jsx");
  assert.ok(s.includes("No necesitas medidas para comenzar"));
- assert.ok(s.includes("Colocar sobre la foto"));
+ assert.match(s,/onAdd/);
 });

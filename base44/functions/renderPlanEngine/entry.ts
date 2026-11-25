@@ -15,6 +15,7 @@ import { toPortablePlan, RENDERPLAN_CONTRACT_VERSION } from '../../shared/render
 import { planValidityReport, supersessionUpdates } from '../../shared/renderEngine/validity.js';
 import { evaluatePlanExecution, evaluateStageGeneration } from '../../shared/visualEngine/generationPolicy.js';
 import { publicRenderPlan } from '../../shared/renderEngine/presentation.js';
+import { loadApprovedProposalDesign } from '../../shared/visualProposalScope.js';
 
 // BID Construction Engine — Fase 3: motor de planificación de renders.
 //
@@ -399,6 +400,19 @@ export default async function (req) {
           || (variant.source_image_id && variant.source_image_id !== sequence.source_image_id)))) {
         return Response.json({ error: 'La secuencia tiene referencias fuera de la propuesta o la fotografía.' }, { status: 409 });
       }
+      let approvedDesign = null;
+      if (variant) {
+        try {
+          approvedDesign = await loadApprovedProposalDesign(sr, variant);
+        } catch (error) {
+          return Response.json({ error: sanitizeMessage(error?.message || error, 200) }, { status: 409 });
+        }
+        const recorded = approvedDesign?.scope.element;
+        if ((recorded?.system_id && recorded.system_id !== sequence.system_id)
+          || (recorded?.system_key && recorded.system_key !== sequence.system_key)) {
+          return Response.json({ error: 'El sistema de la secuencia no corresponde al sistema guardado en la propuesta.' }, { status: 409 });
+        }
+      }
 
       const systemStages = mergeStageOrders(context.systemStages, stages);
       // Solo se permite simular el enrutamiento hacia un proveedor registrado.
@@ -437,12 +451,15 @@ export default async function (req) {
           projectTitle: project?.title || '',
           sourceImage,
           referenceVariant: variant,
+          approvedDesign,
           createdBy: user.full_name || user.email || '',
         });
 
         if (outcome.ok && outcome.plan) {
           compiled.push({ stage, plan: outcome.plan, provider_request: outcome.provider_request });
         } else {
+          const review = outcome.errors.find((issue) => issue.code === 'objeto_aprobado_requiere_revision');
+          if (review) return Response.json({ error: review.message, code: review.code }, { status: 409 });
           failures.push({
             stage_id: stage.id,
             stage_name: stage.stage_name,

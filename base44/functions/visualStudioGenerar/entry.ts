@@ -1,5 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { buildVisualPrompt } from '../../shared/visualStudioPrompt.js';
+import { buildProposalScope, projectProposalElementStage } from '../../shared/visualProposalScope.js';
+import { projectElementConfiguration } from '../../shared/renderEngine/elementConfiguration.js';
 import {
   loadAccessProfile, canAccessVisual, signVisualFile, sanitizeMessage,
 } from '../../shared/visualStudioAccess.js';
@@ -41,11 +43,13 @@ export default async function (req) {
       session_id, visual_project_id, client_email,
       source_image_url, source_image_uri, source_image_id,
       mask_url, mask_uri, mask_width, mask_height, mask_operation,
+      target_regions, target_element_id,
       intervention_type, instructions, materials, preserve, measurements,
       variant_label, zone, model, operation: rawOperation,
     } = body;
 
-    if (!source_image_uri && !source_image_url) {
+    const structuredDesign = target_regions !== undefined || target_element_id !== undefined;
+    if (!(structuredDesign ? source_image_id && session_id : source_image_uri || source_image_url)) {
       return Response.json({ error: 'La fotografía original es obligatoria' }, { status: 400 });
     }
     if (!instructions || !String(instructions).trim()) {
@@ -55,7 +59,7 @@ export default async function (req) {
     const operation = OPERATIONS.includes(rawOperation)
       ? rawOperation
       : OPERATION_BY_INTERVENTION[intervention_type] || '';
-    const interventionType = VALID_TYPES.includes(intervention_type)
+    const interventionType = !structuredDesign && VALID_TYPES.includes(intervention_type)
       ? intervention_type
       : INTERVENTION_BY_OPERATION[operation] || '';
 
@@ -92,6 +96,39 @@ export default async function (req) {
       responsible_email: obra?.responsible_email || '',
     }, { write: true });
     if (!allowed) return Response.json({ error: 'Forbidden' }, { status: 403 });
+
+    let designScope = null;
+    let designElementConfiguration = null;
+    let designElementStage = null;
+    let originalUri = source_image_uri || '';
+    let originalUrl = source_image_url || '';
+    if (structuredDesign) {
+      const [source, regionResult, element] = await Promise.all([
+        sr.entities.SourceImage.get(source_image_id).catch((e) => (e.status === 404 ? null : Promise.reject(e))),
+        sr.entities.EditRegion.filter({ visual_session_id: session.id, source_image_id }, { limit: 500 }),
+        target_element_id
+          ? sr.entities.BuildingElement.get(target_element_id).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+          : null,
+      ]);
+      const scene = element?.visual_scene_id
+        ? await sr.entities.VisualScene.get(element.visual_scene_id).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+        : null;
+      try {
+        designScope = buildProposalScope({
+          source, session, body, operation,
+          storedRegions: Array.isArray(regionResult) ? regionResult : regionResult?.items || [],
+          element, scene,
+        });
+      } catch (error) {
+        return Response.json({ error: error.message }, { status: 400 });
+      }
+      if (designScope.element) {
+        designElementConfiguration = projectElementConfiguration(element);
+        designElementStage = projectProposalElementStage(element);
+      }
+      originalUri = source.file_uri || '';
+      originalUrl = source.file_url || '';
+    }
 
     const engine = await loadEngineConfig(base44);
     if (!engine.enabled) {
@@ -155,10 +192,9 @@ export default async function (req) {
 
     // Al proveedor solo se le entrega acceso temporal a los archivos privados.
     // 15 minutos: suficiente para que el proveedor descargue al iniciar el trabajo.
-    let providerSourceUrl = source_image_url || '';
-    if (!providerSourceUrl && source_image_uri) {
-      providerSourceUrl = await signVisualFile(base44, source_image_uri, 900);
-    }
+    const providerSourceUrl = structuredDesign && originalUri
+      ? await signVisualFile(base44, originalUri, 900)
+      : originalUrl || await signVisualFile(base44, originalUri, 900);
     if (!providerSourceUrl) {
       return Response.json({ error: 'No se pudo preparar la fotografía original' }, { status: 400 });
     }
@@ -167,8 +203,8 @@ export default async function (req) {
     if (!providerMaskUrl && mask_uri) {
       providerMaskUrl = await signVisualFile(base44, mask_uri, 900);
     }
-    if (route.provider !== 'base44_native' && !providerMaskUrl) {
-      return Response.json({ error: 'No se pudo preparar la máscara binaria para el motor externo.' }, { status: 400 });
+    if ((structuredDesign || route.provider !== 'base44_native') && !providerMaskUrl) {
+      return Response.json({ error: 'No se pudo preparar la máscara de la intervención.' }, { status: 400 });
     }
 
     const prompt = buildVisualPrompt({
@@ -179,6 +215,7 @@ export default async function (req) {
       preserve: Array.isArray(preserve) ? preserve : [],
       measurements: measurements || {},
       zone,
+      designScope,
     });
 
     const modelForOperation = route.provider === 'replicate_api'
@@ -190,8 +227,8 @@ export default async function (req) {
       visual_project_id: visualProjectId,
       variant_label: variant_label || 'Propuesta',
       source_image_id: source_image_id || '',
-      source_image_uri: source_image_uri || '',
-      source_image_url: source_image_url || '',
+      source_image_uri: originalUri,
+      source_image_url: originalUrl,
       intervention_type: interventionType,
       instructions: String(instructions).trim(),
       materials: Array.isArray(materials) ? materials : [],
@@ -203,6 +240,11 @@ export default async function (req) {
       mask_height: Number(mask_height) || 0,
       mask_polarity: engine.mask_polarity || 'white_is_hole',
       engine_provider: route.provider,
+      ...(designScope ? {
+        design_scope: designScope,
+        design_element_configuration: designElementConfiguration,
+        design_element_stage: designElementStage,
+      } : {}),
     };
 
     // Cuota GLOBAL del mes: una sola bolsa compartida por todos los perfiles.
@@ -227,14 +269,14 @@ export default async function (req) {
 
     const job = await sr.entities.AIProcessingJob.create({
       visual_session_id: session_id,
-      client_email,
+      client_email: structuredDesign ? session.client_email || project?.client_email || '' : client_email,
       status: 'procesando',
       provider: route.provider,
       model: modelForOperation,
       model_version: modelVersion,
       operation,
       prompt,
-      input_image_url: source_image_uri || source_image_url,
+      input_image_url: originalUri || originalUrl,
       mask_url: mask_uri || mask_url || '',
       attempts: 1,
       started_at: startedAt,
@@ -288,7 +330,7 @@ export default async function (req) {
         model: outcome.model || modelForOperation,
         model_version: outcome.model_version || modelVersion,
         duration_ms: duration,
-        engine_meta: { ...engineMeta, provider_meta: outcome.meta || {} },
+        engine_meta: { ...engineMeta, usage_event_id: usageEventId, provider_meta: outcome.meta || {} },
       });
       return Response.json({
         job_id: job.id,

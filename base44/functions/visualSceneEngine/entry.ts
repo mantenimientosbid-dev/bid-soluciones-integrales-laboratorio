@@ -1,5 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { publicVisualStage } from '../../shared/renderEngine/presentation.js';
+import { loadApprovedProposalDesign, matchesProposalContour } from '../../shared/visualProposalScope.js';
+import { canTrackVisualWork } from '../../shared/visualWorkTracking.js';
 import { resolveVisualTarget, sanitizeMessage } from '../../shared/visualStudioAccess.js';
 import {
   COORDINATE_SYSTEM, geometrySummary, orientationFor, validateGeometry,
@@ -349,6 +351,73 @@ export default async function (req) {
     const action = String(body?.action || 'estado');
     const sr = base44.asServiceRole;
 
+    if (action === 'progress_access' || action === 'progress_add') {
+      const write = action === 'progress_add';
+      const access = await resolveVisualTarget(base44, user, body?.session_id || '', { write });
+      if (access.error) return Response.json({ error: access.error }, { status: access.status });
+      const { session, project, obra } = access;
+      const variant = body?.variant_id ? await sr.entities.VisualVariant.get(String(body.variant_id)).catch(() => null) : null;
+      const approval = variant?.visual_session_id === session.id && variant?.visual_project_id === project?.id ? variant : null;
+      const orderId = project?.order_id || obra?.order_id;
+      const order = orderId ? await sr.entities.ServiceOrder.get(orderId).catch(() => null) : null;
+      const available = !!project && (!orderId || !!order) && canTrackVisualWork(approval, order, obra);
+      if (!write) {
+        const editing = available && await resolveVisualTarget(base44, user, session.id, { write: true });
+        return Response.json({ available, can_upload: !!editing && !editing.error });
+      }
+      if (!available) return Response.json({ error: 'El seguimiento requiere una propuesta aprobada y una obra confirmada.' }, { status: 409 });
+      const fileUri = String(body?.file_uri || '');
+      const stage = String(body?.stage || '');
+      if (!fileUri || /^https?:/i.test(fileUri) || !['durante', 'final'].includes(stage)) {
+        return Response.json({ error: 'Agrega una fotografía privada y elige el momento del avance.' }, { status: 400 });
+      }
+      const photo = await sr.entities.ProgressPhoto.create({
+        visual_project_id: project.id, variant_id: approval.id, file_uri: fileUri,
+        client_email: session.client_email || project.client_email || "", stage,
+        taken_by_name: user.full_name || user.email || "", taken_at: new Date().toISOString(),
+      });
+      return Response.json({ id: photo.id });
+    }
+
+    if (action === 'sync_region_geometry') {
+      const access = await resolveVisualTarget(base44, user, body?.session_id || '', { write: true });
+      if (access.error) return Response.json({ error: access.error }, { status: access.status });
+      const sourceId = String(body?.source_image_id || '');
+      const scene = sourceId ? await sceneForImage(sr, access.session.id, sourceId) : null;
+      if (!scene) return Response.json({ error: 'No se encontró la ficha de esa fotografía.' }, { status: 404 });
+      const ids = Array.isArray(body?.region_ids) ? [...new Set(body.region_ids.map(String))].slice(0, 100) : [];
+      const changes = [];
+      for (const id of ids) {
+        const region = await sr.entities.EditRegion.get(id);
+        if (!region || region.visual_session_id !== access.session.id || region.source_image_id !== sourceId || !region.element_id) {
+          return Response.json({ error: 'La zona no corresponde a esta fotografía.' }, { status: 409 });
+        }
+        const element = await sr.entities.BuildingElement.get(region.element_id);
+        if (!element || element.is_deleted || element.visual_scene_id !== scene.id
+          || validateGeometry(region.shape, region.points)) {
+          return Response.json({ error: 'No se pudo vincular la geometría guardada a la figura.' }, { status: 409 });
+        }
+        const geometry = geometrySummary({
+          shape: region.shape, points: region.points, imageWidth: scene.image_width,
+          imageHeight: scene.image_height, pixelsPerMeter: scene?.scale?.pixels_per_meter,
+        });
+        changes.push({ element, geometry, regionIndex: Number(region.order_index) || 0 });
+      }
+      for (const { element, geometry, regionIndex } of changes) {
+        await sr.entities.BuildingElement.update(element.id, {
+          geometry, version: (Number(element.version) || 1) + 1,
+          technical_meta: { ...element.technical_meta, region_index: regionIndex },
+        });
+      }
+      if (changes.length) {
+        const updated = await bumpScene(base44, sr, scene, user, 'elemento_actualizado', 'Geometría de la figura actualizada desde la fotografía.');
+        await recordVersion(base44, user, {
+          scene: updated, changeType: 'elemento_actualizado', elementsAffected: changes.map(({ element }) => element.id),
+        });
+      }
+      return Response.json({ saved: changes.length });
+    }
+
     // ── save_element ────────────────────────────────────────────────────────
     if (action === 'save_element') {
       const access = await resolveVisualTarget(base44, user, body?.session_id || '', { write: true });
@@ -369,10 +438,23 @@ export default async function (req) {
 
       const scene = await ensureScene(base44, user, session, sourceImage);
       const siblings = await sceneElements(sr, scene.id);
+      const editorRegion = body?.edit_region_id
+        ? await sr.entities.EditRegion.get(String(body.edit_region_id)).catch(() => null)
+        : null;
+      if (body?.edit_region_id && (!editorRegion || editorRegion.visual_session_id !== session.id
+        || editorRegion.source_image_id !== sourceImage.id)) {
+        return Response.json({ error: 'La figura no corresponde a esta fotografía.' }, { status: 409 });
+      }
+      if (editorRegion?.element_id && body?.element_id && editorRegion.element_id !== body.element_id) {
+        return Response.json({ error: 'La figura ya está vinculada con otro elemento.' }, { status: 409 });
+      }
+      const stableRegionKey = editorRegion?.editor_key || editorRegion?.id;
+      const editorElementId = body?.element_id || editorRegion?.element_id
+        || (stableRegionKey && siblings.find((item) => item.technical_meta?.editor_region_key === stableRegionKey)?.id);
 
       const relationErrors = validateRelations(element?.relations || [], {
         elementIds: siblings.map((e) => e.id),
-        selfId: body?.element_id || '',
+        selfId: editorElementId || '',
       });
       if (relationErrors.length) {
         return Response.json({ error: 'Revisa las relaciones del elemento', detail: relationErrors.join(' ') }, { status: 400 });
@@ -392,15 +474,16 @@ export default async function (req) {
       // El elemento existente se carga ANTES de armar el payload: un guardado
       // parcial no puede borrar medidas, tipología ni configuración guardadas.
       let current = null;
-      if (body?.element_id) {
+      if (editorElementId) {
         current = await sr.entities.BuildingElement
-          .get(body.element_id)
+          .get(editorElementId)
           .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
-        if (!current || current.visual_scene_id !== scene.id) {
+        if (!current || current.is_deleted || current.visual_scene_id !== scene.id) {
           return Response.json({ error: 'Elemento no encontrado' }, { status: 404 });
         }
       }
 
+      if (stableRegionKey) element.technical_meta = { ...element.technical_meta, editor_region_key: stableRegionKey };
       const effective = current
         ? {
           ...element,
@@ -515,6 +598,9 @@ export default async function (req) {
         });
       }
 
+      if (editorRegion && editorRegion.element_id !== saved.id) {
+        await sr.entities.EditRegion.update(editorRegion.id, { element_id: saved.id });
+      }
       const updatedScene = await bumpScene(
         base44, sr, scene, user,
         changeType === 'elemento_agregado' ? 'elemento_agregado' : 'elemento_actualizado',
@@ -584,7 +670,24 @@ export default async function (req) {
         return Response.json({ error: 'La fotografía no pertenece a esta sesión' }, { status: 400 });
       }
 
-      const regions = await editorRegions(sr, session.id, sourceImage.id);
+      let approvedDesign = null;
+      if (body?.approved_variant_id) {
+        const variant = await sr.entities.VisualVariant.get(String(body.approved_variant_id)).catch(() => null);
+        if (!variant || variant.visual_session_id !== session.id || variant.source_image_id !== sourceImage.id) {
+          return Response.json({ error: 'La propuesta no pertenece a esta fotografía.' }, { status: 409 });
+        }
+        try {
+          approvedDesign = await loadApprovedProposalDesign(sr, variant);
+        } catch {
+          return Response.json({ error: 'No se pudo recuperar el diseño aprobado.' }, { status: 409 });
+        }
+      }
+      const targetRegions = approvedDesign?.scope?.target_regions;
+      const regions = targetRegions ? {
+        all: targetRegions,
+        intervention: targetRegions.filter((region) => region.type !== 'conservar'),
+        protected: targetRegions.filter((region) => region.type === 'conservar'),
+      } : await editorRegions(sr, session.id, sourceImage.id);
       if (!regions.intervention.length) {
         return Response.json({ error: 'Marca primero la zona de la obra sobre la fotografía.' }, { status: 409 });
       }
@@ -665,7 +768,13 @@ export default async function (req) {
       }
 
       const scene = await sceneForImage(sr, session.id, sourceImage.id);
-      const siblings = scene ? await sceneElements(sr, scene.id) : [];
+      const sceneParts = scene ? await sceneElements(sr, scene.id) : [];
+      const siblings = approvedDesign ? sceneParts.filter((item) => {
+        if (item.id === approvedDesign.scope.element?.id) return true;
+        if (item.system_key !== systemKey || Number(item.technical_meta?.system_version) !== Number(system.version)) return false;
+        const target = regions.intervention[Number(item.technical_meta?.region_index)];
+        return !!target && matchesProposalContour(item.geometry, target, 0.00001);
+      }) : sceneParts;
       const proposal = buildAutoProposal({
         regions: regions.intervention,
         systemElements: definitions,
@@ -685,7 +794,7 @@ export default async function (req) {
           version: Number(scene.version) || 1,
           status: scene.sync_status || 'sincronizada',
           summary,
-          needs_review: hasChanges(summary),
+          needs_review: !approvedDesign && hasChanges(summary),
         };
       }
 

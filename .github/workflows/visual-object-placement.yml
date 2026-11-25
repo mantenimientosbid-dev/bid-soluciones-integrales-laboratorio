@@ -3,7 +3,7 @@ on:
   push:
     branches: [feat/visual-object-placement]
   pull_request:
-    branches: [main, feat/visual-studio-guided-intervention]
+    branches: [main, feat/visual-studio-guided-intervention, feat/visual-studio-process, feat/visual-studio-v3-design]
 permissions:
   contents: read
 jobs:

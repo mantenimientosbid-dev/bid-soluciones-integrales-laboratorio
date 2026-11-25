@@ -6,7 +6,7 @@ import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 // render aprobado y reporte de cierre. La comparación es apoyo visual, no un
 // dictamen técnico de cumplimiento. Las fotografías son privadas: se muestran
 // con URL firmada temporal.
-export default function ProgressPanel({ project, approvedVariant, photos, onUpload, uploading, onCompare, session }) {
+export default function ProgressPanel({ project, approvedVariant, photos, onUpload, uploading, onCompare, session, canUpload = true }) {
   const duranteRef = useRef(null);
   const finalRef = useRef(null);
   const { map } = useVisualFiles([
@@ -72,7 +72,7 @@ export default function ProgressPanel({ project, approvedVariant, photos, onUplo
         <p className="text-xs text-gray-400">Aprueba una variante para comparar la obra contra el render.</p>
       )}
 
-      <div className="grid grid-cols-2 gap-1.5">
+      {canUpload && <div className="grid grid-cols-2 gap-1.5">
         <button
           type="button"
           onClick={() => duranteRef.current?.click()}
@@ -87,7 +87,7 @@ export default function ProgressPanel({ project, approvedVariant, photos, onUplo
         >
           <Upload className="w-3.5 h-3.5" /> Foto final
         </button>
-      </div>
+      </div>}
 
       <input ref={duranteRef} type="file" accept="image/*" capture="environment" onChange={pick("durante")} className="hidden" />
       <input ref={finalRef} type="file" accept="image/*" capture="environment" onChange={pick("final")} className="hidden" />

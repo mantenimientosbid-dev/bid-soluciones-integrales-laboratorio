@@ -66,6 +66,79 @@ const muro = configuredElement({
   meta: { vanos: 2, nicho_vertical: true },
 });
 
+test("compila las dos zonas aprobadas con su máscara e instrucciones aunque la escena haya cambiado", () => {
+  const input = context([muro, tocador]);
+  const left = {
+    type: "construccion", shape: "rect", label: "Ventana izquierda", element_id: muro.id,
+    points: [{ x: .1, y: .2 }, { x: .35, y: .8 }],
+  };
+  const right = {
+    type: "construccion", shape: "rect", label: "Ventana derecha",
+    points: [{ x: .55, y: .2 }, { x: .85, y: .8 }],
+  };
+  const protectedRegion = {
+    type: "conservar", shape: "rect", label: "Marco", points: [{ x: .42, y: .2 }, { x: .5, y: .8 }],
+  };
+  const approvedDesign = {
+    scope: {
+      version: 1, source_image_id: "image-fixture", operation: "construct",
+      mask_size: { width: 1200, height: 800 }, target_regions: [left, right, protectedRegion],
+      element: {
+        id: muro.id, geometry: { shape: left.shape, points: left.points }, typology_key: muro.typology_key,
+      },
+    },
+    maskUri: "private:mask-approved",
+    instructions: "Cubre las dos ventanas con tablaroca",
+    materials: [{ name: "Tablaroca" }],
+    preserve: ["Piso"],
+    measurements: { width_m: 2.7 },
+    elementStage: { element_type: "muro", appears_stage: 1, partial_stage: 0, closes_stage: 0, removed_stage: 0, relations: [], depends_on: [] },
+    elementConfiguration: {
+      typology_key: "muro_divisorio", geometry_class: "muro",
+      measures: [{ key: "longitud", value: 2.7, unit: "m", source: "declarada" }],
+    },
+  };
+  const result = compileRenderPlan({
+    ...input, approvedDesign,
+    elements: [{ ...muro, appears_stage: 2, removed_stage: 2, element_type: "mueble" }, tocador],
+    sequence: { ...input.sequence, mask_uri: "private:other-mask" },
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  assert.deepEqual(result.plan.intervention_regions.map(({ label }) => label), ["Ventana izquierda", "Ventana derecha"]);
+  assert.deepEqual(result.plan.protected_regions.map(({ label }) => label), ["Marco"]);
+  assert.deepEqual(result.plan.building_element_ids, [muro.id]);
+  assert.equal(result.plan.visible_elements[0].element_type, "muro");
+  assert.deepEqual(result.plan.geometry.elements[0].bounds, { x: .1, y: .2, w: .25, h: .6 });
+  assert.equal(result.plan.binary_mask_reference, "private:mask-approved");
+  assert.deepEqual(result.plan.binary_mask_size, { width: 1200, height: 800 });
+  assert.deepEqual(result.plan.visual_constraints.measurements, { width_m: 2.7 });
+  assert.equal(result.plan.geometry.elements[0].configuration.measures[0].value, 2.7);
+  assert.doesNotMatch(result.plan.prompt_text, /longitud: 3\.4 m/);
+  assert.match(result.plan.prompt_text, /Cubre las dos ventanas con tablaroca/);
+  assert.match(result.plan.prompt_text, /2 zonas marcadas.*Ventana izquierda.*Ventana derecha/);
+
+  const auto = {
+    ...muro, typology_key: "", id: "frozen-part", system_key: "muro_tablaroca",
+    technical_meta: { auto_created: true, system_version: 2 }, geometry: { shape: right.shape, points: right.points },
+  };
+  const scopedAssembly = compileRenderPlan({
+    ...input, approvedDesign, system: { id: "muro-v2", system_key: "muro_tablaroca", version: 2 },
+    elements: [muro, auto, { ...auto, id: "old-part", technical_meta: { auto_created: true, system_version: 1 } }],
+  });
+  assert.equal(scopedAssembly.ok, true, JSON.stringify(scopedAssembly.errors));
+  assert.deepEqual(scopedAssembly.plan.building_element_ids, [muro.id, "frozen-part"]);
+
+  for (const selected of [null, { ...muro, status: "archivado" }]) {
+    const blocked = compileRenderPlan({ ...input, approvedDesign, elements: [selected, tocador].filter(Boolean) });
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.errors[0].code, "objeto_aprobado_requiere_revision");
+  }
+  const incompleteHistory = compileRenderPlan({
+    ...input, approvedDesign: { ...approvedDesign, elementStage: null },
+  });
+  assert.equal(incompleteHistory.errors[0].code, "objeto_aprobado_requiere_revision");
+});
+
 test("P5 integración: compileRenderPlan transporta configuración real del tocador", () => {
   const result = compileRenderPlan(context([tocador]));
   assert.equal(result.ok, true, JSON.stringify(result.errors));

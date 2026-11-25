@@ -8,6 +8,7 @@ import ElementRow from "./ElementRow";
 import SceneSyncDialog from "./SceneSyncDialog";
 import { MEASUREMENT_SOURCE_LABEL } from "@/lib/buildingElements";
 import {objectTypologyFromRegion} from "@/lib/visualObjectPlacement";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const SYNC_LABEL = {
   sincronizada: "Sincronizada",
@@ -19,7 +20,7 @@ const SYNC_LABEL = {
 // aparición y de cierre. La escena se crea sola al guardar el primer elemento.
 // No genera imágenes: solo estructura los datos que después usará el motor.
 export default function SceneElementsPanel({
-  sessionId, activeImage, regions, selectedIndex = -1, openRequest = 0, editElementId, onElementSaved,
+  sessionId, activeImage, regions, selectedIndex = -1, openRequest = 0, editElementId, onElementSaved, contextual = false,
 }) {
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
@@ -42,7 +43,7 @@ export default function SceneElementsPanel({
   const { data: sequences = [] } = useQuery({
     queryKey: ["stage-sequences", sessionId],
     queryFn: () => base44.entities.StageSequence.filter({ visual_session_id: sessionId }, "-created_date"),
-    enabled: !!sessionId,
+    enabled: !!sessionId && !contextual,
   });
   const sequence = (sequences || [])[0] || null;
 
@@ -52,7 +53,7 @@ export default function SceneElementsPanel({
       const res = await base44.functions.invoke("visualSceneEngine", { action: "states", sequence_id: sequence.id });
       return res?.data ?? res;
     },
-    enabled: !!sequence?.id,
+    enabled: !!sequence?.id && !contextual,
   });
 
   const refresh = () => {
@@ -74,6 +75,7 @@ export default function SceneElementsPanel({
         action: "save_element",
         session_id: sessionId,
         source_image_id: activeImage?.id || "",
+        edit_region_id: contextual ? regions[payload.regionIndex]?.id : undefined,
         element_id: payload.elementId || undefined,
         element: {
           element_type: payload.elementType,
@@ -95,8 +97,8 @@ export default function SceneElementsPanel({
       const data = res?.data ?? res;
       if (data?.error) throw new Error(data.detail || data.error);
 
-      if (data?.element?.id) onElementSaved?.(data.element.id, regions[payload.regionIndex], activeImage?.id);
       refresh();
+      if (data?.element?.id) onElementSaved?.(data.element.id, regions[payload.regionIndex], activeImage?.id);
       return data;
     } catch (e) {
       setError(e?.response?.data?.detail || e?.response?.data?.error || e?.message || "No se pudo guardar el elemento.");
@@ -125,6 +127,33 @@ export default function SceneElementsPanel({
   };
 
   const stageStates = states?.stages || [];
+  const closeForm = () => { setAdding(false); setEditing(null); };
+  const form = <ElementForm
+    sessionId={sessionId}
+    sourceImageId={activeImage?.id}
+    regions={regions || []}
+    defaultRegion={selectedIndex >= 0 ? selectedIndex : 0}
+    suggestedTypology={objectTypologyFromRegion(regions?.[selectedIndex])}
+    element={editing}
+    contextual={contextual}
+    key={editing?.id || `nuevo:${openRequest}`}
+    busy={!!busyId}
+    onCancel={closeForm}
+    onSubmit={saveElement}
+    onSaved={closeForm}
+  />;
+
+  if (contextual) return (
+    <Dialog open={adding || !!editing} onOpenChange={(open) => !open && !busyId && closeForm()}>
+      <DialogContent className="max-h-[92dvh] max-w-xl overflow-y-auto p-4 sm:p-5">
+        <DialogHeader className="pr-10">
+          <DialogTitle>Propiedades de la figura</DialogTitle>
+          <DialogDescription>Guarda el material, el acabado y las medidas que conozcas.</DialogDescription>
+        </DialogHeader>
+        {form}
+      </DialogContent>
+    </Dialog>
+  );
 
   return (
     <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
@@ -177,19 +206,7 @@ export default function SceneElementsPanel({
       )}
 
       {adding || editing ? (
-        <ElementForm
-          sessionId={sessionId}
-          sourceImageId={activeImage?.id}
-          regions={regions || []}
-          defaultRegion={selectedIndex >= 0 ? selectedIndex : 0}
-          suggestedTypology={objectTypologyFromRegion(regions?.[selectedIndex])}
-          element={editing}
-          key={editing?.id || `nuevo:${openRequest}`}
-          busy={!!busyId}
-          onCancel={() => { setAdding(false); setEditing(null); }}
-          onSubmit={saveElement}
-          onSaved={() => { setAdding(false); setEditing(null); }}
-        />
+        form
       ) : (
         <button
           type="button"

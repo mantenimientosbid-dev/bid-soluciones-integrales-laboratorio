@@ -2,6 +2,7 @@
   "name": "SourceImage",
   "type": "object",
   "properties": {
+    "visual_work": {"type":"object"},
     "visual_session_id": {
       "type": "string"
     },
