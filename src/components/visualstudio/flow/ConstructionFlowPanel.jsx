@@ -1,50 +1,42 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Layers, Loader2, Wand2 } from "lucide-react";
+import { Layers, Loader2 } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import StageTimeline from "../StageTimeline";
 import RenderPlanPanel from "../RenderPlanPanel";
-import StageSelection from "./StageSelection";
 import GenerateStagesDialog from "./GenerateStagesDialog";
 import AdvancedSection from "./AdvancedSection";
-import { FLOW_STATUS } from "./labels";
 import { ensureStageSequence } from "@/lib/stageSequence";
+import { pendingVisualStages, prepareVisualProcess, proposalStageSequence, visualPlansByStage } from "@/lib/visualProcess";
 import { useRenderResume } from "@/hooks/useRenderResume";
 import { useDataEnvironment } from "../EnvironmentBadge";
 import { registeredConstructionSystem } from "../../../../base44/shared/visualIntervention.js";
 
-const byOrder = (list) => (list || []).slice().sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
+const FORMAT_METERS = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 3 });
+const DIMENSION_LABELS = { width_m: "Frente", height_m: "Alto", depth_m: "Profundidad" };
 
-// Flujo unificado: fotografía → delimitar → BIDAI → resultado final → etapas.
-//
-// Reutiliza lo que el usuario ya hizo (regiones, variante final, materiales) para
-// preparar la escena, los elementos y los planes. Nunca genera imágenes al
-// preparar: la generación solo ocurre al pulsar "Generar seleccionadas".
 export default function ConstructionFlowPanel({
   sessionId, session, activeImage, regions, finalVariant,
   instructions, materials, preserve, measurements, registeredSystem, workScope,
-  sourceUrl, finalUrl, onCompare, onSaveRegions,
+  finalUrl, onCompare, onViewImage, onSaveRegions,
 }) {
   const queryClient = useQueryClient();
   const [systemKey, setSystemKey] = useState("");
-  const [proposal, setProposal] = useState(null);
-  const [preview, setPreview] = useState(null);
-  const [busy, setBusy] = useState("");
+  const [scopeCreated, setScopeCreated] = useState(null);
+  const [review, setReview] = useState(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [selected, setSelected] = useState([]);
-  const [freshStages, setFreshStages] = useState([]);
-  const [createdSequenceId, setCreatedSequenceId] = useState("");
   const [generatePlans, setGeneratePlans] = useState([]);
-  const [generateOpen, setGenerateOpen] = useState(false);
   const [canAdvanced, setCanAdvanced] = useState(false);
-  const [noElements, setNoElements] = useState(false);
+  const preparing = useRef(false);
 
   useEffect(() => {
-    base44.auth
-      .me()
-      .then((user) => setCanAdvanced(user?.role === "admin" || user?.role === "arquitecto"))
-      .catch(() => setCanAdvanced(false));
+    let active = true;
+    base44.auth.me().then((user) => {
+      if (active) setCanAdvanced(user?.role === "admin");
+    }).catch(() => {});
+    return () => { active = false; };
   }, []);
 
   const { data: library } = useQuery({
@@ -102,516 +94,265 @@ export default function ConstructionFlowPanel({
 
   const chooseSystem = (key) => {
     setSystemKey(key);
-    setProposal(null);
-    setPreview(null);
-    setNoElements(false);
+    setReview(null);
+    setError("");
     if (choiceKey) window.localStorage.setItem(choiceKey, key);
   };
 
   const fromWork = registeredConstructionSystem(systems, registeredSystem);
   const selectedSystem = fromWork || systems.find((system) => system.key === systemKey) || null;
-  // Elegido antes y ya no disponible: archivado, retirado o de prueba.
-  const chosenMissing = !!systemKey && !selectedSystem;
 
-  const { data: sequences = [] } = useQuery({
+
+  const sequenceQuery = useQuery({
     queryKey: ["stage-sequences", sessionId],
     queryFn: () => base44.entities.StageSequence.filter({ visual_session_id: sessionId }, "-created_date"),
-    enabled: !!sessionId,
+    enabled: !!sessionId && !!finalVariant?.id,
   });
-  const sequence = sequences.find((item) => item.source_image_id === photoId)
-    || (session?.active_source_image_id === photoId ? sequences.find((item) => !item.source_image_id) : null)
-    || null;
-  const sequenceId = sequence?.id || createdSequenceId;
-  // Secuencia anterior a las versiones de sistema: se muestra igual, marcada.
-  const legacySequence = !!sequence && !sequence.system_id;
+  const sequence = proposalStageSequence(sequenceQuery.data || [], photoId, finalVariant?.id)
+    || scopeCreated?.sequence;
+  const sequenceId = sequence?.id;
+  const legacySequence = !!sequenceId && !sequence.system_id;
+  const savedDimensions = sequence?.measurements || finalVariant?.measurements
+    || (registeredSystem?.elementId ? measurements : {});
+  const dimensions = Object.entries(DIMENSION_LABELS).filter(([key]) => Number(savedDimensions?.[key]) > 0);
+  const savedMaterials = sequence?.materials || finalVariant?.materials
+    || (registeredSystem?.material ? [{ name: registeredSystem.material }] : []);
+  const materialNames = [...new Set(savedMaterials.map((item) => item.name).filter(Boolean))];
 
-  const { data: stages = [] } = useQuery({
-    queryKey: ["visual-stages", sequence?.id],
-    queryFn: () => base44.entities.VisualStage.filter({ stage_sequence_id: sequence.id }, "stage_order"),
-    enabled: !!sequence?.id,
-  });
-
-  const { data: planData } = useQuery({
-    queryKey: ["render-plans", sequence?.id],
+  const stagesQuery = useQuery({
+    queryKey: ["visual-stages", sequenceId],
     queryFn: async () => {
-      const res = await base44.functions.invoke("renderPlanEngine", {
-        action: "list",
-        session_id: sessionId,
-        sequence_id: sequence.id,
-      });
-      return res?.data ?? res;
-    },
-    enabled: !!sequence?.id,
-  });
-
-  const { data: quotaData } = useQuery({
-    queryKey: ["usage-quota"],
-    queryFn: async () => {
-      const res = await base44.functions.invoke("renderPlanExecute", { action: "quota" });
-      return res?.data ?? res;
-    },
-    staleTime: 15000,
-  });
-  const quota = quotaData?.quota || null;
-
-  const plansByStage = useMemo(() => {
-    const map = {};
-    (planData?.plans || []).forEach((plan) => { map[plan.stage_id] = plan; });
-    return map;
-  }, [planData]);
-
-  // Una etapa que sigue en el motor se resuelve sin recargar la página.
-  useRenderResume({
-    plans: planData?.plans || [],
-    enabled: !!sequence?.id,
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["visual-stages"] });
-      queryClient.invalidateQueries({ queryKey: ["render-plans"] });
-    },
-  });
-
-  const allStages = useMemo(
-    () => byOrder(stages.length ? stages : freshStages),
-    [stages, freshStages],
-  );
-  const stageIds = allStages.map((stage) => stage.id).join(",");
-
-  useEffect(() => {
-    setSelected(allStages.map((stage) => stage.id));
-  }, [stageIds]);
-
-  const legacyStages = allStages.filter(
-    (stage) => !plansByStage[stage.id] && (stage.image_uri || stage.image_url),
-  );
-
-  const missing = [
-    !activeImage && "fotografía",
-    !regions?.length && "zona marcada",
-    !finalVariant && "propuesta final",
-  ].filter(Boolean);
-
-  const status = useMemo(() => {
-    if (["preview", "prepare", "compile"].includes(busy)) return FLOW_STATUS.preparando;
-    if (preview?.blocked) return FLOW_STATUS.revision;
-    if (preview?.compiled > 0) return FLOW_STATUS.listo;
-    if (proposal?.proposal?.ambiguities?.length || proposal?.sync?.needs_review) return FLOW_STATUS.revision;
-    if (allStages.length) return FLOW_STATUS.disponibles;
-    if (finalVariant) return FLOW_STATUS.propuesta;
-    return FLOW_STATUS.pendiente;
-  }, [busy, preview, proposal, allStages.length, finalVariant]);
-
-  const fail = (e, fallback) => setError(
-    e?.response?.data?.detail || e?.response?.data?.error || e?.message || fallback,
-  );
-
-  const preparePayload = () => ({
-    action: "auto_prepare",
-    session_id: sessionId,
-    source_image_id: activeImage?.id || "",
-    system_key: selectedSystem?.key || "",
-    system_id: selectedSystem?.systemId || "",
-  });
-
-  const compile = async (seqId, ids) => {
-    if (!seqId || !ids?.length) return;
-    setBusy("compile");
-    try {
-      const res = await base44.functions.invoke("renderPlanEngine", {
-        action: "plan_stages",
-        session_id: sessionId,
-        sequence_id: seqId,
-        stage_ids: ids,
-        persist: false,
-      });
+      const res = await base44.functions.invoke("visualStudioEtapas", { action: "estado", sequence_id: sequenceId });
       const data = res?.data ?? res;
-      if (data?.error) throw new Error(data.detail || data.error);
-      setPreview(data);
-    } catch (e) {
-      fail(e, "No se pudo calcular el plan.");
-    } finally {
-      setBusy("");
-    }
+      if (data?.error) throw new Error(data.error);
+      return data.stages || [];
+    },
+    enabled: !!sequenceId,
+  });
+
+  const plansQuery = useQuery({
+    queryKey: ["render-plans", sequenceId],
+    queryFn: async () => {
+      const result = await base44.functions.invoke("renderPlanEngine", {
+        action: "list", session_id: sessionId, sequence_id: sequenceId,
+      });
+      const data = result?.data ?? result;
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
+    enabled: !!sequenceId,
+  });
+
+  const plans = plansQuery.data?.plans;
+  const plansByStage = useMemo(() => visualPlansByStage(plans || []), [plans]);
+  const allStages = stagesQuery.data || scopeCreated?.stages || [];
+  const pending = pendingVisualStages(allStages, plansByStage, legacySequence);
+  const needsRepair = !legacySequence && Number(sequence?.stages_total) > allStages.length;
+  const hasLoadError = sequenceQuery.isError || stagesQuery.isError || plansQuery.isError;
+  const loading = !!finalVariant && (sequenceQuery.isPending
+    || (!!sequenceId && (stagesQuery.isPending || plansQuery.isPending)));
+
+  const refreshStages = () => {
+    queryClient.invalidateQueries({ queryKey: ["visual-stages"] });
+    queryClient.invalidateQueries({ queryKey: ["render-plans"] });
   };
 
-  const handlePreview = async () => {
+  useRenderResume({ plans: plans || [], enabled: !!sequenceId && !generatePlans.length, onSettled: refreshStages });
+
+  const handlePrepare = async (reviewConfirmed = false) => {
+    if (preparing.current || loading || hasLoadError || !finalVariant
+      || legacySequence || (sequenceId ? !pending.length && !needsRepair : !regions?.length || !selectedSystem)) return;
+    preparing.current = true;
+    setBusy(true);
     setError("");
     setNotice("");
-    if (!selectedSystem) {
-      setError("Elige un sistema constructivo para revisar la escena.");
-      return;
-    }
-    if (selectedSystem.elements === 0) {
-      // Sin elementos no se crea una escena vacía: solo se ofrecen sus etapas.
-      setProposal(null);
-      setNoElements(true);
-      return;
-    }
-    setNoElements(false);
-    setBusy("preview");
     try {
-      await onSaveRegions?.();
-      const res = await base44.functions.invoke("visualSceneEngine", preparePayload());
-      const data = res?.data ?? res;
-      if (data?.error) throw new Error(data.detail || data.error);
-      setProposal(data);
-      if (!data.needs_confirmation && sequenceId) await compile(sequenceId, selected);
-    } catch (e) {
-      fail(e, "No se pudo revisar la escena.");
-    } finally {
-      setBusy("");
-    }
-  };
-
-  const handleConfirm = async () => {
-    setError("");
-    setNotice("");
-    setBusy("prepare");
-    try {
-      // Con un sistema sin elementos no se prepara escena: solo sus etapas.
-      const stagesOnly = !selectedSystem || selectedSystem.elements === 0;
-      let data = null;
-      if (!stagesOnly) {
-        const res = await base44.functions.invoke("visualSceneEngine", { ...preparePayload(), confirm: true });
-        data = res?.data ?? res;
-        if (data?.error) throw new Error(data.detail || data.error);
-        setProposal(data);
-      }
-
-      let seqId = sequenceId;
-      let created = [];
-      if (!seqId) {
-        const prepared = await ensureStageSequence({
-          sessionId,
-          session,
-          activeImage,
-          regions,
-          finalVariant,
-          systemKey: selectedSystem?.key || "",
-          systemId: selectedSystem?.systemId || "",
-          instructions,
-          materials,
-          preserve,
-          measurements,
+      const updateScene = async (confirm) => {
+        const result = await base44.functions.invoke("visualSceneEngine", {
+          action: "auto_prepare",
+          session_id: sessionId,
+          source_image_id: photoId,
+          system_key: selectedSystem.key,
+          system_id: selectedSystem.systemId,
+          confirm,
         });
-        seqId = prepared?.sequence?.id || "";
-        created = prepared?.stages || [];
-        setCreatedSequenceId(seqId);
-        setFreshStages(created);
-      }
+        const data = result?.data ?? result;
+        if (data?.error) throw new Error(data.error);
+        return data;
+      };
 
-      queryClient.invalidateQueries({ queryKey: ["stage-sequences", sessionId] });
-      queryClient.invalidateQueries({ queryKey: ["visual-stages"] });
-      queryClient.invalidateQueries({ queryKey: ["render-plans"] });
-      queryClient.invalidateQueries({ queryKey: ["visual-scenes", sessionId] });
-      queryClient.invalidateQueries({ queryKey: ["scene-elements"] });
-      queryClient.invalidateQueries({ queryKey: ["scene-states"] });
-
-      setNoElements(false);
-      setNotice(stagesOnly
-        ? "Etapas preparadas sin escena: el sistema no declara elementos. No se generó ninguna imagen."
-        : (data?.note || "Etapas preparadas. No se generó ninguna imagen."));
-      const ids = (created.length ? created : allStages).map((stage) => stage.id);
-      await compile(seqId, ids);
-    } catch (e) {
-      fail(e, "No se pudieron preparar las etapas.");
-    } finally {
-      setBusy("");
-    }
-  };
-
-  const handleGenerate = async () => {
-    if (!sequenceId) {
-      setError("Prepara las etapas antes de generar.");
-      return;
-    }
-    setError("");
-    setNotice("");
-    setBusy("generate");
-    try {
-      const res = await base44.functions.invoke("renderPlanEngine", {
-        action: "plan_stages",
-        session_id: sessionId,
-        sequence_id: sequenceId,
-        stage_ids: selected,
-        persist: true,
+      const process = await prepareVisualProcess({
+        sequenceId,
+        stages: allStages,
+        plansByStage,
+        needsRepair,
+        prepare: async () => {
+          if (!needsRepair && !reviewConfirmed) {
+            await onSaveRegions?.();
+            if (selectedSystem.elements > 0) {
+              const proposal = await updateScene(false);
+              if (proposal.sync?.needs_review || proposal.proposal?.ambiguities?.length) {
+                setReview(proposal);
+                return null;
+              }
+            }
+          }
+          if (!needsRepair && selectedSystem.elements > 0) {
+            const prepared = await updateScene(true);
+            if (prepared.prepared !== true) throw new Error("La escena sigue pendiente de revisión.");
+          }
+          const created = await ensureStageSequence({
+            sessionId, session, activeImage, regions, finalVariant,
+            systemKey: selectedSystem?.key, systemId: selectedSystem?.systemId,
+            instructions: finalVariant.instructions || instructions,
+            materials: finalVariant.materials?.length ? finalVariant.materials : materials,
+            preserve: finalVariant.preserve_items?.length ? finalVariant.preserve_items.join(", ") : preserve,
+            measurements: finalVariant.measurements || measurements,
+            existingSequence: needsRepair ? sequence : null,
+          });
+          if (!created.sequence?.id) throw new Error("No se pudieron guardar las etapas.");
+          setScopeCreated(created);
+          queryClient.setQueryData(["visual-stages", created.sequence.id], created.stages || []);
+          setReview(null);
+          queryClient.invalidateQueries({ queryKey: ["stage-sequences", sessionId] });
+          queryClient.invalidateQueries({ queryKey: ["visual-scenes", sessionId] });
+          queryClient.invalidateQueries({ queryKey: ["scene-elements"] });
+          queryClient.invalidateQueries({ queryKey: ["scene-states"] });
+          return { sequenceId: created.sequence.id, stages: created.stages || [] };
+        },
+        compile: async (id, stageIds) => {
+          const res = await base44.functions.invoke("renderPlanEngine", {
+            action: "plan_stages",
+            session_id: sessionId,
+            sequence_id: id,
+            stage_ids: stageIds,
+            persist: true,
+          });
+          const data = res?.data ?? res;
+          if (data?.error) throw new Error(data.error);
+          if (data.blocked) {
+            setError("La generación no está disponible en este momento. Vuelve a intentarlo más tarde.");
+            return [];
+          }
+          if (data.failed) setNotice("Algunas etapas requieren revisión antes de poder generar su imagen.");
+          return data.persisted || [];
+        },
       });
-      const data = res?.data ?? res;
-      if (data?.error) throw new Error(data.detail || data.error);
-      setPreview(data);
-      queryClient.invalidateQueries({ queryKey: ["render-plans"] });
-      if (data.blocked) {
-        setError(data.blocked_reason || "La selección excede un límite configurado.");
-        return;
-      }
-      setGeneratePlans(data.persisted || []);
-      setGenerateOpen(true);
-    } catch (e) {
-      fail(e, "No se pudieron preparar los planes.");
+      if (process?.plans.length) setGeneratePlans(process.plans);
+      else if (process && !process.compilationRequested) setNotice("Las etapas ya tienen imagen o están en proceso.");
+      else if (process && process.compilationRequested) setNotice((message) => message || "No hay imágenes listas para generar.");
+    } catch {
+      setError("No se pudo preparar el proceso. Revisa la ficha y vuelve a intentarlo.");
     } finally {
-      setBusy("");
+      refreshStages();
+      queryClient.invalidateQueries({ queryKey: ["stage-sequences", sessionId] });
+      preparing.current = false;
+      setBusy(false);
     }
   };
 
-  const toggle = (stageId) => {
-    setSelected((current) => (current.includes(stageId)
-      ? current.filter((id) => id !== stageId)
-      : [...current, stageId]));
-  };
-
-  const openStage = (stage, url) => onCompare?.({
-    beforeUrl: sourceUrl,
-    afterUrl: url,
-    beforeLabel: "Original",
-    afterLabel: `Etapa ${stage.stage_order}: ${stage.stage_name}`,
-  });
-
-  const compareFinal = (stage, url) => onCompare?.({
-    beforeUrl: finalUrl,
-    afterUrl: url,
-    beforeLabel: finalVariant?.variant_label || "Propuesta final",
-    afterLabel: `Etapa ${stage.stage_order}: ${stage.stage_name}`,
-  });
-
-  const proposalCount = proposal?.proposal?.count || 0;
-  const ambiguities = proposal?.proposal?.ambiguities || [];
+  const stageTitle = (stage) => `Etapa ${stage.stage_order} · ${stage.stage_name}`;
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 p-4 space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-gray-400">
-            <Layers className="w-3.5 h-3.5" /> Proceso constructivo
-          </p>
-          <p className="text-[10px] text-gray-500 mt-1">
-            Muestra la obra paso a paso, desde tu fotografía y la zona marcada.
-          </p>
-        </div>
-        <span
-          className="px-2 py-0.5 rounded-full text-[9px] font-bold shrink-0"
-          style={{ color: status.color, backgroundColor: status.bg }}
-        >
-          {status.label}
-        </span>
-      </div>
+    <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
+      {finalVariant && (
+        <header className="space-y-2 border-b border-slate-200 pb-3 text-[#013144]">
+          <h3 className="flex items-center gap-2 text-base font-semibold">
+            <Layers className="size-5 shrink-0" aria-hidden="true" /> {registeredSystem?.label || finalVariant.variant_label}
+          </h3>
+          {!!materialNames.length && <p className="text-sm text-slate-700">{materialNames.join(" · ")}</p>}
+          {dimensions.length ? (
+            <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-700">
+              {dimensions.map(([key, label]) => (
+                <div key={key} className="flex gap-1.5"><dt>{label}</dt><dd className="font-semibold">{FORMAT_METERS.format(savedDimensions[key])} m</dd></div>
+              ))}
+              <div className="w-full text-xs text-slate-600"><dt className="sr-only">Procedencia</dt><dd>Medidas registradas en la propuesta</dd></div>
+            </dl>
+          ) : <p className="text-sm text-slate-600">Medidas por confirmar</p>}
+        </header>
+      )}
 
-      {missing.length > 0 && !allStages.length ? (
-        <p className="text-[10px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
-          Falta {missing.join(", ")}. El proceso constructivo se arma con lo que ya definiste: no hay que volver a dibujar.
-        </p>
+      {!finalVariant ? (
+        <p className="text-sm text-slate-700">Aprueba una propuesta de esta foto en Visualizar para preparar sus etapas.</p>
       ) : (
         <>
-          {!sequence && fromWork && (
-            <p className="border-l-2 border-[#013144] bg-slate-50 px-3 py-2 text-sm text-slate-700">
-              <strong className="text-[#013144]">Sistema de la ficha</strong> · {fromWork.label}
-            </p>
-          )}
-          {!sequence && !fromWork && systems.length > 0 && (
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Sistema constructivo</p>
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => chooseSystem("")}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-dashed ${!systemKey ? "bg-[#F8FAFC] text-gray-700 border-gray-400" : "bg-white text-gray-400 border-gray-200"}`}
-                >
-                  Elegir sistema
-                </button>
-                {systems.map((system) => {
-                  const active = system.key === systemKey;
-                  return (
-                    <button
-                      key={system.key}
-                      type="button"
-                      onClick={() => chooseSystem(system.key)}
-                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${active ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}
-                    >
-                      {system.label}
-                      <span className="ml-1 opacity-70">({system.stages})</span>
-                      {system.elements === 0 && (
-                        <span className={`ml-1 ${active ? "text-amber-200" : "text-amber-700"}`}>· sin elementos</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              {!systemKey && (
-                <p className="text-[10px] leading-snug text-gray-600 mt-1.5">
-                  Elige un sistema constructivo. No se preselecciona ninguno: el proceso depende del sistema y de sus elementos.
-                </p>
-              )}
-              {chosenMissing && (
-                <p className="text-[10px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-1.5">
-                  El sistema que habías elegido ya no está disponible (archivado, retirado o de prueba). Elige otro.
-                </p>
-              )}
+          {loading && <p role="status" className="text-sm text-slate-600">Cargando etapas…</p>}
+          {hasLoadError && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-800">
+              No se pudo consultar el proceso.
+              <button type="button" onClick={() => {
+                sequenceQuery.refetch();
+                if (sequenceId) refreshStages();
+              }} className="min-h-11 font-semibold underline">Volver a cargar</button>
             </div>
           )}
-
-          {!sequence && (
-            <button
-              type="button"
-              onClick={handlePreview}
-              disabled={!!busy || !systems.length || !selectedSystem}
-              className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold text-white disabled:opacity-50"
-              style={{ backgroundColor: "#013144" }}
-            >
-              {busy === "preview" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 className="w-4 h-4" />}
-              {busy === "preview" ? "Revisando la escena…" : "Ver proceso constructivo"}
+          {!sequenceId && !regions?.length && <p className="text-sm text-slate-700">Marca la zona de intervención en Diseñar.</p>}
+          {!sequenceId && !!regions?.length && !loading && !hasLoadError && (
+            fromWork ? (
+              <p className="border-l-2 border-[#013144] bg-slate-50 px-3 py-2 text-sm text-slate-700">
+                <strong className="text-[#013144]">Sistema de la ficha</strong> · {fromWork.label}
+              </p>
+            ) : systems.length ? (
+              <label className="block max-w-md text-sm font-semibold text-slate-800">
+                Sistema constructivo
+                <select value={systemKey} onChange={(event) => chooseSystem(event.target.value)} disabled={busy}
+                  className="mt-1 block min-h-11 w-full rounded-md border border-slate-300 bg-white px-2 text-sm font-normal">
+                  <option value="">Selecciona un sistema</option>
+                  {systems.map((system) => <option key={system.systemId} value={system.key}>{system.label}</option>)}
+                </select>
+              </label>
+            ) : (
+              <p className="text-sm text-slate-700">
+                {typologyKey && catalogPending ? "Consultando sistemas compatibles…" : "No hay un sistema publicado para esta ficha."}
+              </p>
+            )
+          )}
+          {review && (
+            <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              <p>La escena requiere revisión antes de preparar sus etapas.</p>
+              {review.sync?.needs_review && <p>Cambiaron las zonas marcadas. Se conservará la geometría que ya editaste.</p>}
+              {review.proposal?.ambiguities?.map((item) => <p key={`${item.code}-${item.element_key}`}>{item.message}</p>)}
+            </div>
+          )}
+          <StageTimeline
+            stages={allStages}
+            showTechnical={false}
+            plansByStage={plansByStage}
+            onOpen={(stage, url) => onViewImage({ url, title: stageTitle(stage) })}
+            onCompareFinal={(stage, url) => onCompare?.({
+              beforeUrl: finalUrl, afterUrl: url, beforeLabel: finalVariant.variant_label, afterLabel: stageTitle(stage),
+            })}
+          />
+          {sequenceId && !allStages.length && !loading && !hasLoadError && (
+            <p className="text-sm text-slate-600">La secuencia aún no tiene etapas.</p>
+          )}
+          {!legacySequence && !loading && !hasLoadError && (sequenceId ? !!pending.length || needsRepair : !!regions?.length && !!selectedSystem) && (
+            <button type="button" onClick={() => handlePrepare(!!review)} disabled={busy || generatePlans.length > 0}
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-[#013144] px-4 text-sm font-semibold text-white disabled:opacity-60 sm:w-auto">
+              {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
+              {busy ? "Preparando etapas…" : review ? "Continuar con la escena revisada" : "Generar proceso constructivo"}
             </button>
           )}
-
-          {!sequence && !systems.length && !(typologyKey && catalogPending) && (
-            <p className="text-[10px] leading-snug text-gray-600 bg-[#F8FAFC] border border-gray-200 rounded-lg p-2">
-              No hay versiones publicadas de sistemas constructivos. Publica una en Biblioteca constructiva para poder preparar las etapas.
-            </p>
-          )}
-
-          {proposal && !proposal.prepared && (
-            <div className="rounded-xl border border-gray-200 p-2.5 space-y-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Revisión de la escena</p>
-              <p className="text-[10px] text-gray-700">
-                {proposal.will_create_scene ? "Se creará la escena maestra" : `Se reutiliza la escena ${proposal.scene?.scene_code || ""}`}
-                {proposal.system ? ` con ${proposal.system.name} v${proposal.system.version}` : " sin sistema versionado"}.
-              </p>
-              <p className="text-[10px] text-gray-700">
-                Elementos a preparar: <strong>{proposalCount}</strong>
-                {proposal.proposal?.reused ? ` · ${proposal.proposal.reused} ya existían` : ""}
-                {proposal.proposal?.manual ? ` · ${proposal.proposal.manual} manuales se respetan` : ""}
-              </p>
-              {proposal.sync?.needs_review && (
-                <p className="text-[10px] leading-snug text-amber-800">
-                  Las regiones cambiaron desde la escena v{proposal.sync.version}. Se conservan los elementos y la geometría editada.
-                </p>
-              )}
-              {ambiguities.map((item) => (
-                <p key={`${item.code}-${item.element_key}`} className="text-[9px] leading-snug text-amber-800">
-                  · {item.message}
-                </p>
-              ))}
-              <button
-                type="button"
-                onClick={handleConfirm}
-                disabled={!!busy}
-                className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-50"
-                style={{ backgroundColor: "#013144" }}
-              >
-                {busy === "prepare" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                {proposalCount ? "Preparar etapas" : "Continuar con la escena actual"}
-              </button>
-              <p className="text-[9px] text-gray-500">Preparar no genera imágenes ni consume generaciones.</p>
-            </div>
-          )}
-
-          {noElements && selectedSystem && !proposal && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 space-y-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">Sistema sin elementos</p>
-              <p className="text-[10px] leading-snug text-amber-900">
-                {selectedSystem.label} declara {selectedSystem.stages} etapa(s) pero ningún elemento, así que no se puede
-                preparar una escena con componentes. No se creó nada. Puedes preparar solo sus etapas o elegir otro sistema.
-              </p>
-              <button
-                type="button"
-                onClick={handleConfirm}
-                disabled={!!busy}
-                className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold text-white disabled:opacity-50"
-                style={{ backgroundColor: "#B45309" }}
-              >
-                {busy === "prepare" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                Preparar solo las etapas
-              </button>
-              <p className="text-[9px] text-amber-800">No genera imágenes ni consume generaciones.</p>
-            </div>
-          )}
-
-          {proposal?.prepared && (
-            <p className="text-[10px] leading-snug text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2">
-              {proposal.note}
-            </p>
-          )}
-
-          {allStages.length > 0 && (
-            <>
-              {legacySequence && (
-                <p className="text-[10px] leading-snug text-[#013144] bg-[#E8F1F5] border border-[#013144]/20 rounded-lg p-2">
-                  Proceso heredado: estas etapas se guardaron antes de las versiones de sistema. Se muestran tal cual, con sus imágenes, y no se regeneran.
-                </p>
-              )}
-              <StageTimeline
-                stages={allStages}
-                currentId=""
-                onOpen={openStage}
-                onCompareFinal={compareFinal}
-                plansByStage={plansByStage}
-              />
-              {legacyStages.length > 0 && (
-                <p className="text-[9px] leading-snug text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                  {legacyStages.length} etapa(s) son imágenes heredadas sin plan: se conservan tal cual y no se regeneran.
-                </p>
-              )}
-              {!legacySequence && (
-                <StageSelection
-                  stages={allStages}
-                  plansByStage={plansByStage}
-                  selected={selected}
-                  onToggle={toggle}
-                  onSelectAll={(all) => setSelected(all ? allStages.map((stage) => stage.id) : [])}
-                  preview={preview}
-                  quota={quota}
-                  busy={busy}
-                  onCompile={() => compile(sequenceId, selected)}
-                  onGenerate={handleGenerate}
-                />
-              )}
-            </>
-          )}
-
-          {sequence && !allStages.length && (
-            <p className="text-[10px] text-gray-500">La secuencia existe pero todavía no tiene etapas.</p>
-          )}
-
-          {error && <div className="rounded-xl bg-red-50 border border-red-200 p-2.5 text-[10px] text-red-700">{error}</div>}
-          {notice && <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-[10px] text-emerald-800">{notice}</div>}
+          {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+          {notice && <p role="status" className="text-sm text-slate-700">{notice}</p>}
         </>
       )}
 
-      <AdvancedSection id="bid-advanced-render" title="Planes de render avanzados" allowed={canAdvanced}>
-        <RenderPlanPanel
-          sessionId={sessionId}
-          session={session}
-          activeImage={activeImage}
-          finalVariant={finalVariant}
-        />
-      </AdvancedSection>
-
-      <div className="flex items-start gap-2 rounded-xl bg-[#F8FAFC] border border-gray-200 p-2">
-        <AlertTriangle className="w-3.5 h-3.5 text-gray-400 shrink-0 mt-0.5" />
-        <p className="text-[10px] leading-snug text-gray-500">
-          Visualización conceptual del proceso. Las etapas reales pueden variar según sistema, materiales y condiciones de obra.
-        </p>
-      </div>
+      {canAdvanced && !!sequenceId && <AdvancedSection id="bid-advanced-render" title="Planes de render avanzados" allowed={canAdvanced}>
+        <RenderPlanPanel sessionId={sessionId} session={session} activeImage={activeImage}
+          finalVariant={finalVariant} scopedSequenceId={sequenceId} />
+      </AdvancedSection>}
 
       <GenerateStagesDialog
-        open={generateOpen}
+        open={generatePlans.length > 0}
         plans={generatePlans}
-        quota={quota}
-        onClose={() => setGenerateOpen(false)}
-        onStageUpdate={() => {
-          // Cada etapa se refresca por separado: su miniatura aparece en cuanto
-          // el backend confirma la imagen, sin esperar a las demás ni recargar.
-          queryClient.invalidateQueries({ queryKey: ["visual-stages"] });
-          queryClient.invalidateQueries({ queryKey: ["render-plans"] });
-        }}
-        onDone={(summary) => {
-          const completed = Number(summary?.completed) || 0;
-          const failed = Number(summary?.failed) || 0;
-          const inFlight = Number(summary?.pending) || 0;
-          setNotice(completed ? `${completed} etapa(s) generadas: la imagen ya está vinculada a su plan.` : "");
-          setError(failed ? `${failed} etapa(s) no se generaron. El detalle está en el diálogo.` : "");
-          if (inFlight) setNotice(`${inFlight} etapa(s) siguen generándose en el motor.`);
-          queryClient.invalidateQueries({ queryKey: ["visual-stages"] });
-          queryClient.invalidateQueries({ queryKey: ["render-plans"] });
-          queryClient.invalidateQueries({ queryKey: ["usage-quota"] });
-          queryClient.invalidateQueries({ queryKey: ["stage-sequences", sessionId] });
+        onClose={() => setGeneratePlans([])}
+        onStageUpdate={refreshStages}
+        onDone={({ completed, failed, pending: waiting, paused }) => {
+          if (completed) setNotice(completed === 1 ? "Se generó 1 imagen." : `Se generaron ${completed} imágenes.`);
+          if (failed || paused) setError("Algunas imágenes siguen pendientes. Puedes volver a intentar su generación.");
+          else if (waiting) setNotice("Hay imágenes en proceso. Su estado se actualizará aquí.");
+          refreshStages();
         }}
       />
     </div>

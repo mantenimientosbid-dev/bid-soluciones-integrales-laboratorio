@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { publicVisualStage } from '../../shared/renderEngine/presentation.js';
 import { buildStagePrompt } from '../../shared/visualStudioStagePrompt.js';
 import { resolveStageStates } from '../../shared/sceneEngine/states.js';
 import {
@@ -29,7 +30,7 @@ import { estimateCost } from '../../shared/visualEngine/replicate.js';
 
 const STAGE_OPERATIONS = ['construct', 'finish', 'repair'];
 
-async function resolveAccess(base44, user, sessionId) {
+async function resolveAccess(base44, user, sessionId, write = true) {
   const sr = base44.asServiceRole;
   const session = sessionId
     ? await sr.entities.VisualSession.get(sessionId).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
@@ -51,7 +52,7 @@ async function resolveAccess(base44, user, sessionId) {
     client_email: project?.client_email || '',
     project_id: project?.project_id || '',
     responsible_email: obra?.responsible_email || '',
-  }, { write: true });
+  }, { write });
 
   if (!allowed) return { error: 'Forbidden', status: 403 };
   return { session, project, obra };
@@ -113,24 +114,29 @@ async function ensureSequenceWithStages({
         visual_session_id: session.id,
         system_id: librarySystem?.id || '',
         system_version: librarySystem ? Number(librarySystem.version) || 1 : 0,
-      }, { sort: '-created_date', limit: 5 })
-      .catch(() => []);
-    const existing = (Array.isArray(rows) ? rows : rows?.items || [])[0] || null;
+        ...(variant ? { visual_variant_id: variant.id, source_image_id: payload.source_image_id } : {}),
+      }, { sort: '-created_date', limit: 5 });
+    const existing = (Array.isArray(rows) ? rows : rows?.items || []).find((sequence) => !sequence.is_deleted) || null;
 
     if (existing) {
       const current = await sr.entities.VisualStage
-        .filter({ stage_sequence_id: existing.id }, { sort: 'stage_order', limit: 100 })
-        .catch(() => []);
+        .filter({ stage_sequence_id: existing.id }, { sort: 'stage_order', limit: 100 });
       const list = Array.isArray(current) ? current : current?.items || [];
-      const known = new Set(list.map((stage) => String(stage.stage_key || '')));
+      const knownKeys = new Set(list.filter((stage) => stage.stage_key).map((stage) => stage.stage_key));
+      const knownOrders = new Set(list.map((stage) => Number(stage.stage_order)));
       const added = [];
       for (const [index, tpl] of ordered.entries()) {
-        const key = String(tpl.stage_key || '');
-        if (key && known.has(key)) continue;
-        added.push(await base44.entities.VisualStage.create(stagePayload(tpl, index, existing.id)));
+        const row = stagePayload(tpl, index, existing.id);
+        if (knownKeys.has(row.stage_key) || knownOrders.has(row.stage_order)) continue;
+        added.push(await sr.entities.VisualStage.create(row));
+        if (row.stage_key) knownKeys.add(row.stage_key);
+        knownOrders.add(row.stage_order);
       }
+      const recovered = existing.status === 'pendiente'
+        ? await sr.entities.StageSequence.update(existing.id, { status: 'en_proceso' })
+        : existing;
       return {
-        sequence: existing,
+        sequence: { ...existing, ...recovered },
         stages: [...list, ...added].sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0)),
         reused: true,
         created_stages: added.length,
@@ -166,7 +172,7 @@ async function ensureSequenceWithStages({
 
   const stages = [];
   for (const [index, tpl] of ordered.entries()) {
-    stages.push(await base44.entities.VisualStage.create(stagePayload(tpl, index, sequence.id)));
+    stages.push(await sr.entities.VisualStage.create(stagePayload(tpl, index, sequence.id)));
   }
 
   await sr.entities.StageSequence.update(sequence.id, { status: 'en_proceso' });
@@ -255,23 +261,49 @@ export default async function (req) {
           { status: 400 },
         );
       }
-      if (variant.visual_session_id !== session.id) {
+      if (variant.is_deleted || variant.visual_session_id !== session.id) {
         return Response.json({ error: 'La variante no pertenece a esta sesión' }, { status: 400 });
       }
+      if (variant.status !== 'aprobada') {
+        return Response.json({ error: 'Aprueba la propuesta antes de preparar las etapas' }, { status: 409 });
+      }
 
+      const requestedSource = String(body?.source_image_id || '');
+      if (variant.source_image_id && requestedSource && requestedSource !== variant.source_image_id) {
+        return Response.json({ error: 'La variante pertenece a otra fotografía' }, { status: 400 });
+      }
+      const sourceId = variant.source_image_id || requestedSource || session.active_source_image_id || '';
+      if (sourceId) {
+        const source = await sr.entities.SourceImage.get(sourceId).catch(() => null);
+        if (!source || source.is_deleted || source.visual_session_id !== session.id) {
+          return Response.json({ error: 'La fotografía no pertenece a esta sesión' }, { status: 400 });
+        }
+        if (!variant.source_image_id && variant.source_image_uri && source.file_uri !== variant.source_image_uri) {
+          return Response.json({ error: 'La variante pertenece a otra fotografía' }, { status: 400 });
+        }
+        if (!variant.source_image_id && !variant.source_image_uri) {
+          const rows = await sr.entities.SourceImage.filter({
+            visual_session_id: session.id, is_deleted: { $ne: true },
+          }, { limit: 2 });
+          const available = Array.isArray(rows) ? rows : rows?.items || [];
+          if (available.length !== 1 || available[0].id !== sourceId) {
+            return Response.json({ error: 'La propuesta no tiene una fotografía identificada' }, { status: 409 });
+          }
+        }
+      }
       const sceneRows = await sr.entities.VisualScene
-        .filter({ visual_session_id: session.id }, { sort: '-created_date', limit: 1 })
+        .filter({ visual_session_id: session.id, source_image_id: sourceId }, { sort: '-created_date', limit: 5 })
         .catch(() => []);
-      const scene = (Array.isArray(sceneRows) ? sceneRows : sceneRows?.items || [])[0] || null;
+      const scene = (Array.isArray(sceneRows) ? sceneRows : sceneRows?.items || []).find((row) => !row.is_deleted) || null;
 
       const prepared = await ensureSequenceWithStages({
         base44, sr, user, session, librarySystem, systemKey, ordered, variant,
-        payload: body, scene, reuseExisting: false,
+        payload: { ...body, source_image_id: sourceId }, scene, reuseExisting: true,
       });
 
       return Response.json({
         sequence: prepared.sequence,
-        stages: prepared.stages,
+        stages: user.role === 'admin' ? prepared.stages : prepared.stages.map(publicVisualStage),
         project_id: project?.id || '',
       });
     }
@@ -460,6 +492,9 @@ export default async function (req) {
 
     // ── generar: una etapa ─────────────────────────────────────────────────
     if (action === 'generar') {
+      if (user.role !== 'admin') {
+        return Response.json({ error: 'Usa la confirmación de imágenes en Etapas.' }, { status: 403 });
+      }
       const stageId = body?.stage_id || '';
       if (!stageId) return Response.json({ error: 'Falta la etapa' }, { status: 400 });
 
@@ -467,10 +502,6 @@ export default async function (req) {
         .get(stageId)
         .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
       if (!stage) return Response.json({ error: 'Etapa no encontrada' }, { status: 404 });
-      if (stage.status === 'completado' && stage.image_uri) {
-        return Response.json({ stage, already_done: true });
-      }
-
       const sequence = await sr.entities.StageSequence
         .get(stage.stage_sequence_id)
         .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
@@ -478,6 +509,9 @@ export default async function (req) {
 
       const access = await resolveAccess(base44, user, sequence.visual_session_id);
       if (access.error) return Response.json({ error: access.error }, { status: access.status });
+      if (stage.status === 'completado' && stage.image_uri) {
+        return Response.json({ stage, already_done: true });
+      }
       const { session } = access;
 
       // Política compartida: una etapa constructiva solo se genera si su
@@ -733,14 +767,14 @@ export default async function (req) {
       .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
     if (!sequence) return Response.json({ error: 'Secuencia no encontrada' }, { status: 404 });
 
-    const access = await resolveAccess(base44, user, sequence.visual_session_id);
+    const access = await resolveAccess(base44, user, sequence.visual_session_id, false);
     if (access.error) return Response.json({ error: access.error }, { status: access.status });
 
     const rows = await sr.entities.VisualStage.filter({ stage_sequence_id: sequenceId });
     const stages = (Array.isArray(rows) ? rows : [])
       .sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
 
-    return Response.json({ sequence, stages });
+    return Response.json({ sequence, stages: user.role === 'admin' ? stages : stages.map(publicVisualStage) });
   } catch (error) {
     return Response.json({ error: sanitizeMessage(error?.message || error, 400) }, { status: 500 });
   }

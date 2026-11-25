@@ -14,6 +14,7 @@ import {
 import { validatePlanDocument, RENDERPLAN_CONTRACT_VERSION } from '../../shared/renderEngine/contracts.js';
 import { capabilitiesFor } from '../../shared/renderEngine/capabilities.js';
 import { evaluatePlanExecution, resolveStageDependencies } from '../../shared/visualEngine/generationPolicy.js';
+import { publicRenderExecution } from '../../shared/renderEngine/presentation.js';
 
 // BID Construction Engine — ejecutor de RenderPlan.
 //
@@ -247,17 +248,43 @@ async function revalidateBeforeSend(sr, plan, jobId) {
 }
 
 export default async function (req) {
+  try {
+    const base44 = createClientFromRequest(req);
+    const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
+    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    const body = await req.json().catch(() => ({}));
+    const action = String(body?.action || 'execute');
+    const dataEnv = String(req.headers.get('X-Data-Env') || '').toLowerCase();
+    const environment = dataEnv === 'dev'
+      ? { code: 'test', label: 'TEST', verified: true }
+      : dataEnv === 'prod'
+        ? { code: 'production', label: 'PRODUCCIÓN', verified: true }
+        : { code: 'unknown', label: 'Entorno no verificado', verified: false };
+
+    if (action === 'environment') return Response.json({ environment });
+    if (user.role !== 'admin' && !['execute', 'status'].includes(action)) {
+      return Response.json({ error: 'Herramienta reservada para administración' }, { status: 403 });
+    }
+
+    const response = await executeRenderPlan(base44, user, body, action, environment);
+    if (user.role === 'admin') return response;
+    const payload = await response.json();
+    const retryAfter = response.headers.get('Retry-After');
+    return Response.json(publicRenderExecution(payload), {
+      status: response.status,
+      headers: retryAfter ? { 'Retry-After': retryAfter } : undefined,
+    });
+  } catch {
+    return Response.json({ error: 'No se pudo consultar la generación.' }, { status: 500 });
+  }
+}
+
+async function executeRenderPlan(base44, user, body, action, environment) {
   // Estado del reclamo en curso: si algo falla a mitad de la ejecución (por
   // ejemplo, un límite de consultas) el plan se libera en lugar de quedar
   // colgado en "en cola" sin trabajo, imposible de reanudar.
   let claimState: any = null;
   try {
-    const base44 = createClientFromRequest(req);
-    const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
-    if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
-
-    const body = await req.json().catch(() => ({}));
-    const action = String(body?.action || 'execute');
     const sr = base44.asServiceRole;
 
     // Simulación técnica (sin proveedor ni créditos): solo administradores.
@@ -272,14 +299,6 @@ export default async function (req) {
     if (action === 'quota') {
       // Consultar la cuota NO crea el periodo: si no existe, se informa así.
       const quota = await quotaSnapshot(sr, { create: false });
-      // Entorno real de datos, según la cabecera que envía la plataforma en la
-      // petición. No se deduce del dominio ni de un texto fijo.
-      const dataEnv = String(req.headers.get('X-Data-Env') || '').toLowerCase();
-      const environment = dataEnv === 'dev'
-        ? { code: 'test', label: 'TEST', verified: true }
-        : dataEnv === 'prod'
-          ? { code: 'production', label: 'PRODUCCIÓN', verified: true }
-          : { code: 'unknown', label: 'Entorno no verificado', verified: false };
       return Response.json({ quota, environment });
     }
 
@@ -303,10 +322,14 @@ export default async function (req) {
         ? await sr.entities.AIProcessingJob.get(plan.execution_job_id).catch(() => null)
         : null;
       if (!job) {
-        return Response.json({ plan, status: plan.execution_status, job: null });
+        return Response.json({ plan, status: plan.execution_status, job: null,
+          ...(plan.execution_status === 'completado' ? { image_uri: plan.result_image_uri } : {}),
+        });
       }
       if (!POLL_SAFE_STATES.includes(job.status)) {
-        return Response.json({ plan, status: job.status, job });
+        return Response.json({ plan, status: job.status, job,
+          ...(job.status === 'completado' ? { image_uri: plan.result_image_uri || job.output_uri } : {}),
+        });
       }
 
       // Trabajo simulado: no se consulta al proveedor.
@@ -696,6 +719,29 @@ export default async function (req) {
       return Response.json({ error: 'No se pudo preparar la fotografía base del plan.' }, { status: 400 });
     }
 
+    let designReferenceUrl = '';
+    let designReferenceNote = '';
+    if (route.provider === 'base44_native' && plan.stage_state?.furniture_phase) {
+      const previous = dependencyContext.stages.find((row) =>
+        Number(row.stage_order) === Number(plan.stage_order) - 1
+        && row.status === 'completado' && !row.stale && (row.image_uri || row.image_url));
+      if (previous) {
+        designReferenceUrl = previous.image_uri
+          ? await signVisualFile(base44, previous.image_uri, 900)
+          : /^https?:\/\//i.test(previous.image_url) ? previous.image_url : '';
+        if (designReferenceUrl) designReferenceNote = 'La segunda imagen muestra la fase anterior del mismo mueble. Conserva la forma que ya se construyó.';
+      }
+      if (!designReferenceUrl) {
+        const variantRef = plan.reference_images?.find((item) => ['variant', 'variant_publica'].includes(item.kind));
+        if (variantRef?.reference) {
+          designReferenceUrl = variantRef.kind === 'variant'
+            ? await signVisualFile(base44, variantRef.reference, 900)
+            : /^https?:\/\//i.test(variantRef.reference) ? variantRef.reference : '';
+          if (designReferenceUrl) designReferenceNote = 'La segunda imagen es la propuesta aprobada. Toma de ella la forma del mueble. Representa únicamente los componentes de la fase actual.';
+        }
+      }
+    }
+
     let maskUrl = '';
     if (plan.binary_mask_reference) {
       maskUrl = await signVisualFile(base44, plan.binary_mask_reference, 900);
@@ -829,8 +875,9 @@ export default async function (req) {
         config: engine,
         provider: route.provider,
         request: {
-          prompt: plan.prompt_text || '',
+          prompt: [plan.prompt_text, designReferenceNote].filter(Boolean).join('\n\n'),
           imageUrl,
+          designReferenceUrl,
           maskUrl,
           operation: plan.operation,
           model: plan.model_id || '',
@@ -914,7 +961,6 @@ export default async function (req) {
     // al proveedor se libera el reclamo y la unidad reservada; si pudo llegar,
     // la unidad queda como potencialmente facturada y no se reenvía sola.
     if (claimState) {
-      const base44 = createClientFromRequest(req);
       const sr = base44.asServiceRole;
 
       if (claimState.job_id) {

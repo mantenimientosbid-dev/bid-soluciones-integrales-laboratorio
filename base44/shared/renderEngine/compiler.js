@@ -25,6 +25,27 @@ import { checkCapabilities, requirementsFromPlan } from "./capabilities.js";
 
 export const STAGE_OPERATIONS = ["construct", "finish", "repair", "remove"];
 
+const FURNITURE_PHASES = [
+  { phase: "bastidor", installed: ["bastidor"], visible: ["bastidor"], hidden: [] },
+  { phase: "paneles", installed: ["bastidor", "paneles"], visible: ["paneles"], hidden: ["bastidor"] },
+  { phase: "juntas", installed: ["bastidor", "paneles", "juntas"], visible: ["paneles", "juntas"], hidden: ["bastidor"] },
+  { phase: "acabado", installed: ["bastidor", "paneles", "juntas", "acabado"], visible: ["acabado"], hidden: ["bastidor", "paneles", "juntas"] },
+];
+const FURNITURE_STAGE_NAMES = [
+  /(?:estructura|bastidor|armado)/,
+  /(?:panel|forro|placa|revestimiento|forrad)/,
+  /(?:junta|pasta|resane|encintado)/,
+  /(?:acabado|pintura|terminacion)/,
+];
+
+function isFurnitureSequence(stages) {
+  if (stages.length !== FURNITURE_PHASES.length) return false;
+  return [...stages].sort((a, b) => Number(a.stage_order) - Number(b.stage_order)).every((stage, index) => {
+    const label = `${stage.stage_key || ""} ${stage.stage_name || ""}`.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+    return Number(stage.stage_order) === index + 1 && FURNITURE_STAGE_NAMES[index].test(label);
+  });
+}
+
 function asArray(value) {
   if (Array.isArray(value)) return value;
   if (value && Array.isArray(value.items)) return value.items;
@@ -248,12 +269,25 @@ export function compileRenderPlan(ctx = {}) {
 
   const snapshots = resolveStageStates(asArray(elements), stateStages);
   const stageOrder = Number(stage.stage_order) || 0;
+  const cabinet = asArray(elements).filter((item) => item.typology_key === "mueble_tablaroca"
+    && !item.is_deleted && item.status !== "archivado");
+  const furniturePhase = cabinet.length && isFurnitureSequence(stateStages)
+    ? FURNITURE_PHASES[stageOrder - 1]
+    : null;
+  if (cabinet.length && /(?:^|_)(muro|barda|plafon)(?:_|$)/i.test(system?.system_key || sequence?.system_key || "")) {
+    errors.push({ code: "sistema_incompatible_mueble", message: "El proceso de este mueble requiere un sistema compatible con mobiliario." });
+    return { ok: false, errors, warnings, plan: null };
+  }
   const snapshot = snapshots.find((s) => Number(s.stage_order) === stageOrder)
     || snapshots.find((s) => String(s.stage_key) === String(stage.stage_key))
     || null;
 
   if (!snapshot) {
     errors.push({ code: "estado_no_calculable", message: `No se pudo calcular el estado constructivo de la etapa ${stageOrder}.` });
+    return { ok: false, errors, warnings, plan: null };
+  }
+  if (furniturePhase && cabinet.some((part) => !snapshot.present.some((item) => item.id === part.id))) {
+    errors.push({ code: "mueble_fuera_de_fase", message: "El mueble debe permanecer instalado desde la fase de bastidor." });
     return { ok: false, errors, warnings, plan: null };
   }
 
@@ -359,6 +393,11 @@ export function compileRenderPlan(ctx = {}) {
       appearing: snapshot.appearing || [],
       closing: snapshot.closing || [],
       retired: snapshot.retired || [],
+      ...(furniturePhase ? { furniture_phase: {
+        ...furniturePhase,
+        element_ids: cabinet.map((item) => item.id),
+        reference_variant_id: referenceVariant?.id || "",
+      } } : {}),
     },
     visible_elements: visibleElements,
     physically_installed_elements: installedElements,

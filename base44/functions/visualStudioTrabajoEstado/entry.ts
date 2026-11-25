@@ -55,9 +55,10 @@ export default async function (req) {
       responsible_email: obra?.responsible_email || '',
     }, { write: true });
     if (!allowed) return Response.json({ error: 'Forbidden' }, { status: 403 });
+    const admin = user.role === 'admin';
 
     if (['completado', 'error', 'cancelado'].includes(job.status)) {
-      return Response.json({ job_id: job.id, status: job.status, job });
+      return Response.json({ job_id: job.id, status: job.status, ...(admin ? { job } : {}) });
     }
 
     const engine = await loadEngineConfig(base44);
@@ -65,9 +66,9 @@ export default async function (req) {
     if (action === 'cancel') {
       const outcome = await cancelJob({ config: engine, job });
       if (outcome.status === 'failed') {
-        return Response.json({ error: outcome.error || 'No se pudo cancelar el trabajo' }, { status: 409 });
+        return Response.json({ error: (admin && outcome.error) || 'No se pudo cancelar el trabajo' }, { status: 409 });
       }
-      await base44.entities.AIProcessingJob.update(job.id, {
+      await sr.entities.AIProcessingJob.update(job.id, {
         status: 'cancelado',
         finished_at: new Date().toISOString(),
       });
@@ -88,7 +89,7 @@ export default async function (req) {
       const attempts = (Number(job.attempts) || 1) + 1;
       if (attempts > MAX_POLL_ATTEMPTS) {
         const message = 'No se pudo confirmar el estado del trabajo con el proveedor después de varios intentos.';
-        await base44.entities.AIProcessingJob.update(job.id, {
+        await sr.entities.AIProcessingJob.update(job.id, {
           status: 'error',
           error_message: message,
           attempts,
@@ -96,25 +97,25 @@ export default async function (req) {
         });
         // Estado remoto desconocido: puede estar facturándose. No se libera.
         await markUnknownBilling(sr, usageEventId, { message }).catch(() => null);
-        return Response.json({ job_id: job.id, status: 'error', error: message });
+        return Response.json({ job_id: job.id, status: 'error', error: admin ? message : 'No se pudo confirmar la visualización.' });
       }
-      await base44.entities.AIProcessingJob.update(job.id, { attempts });
+      await sr.entities.AIProcessingJob.update(job.id, { attempts });
       return Response.json({ job_id: job.id, status: 'procesando', attempts });
     }
 
     if (outcome.status === 'failed') {
       const message = sanitizeMessage(outcome.error || 'El motor reportó un fallo', 900);
-      await base44.entities.AIProcessingJob.update(job.id, {
+      await sr.entities.AIProcessingJob.update(job.id, {
         status: 'error',
         error_message: message,
         finished_at: new Date().toISOString(),
       });
       await markFailed(sr, usageEventId, { message, billable: true }).catch(() => null);
-      return Response.json({ job_id: job.id, status: 'error', error: message });
+      return Response.json({ job_id: job.id, status: 'error', error: admin ? message : 'No se pudo generar la visualización.' });
     }
 
     if (outcome.status === 'cancelled') {
-      await base44.entities.AIProcessingJob.update(job.id, {
+      await sr.entities.AIProcessingJob.update(job.id, {
         status: 'cancelado',
         finished_at: new Date().toISOString(),
       });
@@ -143,7 +144,7 @@ export default async function (req) {
 
     const cost = outcome.cost || {};
     const gpuSeconds = Number(outcome.gpu_seconds);
-    await base44.entities.AIProcessingJob.update(job.id, {
+    await sr.entities.AIProcessingJob.update(job.id, {
       status: 'completado',
       visual_variant_id: variant.id,
       output_uri: imageUri,
@@ -167,7 +168,7 @@ export default async function (req) {
       model: outcome.model || job.model || '',
     }).catch(() => null);
 
-    return Response.json({ job_id: job.id, status: 'completado', variant });
+    return Response.json({ job_id: job.id, status: 'completado', ...(admin ? { variant } : { variant_id: variant.id }) });
   } catch (error) {
     return Response.json({ error: sanitizeMessage(error?.message || error, 400) }, { status: 500 });
   }

@@ -132,6 +132,7 @@ export function buildPlanDocument(input = {}) {
       appearing: Array.isArray(stageState.appearing) ? stageState.appearing.map(String) : [],
       closing: Array.isArray(stageState.closing) ? stageState.closing.map(String) : [],
       retired: Array.isArray(stageState.retired) ? stageState.retired.map(String) : [],
+      ...(stageState.furniture_phase ? { furniture_phase: stageState.furniture_phase } : {}),
     },
     visible_elements: elementList(input.visible_elements),
     physically_installed_elements: elementList(input.physically_installed_elements),

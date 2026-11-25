@@ -19,15 +19,21 @@ const Row = ({ label, children }) => (
 
 export default function VisualStudioDiagnostico() {
   const [selectedId, setSelectedId] = useState("");
+  const { data: user, isPending: checkingAccess } = useQuery({
+    queryKey: ["visual-diagnostics-user"],
+    queryFn: () => base44.auth.me(),
+  });
+  const canDiagnose = user?.role === "admin";
 
   const { data: jobs = [] } = useQuery({
     queryKey: ["diagnostico-remove"],
     queryFn: () => base44.entities.AIProcessingJob
       .filter({ operation: "remove" }, { sort: "-created_date", limit: 10 })
       .then((r) => (Array.isArray(r) ? r : r?.items || [])),
+    enabled: canDiagnose,
   });
 
-  const job = jobs.find((j) => j.id === selectedId) || jobs[0] || null;
+  const job = canDiagnose ? jobs.find((j) => j.id === selectedId) || jobs[0] || null : null;
 
   const { data: session } = useQuery({
     queryKey: ["diagnostico-session", job?.visual_session_id],
@@ -50,6 +56,9 @@ export default function VisualStudioDiagnostico() {
     renderUrl: pickFile(map, "variant", job?.visual_variant_id),
     maskUrl: pickFile(map, "variant_mask", job?.visual_variant_id),
   };
+
+  if (checkingAccess) return <p role="status" className="p-6 text-sm">Verificando acceso…</p>;
+  if (!canDiagnose) return <p role="alert" className="p-6 text-sm">Diagnóstico reservado para administración.</p>;
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6">

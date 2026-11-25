@@ -8,9 +8,9 @@ import { AlertTriangle, Database } from "lucide-react";
 // petición (X-Data-Env). Nunca se deduce del dominio ni de un texto fijo.
 export function useDataEnvironment() {
   const { data } = useQuery({
-    queryKey: ["usage-quota"],
+    queryKey: ["visual-data-environment"],
     queryFn: async () => {
-      const res = await base44.functions.invoke("renderPlanExecute", { action: "quota" });
+      const res = await base44.functions.invoke("renderPlanExecute", { action: "environment" });
       return res?.data ?? res;
     },
     staleTime: 15000,
@@ -35,7 +35,7 @@ export default function EnvironmentBadge({ className = "", environment }) {
       style={{ color: style.color, backgroundColor: style.bg, borderColor: style.border }}
       title={env.verified
         ? "Entorno de datos informado por el backend"
-        : "El backend no pudo confirmar el entorno: la cuota no está confirmada"}
+        : "El backend no pudo confirmar el entorno"}
     >
       <Icon className="w-3 h-3" />
       {env.label}

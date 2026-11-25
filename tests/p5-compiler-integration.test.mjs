@@ -129,3 +129,53 @@ test("P5 integración: elemento heredado sin tipología no adquiere configuraci�
   assert.equal(Object.hasOwn(result.plan.geometry.elements[0], "configuration"), false);
   assert.doesNotMatch(result.plan.prompt_text, /Es mobiliario funcional/);
 });
+
+test("el mueble de tablaroca conserva el bastidor debajo de los paneles y difiere el acabado", () => {
+  const cabinet = configuredElement({
+    id: "mueble-tv", typology_key: "mueble_tablaroca",
+    measurements: [measure("ancho", 1.7), measure("alto", 1.29), measure("profundidad", .30)],
+    meta: { entrepanos: 2, acabado: "pintura negra mate" },
+  });
+  const sequenceStages = ["estructura", "paneles", "juntas", "acabado"].map((key, i) => ({
+    id: `stage-${i + 1}`, stage_key: key, stage_name: key, stage_order: i + 1, operation: i === 3 ? "finish" : "construct",
+  }));
+  const compiled = sequenceStages.map((stage) => {
+    const input = context([cabinet], stage);
+    return compileRenderPlan({
+      ...input, stages: sequenceStages, systemStages: sequenceStages,
+      instructions: "Mueble para TV con pintura negra mate",
+      materials: [{ name: "Tablaroca", finish: "pintura negra mate" }],
+      sequence: { ...input.sequence, stages_total: 4 },
+      referenceVariant: { id: "approved-cabinet", source_image_id: "image-fixture", image_uri: "private/cabinet.png" },
+    });
+  });
+  for (const output of compiled) {
+    assert.equal(output.ok, true, JSON.stringify(output.errors));
+    assert.equal(output.plan.source_image_id, "image-fixture");
+    assert.equal(output.plan.reference_images[0].id, "approved-cabinet");
+    assert.equal(output.plan.geometry.elements[0].configuration.measures.find((item) => item.key === "alto").value, 1.29);
+  }
+  const [frame, panels, joints, finish] = compiled.map(({ plan }) => plan);
+  assert.deepEqual(frame.stage_state.furniture_phase.visible, ["bastidor"]);
+  assert.deepEqual(panels.stage_state.furniture_phase.hidden, ["bastidor"]);
+  assert.deepEqual(panels.stage_state.furniture_phase.installed, ["bastidor", "paneles"]);
+  assert.deepEqual(joints.stage_state.furniture_phase.visible, ["paneles", "juntas"]);
+  assert.match(panels.prompt_text, /mismo bastidor/);
+  assert.doesNotMatch(panels.prompt_text, /pintura negra mate/);
+  assert.match(finish.prompt_text, /pintura negra mate/);
+
+  const alternate = sequenceStages.map((stage, index) =>
+    index ? stage : { ...stage, stage_key: "preparacion", stage_name: "Preparación" });
+  const alternateInput = context([cabinet], alternate[0]);
+  const alternatePlan = compileRenderPlan({ ...alternateInput, stages: alternate, systemStages: alternate });
+  assert.equal(alternatePlan.ok, true, JSON.stringify(alternatePlan.errors));
+  assert.equal(Object.hasOwn(alternatePlan.plan.stage_state, "furniture_phase"), false);
+
+  const wrong = context([cabinet], sequenceStages[0]);
+  const mismatch = compileRenderPlan({
+    ...wrong, stages: sequenceStages, systemStages: sequenceStages,
+    sequence: { ...wrong.sequence, system_key: "muro_tablaroca" },
+  });
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.errors[0].code, "sistema_incompatible_mueble");
+});
