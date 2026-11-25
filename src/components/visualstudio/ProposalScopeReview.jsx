@@ -1,6 +1,12 @@
 import React from "react";
+import { objectGuideGeometry } from "@/lib/visualObjectPlacement";
 
-export default function ProposalScopeReview({ url, regions }) {
+const GUIDE_FILL = { top: "#e1f3f5", side: "#75949f", front: "#b4c9cc", opening: "#123d4a", reveal: "#537981" };
+const BAR_DIMENSIONS = [["width_m", "Largo"], ["depth_m", "Fondo"], ["height_m", "Alto"]];
+const METERS = new Intl.NumberFormat("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+const svgPoints = (points) => points.map(({ x, y }) => `${x},${y}`).join(" ");
+
+export default function ProposalScopeReview({ url, regions, getRegionStorage, barra }) {
   if (!url || !regions.length) return null;
   const targets = regions.filter((region) => region.type !== "conservar");
   return (
@@ -14,12 +20,18 @@ export default function ProposalScopeReview({ url, regions }) {
             if (!a) return null;
             const color = region.type === "conservar" ? "#16a34a" : "#075985";
             const style = { fill: color, fillOpacity: .28, stroke: color, strokeWidth: 2, vectorEffect: "non-scaling-stroke" };
-            const path = points.map(({ x, y }) => `${x},${y}`).join(" ");
+            const path = svgPoints(points);
+            const guide = objectGuideGeometry(region, getRegionStorage?.(region));
             return <g key={region.localKey || region.id || index}>
               {region.shape === "rect" && b
                 ? <rect x={Math.min(a.x, b.x)} y={Math.min(a.y, b.y)} width={Math.abs(a.x - b.x)} height={Math.abs(a.y - b.y)} {...style} />
                 : region.shape === "polygon" ? <polygon points={path} {...style} />
                   : <polyline points={path} {...style} strokeWidth={8} fill="none" strokeLinecap="round" />}
+              {guide?.faces.map((face, faceIndex) => <polygon key={faceIndex} points={svgPoints(face.points)}
+                fill={GUIDE_FILL[face.tone] || GUIDE_FILL.front} fillOpacity=".78" stroke="#013144"
+                strokeWidth="1" vectorEffect="non-scaling-stroke" />)}
+              {guide?.lines.map((line, lineIndex) => <polyline key={lineIndex} points={svgPoints(line)}
+                fill="none" stroke="#013144" strokeWidth="1.25" vectorEffect="non-scaling-stroke" />)}
               {region.type !== "conservar" && <text
                 x={Math.min(...points.map(({ x }) => x)) + .016}
                 y={Math.min(.97, Math.min(...points.map(({ y }) => y)) + .065)}
@@ -33,6 +45,13 @@ export default function ProposalScopeReview({ url, regions }) {
         {targets.length === 1 ? "1 zona de intervención" : `${targets.length} zonas de intervención`}
         {targets.length !== regions.length && " · las zonas verdes se conservan"}
       </figcaption>
+      {barra && <dl className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
+        <div className="w-full"><dt className="inline font-semibold">Almacenamiento</dt><dd className="ml-2 inline">{barra.storageLabel}</dd></div>
+        {BAR_DIMENSIONS.map(([key, label]) => Number(barra.measurements?.[key]) > 0 && (
+          <div key={key}><dt className="inline font-semibold">{label}</dt>
+            <dd className="ml-1 inline">{METERS.format(barra.measurements[key])} m</dd></div>
+        ))}
+      </dl>}
     </figure>
   );
 }

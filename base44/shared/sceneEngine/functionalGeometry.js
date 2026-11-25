@@ -12,6 +12,8 @@
 // - La fotografía nunca recibe escala física verificada: las dimensiones son
 //   declaradas y así se registran.
 
+import { barraMeasure, barraMeasureInMeters, resolveBarraStorage } from '../visualBarra.js';
+
 export const CONFIG_CONTRACT_VERSION = 'bid.config.v1';
 
 const CLASS_BY_TYPOLOGY = {
@@ -73,6 +75,8 @@ const DISTRIBUTION_BY_CLASS = {
   generico: ['descripcion_trabajo'],
 };
 
+const BARRA_FUNCTIONAL = { width_m: 'width_m', depth_m: 'depth_m', counter_height_m: 'height_m' };
+
 export function geometryClassFor(typologyKey) {
   const key = String(typologyKey || '').trim();
   return CLASS_BY_TYPOLOGY[key] || 'generico';
@@ -97,16 +101,16 @@ export function buildFunctionalGeometry({ typologyKey = '', measurements = [], t
 
   const functional = {};
   const trace = [];
-  const functionalFields = typologyKey === 'mueble_tablaroca'
+  const functionalFields = typologyKey === 'barra' ? BARRA_FUNCTIONAL : typologyKey === 'mueble_tablaroca'
     ? { ...FUNCTIONAL_BY_CLASS.mueble, composition_height_m: 'alto' }
     : FUNCTIONAL_BY_CLASS[className] || {};
   Object.entries(functionalFields).forEach(([slot, measureKey]) => {
-    const measure = byKey.get(measureKey);
+    const measure = typologyKey === 'barra' ? barraMeasure(byKey, measureKey) : byKey.get(measureKey);
     if (!measure || !Number.isFinite(Number(measure.value))) return;
-    functional[slot] = Number(measure.value);
+    functional[slot] = typologyKey === 'barra' ? barraMeasureInMeters(measure) : Number(measure.value);
     trace.push({
       slot,
-      key: measureKey,
+      key: typologyKey === 'barra' ? measure.key : measureKey,
       value: Number(measure.value),
       unit: String(measure.unit || ''),
       source: String(measure.source || 'declarada'),
@@ -120,6 +124,7 @@ export function buildFunctionalGeometry({ typologyKey = '', measurements = [], t
       distribution[key] = meta[key];
     }
   });
+  if (typologyKey === 'barra') distribution.almacenamiento = resolveBarraStorage(meta.almacenamiento);
 
   const system = meta.system && typeof meta.system === 'object' ? meta.system : null;
 

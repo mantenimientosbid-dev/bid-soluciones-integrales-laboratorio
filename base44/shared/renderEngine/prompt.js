@@ -7,6 +7,9 @@
 // No se inventan geometrías, cantidades ni dimensiones: si el plan no las tiene,
 // la sección lo dice y no rellena el hueco.
 
+import { describeContour } from "../visualStudioPrompt.js";
+import { describeBarraStorage, formatBarraMeasures, resolveBarraStorage } from "../visualBarra.js";
+
 const OPERATION_GOALS = {
   remove: "Retirar de la imagen lo marcado y reconstruir el fondo de forma coherente.",
   finish: "Aplicar los acabados indicados sobre lo ya construido, conservando el resto de la fotografía.",
@@ -78,17 +81,21 @@ export function buildRenderPrompt(plan = {}) {
   const order = Number(plan.stage_order) || 0;
   const furniturePhase = plan.stage_state?.furniture_phase?.phase;
   const furnitureInProgress = furniturePhase && furniturePhase !== "acabado";
+  const selectedObject = plan.geometry?.selected_object;
+  const isBarra = selectedObject?.typology_key === "barra";
 
   const visible = plan.visible_elements || [];
   const concealed = plan.concealed_elements || [];
   const removed = plan.removed_elements || [];
   const installed = plan.physically_installed_elements || [];
+  const barOutOfView = isBarra && selectedObject.id && !visible.some(({ id }) => id === selectedObject.id);
 
   const sections = {
     s1_escena: [
       `Fotografía real de ${zone}.`,
       constraints.project_title ? `Proyecto: ${constraints.project_title}.` : "",
-      constraints.instructions && !furnitureInProgress ? `Intención declarada por el usuario: ${constraints.instructions}.` : "",
+      constraints.instructions && !furnitureInProgress && !barOutOfView
+        ? `Intención declarada por el usuario: ${constraints.instructions}.` : "",
     ].filter(Boolean).join(" "),
 
     s2_objetivo: [
@@ -98,20 +105,33 @@ export function buildRenderPrompt(plan = {}) {
 
     s3_aparecen: visible.length
       ? `Deben verse: ${listText(visible, "")}.`
+      : selectedObject?.guide_region_id
+        ? `Representa el avance de ${selectedObject.label || "la guía aprobada"} dentro de su contorno.`
       : "No hay elementos constructivos visibles en esta etapa: la zona se mantiene tal como está.",
 
     s4_no_aparecen: [
       concealed.length ? `Ya instalados pero ocultos en esta etapa (no dibujarlos): ${listText(concealed, "")}.` : "",
       removed.length ? `Retirados en esta etapa (no deben aparecer): ${listText(removed, "")}.` : "",
       installed.length && !visible.length ? `Instalados fuera de la vista en esta etapa: ${listText(installed, "")}.` : "",
+      barOutOfView ? "La barra aprobada no debe aparecer en esta etapa." : "",
     ].filter(Boolean).join(" ") || "Sin elementos excluidos declarados.",
 
-    s5_materiales: [
+    s5_materiales: barOutOfView ? "" : [
       !furnitureInProgress ? `Materiales: ${materialText(plan.material_configuration)}.` : "",
-      `Medidas declaradas: ${measurementText(constraints.measurements)}.`,
+      `Medidas declaradas: ${isBarra ? formatBarraMeasures(constraints.measurements) || "sin medidas declaradas" : measurementText(constraints.measurements)}.`,
     ].filter(Boolean).join(" "),
 
-    s5b_configuracion: configurationText(plan.geometry?.elements || [], furnitureInProgress),
+    s5b_configuracion: [
+      configurationText(plan.geometry?.elements || [], furnitureInProgress),
+      selectedObject?.geometry?.points?.length
+        ? `Contorno aprobado de ${selectedObject.label || selectedObject.typology_key}: ${describeContour(selectedObject.geometry)} en coordenadas de la fotografía.`
+        : "",
+      isBarra && !barOutOfView && plan.operation !== "remove"
+        ? describeBarraStorage(resolveBarraStorage(
+          selectedObject.configuration?.distribution?.almacenamiento, constraints.instructions,
+        ), order < total)
+        : "",
+    ].filter(Boolean).join(" "),
 
     s6_etapa: [
       plan.stage_name ? `Se representa únicamente el estado de la etapa "${plan.stage_name}".` : "",

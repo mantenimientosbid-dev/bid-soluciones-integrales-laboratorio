@@ -17,13 +17,17 @@ export default function InterventionPanel({
   measurements, setMeasurements, preserve, setPreserve, configured, modeIsRegistered, onEditWork,
   onBidai, bidaiLoading, bidaiHints = [], bidaiSummary, bidaiSuggestions, onApplySuggestions, onSave, saving,
   error, hasRegions, typologyLabel, showPropertiesAction = true,
+  storageLabel,
 }) {
+  const labels = configured?.typology === "barra"
+    ? [["width_m", "Largo"], ["depth_m", "Fondo"], ["height_m", "Alto"]]
+    : measureFields;
   const toggleMaterial = (material) => setMaterials((previous) => (
     previous.some((item) => item.name === material.name)
       ? previous.filter((item) => item.name !== material.name)
       : [...previous, material]
   ));
-  const registeredMeasures = measureFields.flatMap(([key, label]) => (
+  const registeredMeasures = labels.flatMap(([key, label]) => (
     measurements[key] ? [`${label}: ${measureformat.format(measurements[key])} m`] : []
   ));
   const suggestions = [
@@ -71,6 +75,7 @@ export default function InterventionPanel({
               {!!registeredMeasures.length && <div><dt className="font-semibold text-slate-800">Medidas declaradas</dt><dd className="text-slate-600">{registeredMeasures.join(" · ")}</dd></div>}
               {configured.material && <div><dt className="font-semibold text-slate-800">Material</dt><dd className="text-slate-600">{configured.material}</dd></div>}
               {configured.finish && <div><dt className="font-semibold text-slate-800">Acabado</dt><dd className="text-slate-600">{configured.finish}</dd></div>}
+              {storageLabel && <div><dt className="font-semibold text-slate-800">Almacenamiento</dt><dd className="text-slate-600">{storageLabel}</dd></div>}
               {configured.systemLabel && <div><dt className="font-semibold text-slate-800">Sistema</dt><dd className="text-slate-600">{configured.systemLabel}</dd></div>}
               {configured.frame && <div><dt className="font-semibold text-slate-800">Puerta y marco</dt><dd className="text-slate-600">{configured.frame === "retirar" ? "Retiro previsto" : "Hueco libre"}</dd></div>}
               {configured.jointTreatment && <div><dt className="font-semibold text-slate-800">Juntas</dt><dd className="text-slate-600">{configured.jointTreatment}</dd></div>}

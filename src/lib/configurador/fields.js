@@ -197,8 +197,22 @@ export const CONFIGURATOR_FIELDS = [
   },
 
   // ── Barra ───────────────────────────────────────────────────────────────
-  { key: "longitud", label: "Longitud", type: FIELD_TYPES.MEDIDA, unit: "m", required: true, typologies: ["barra"] },
-  { key: "altura_barra", label: "Altura de barra", type: FIELD_TYPES.MEDIDA, unit: "m", required: true, typologies: ["barra"], help: "Del piso al plano de la barra." },
+  { key: "longitud", label: "Largo", type: FIELD_TYPES.MEDIDA, unit: "m", required: true, typologies: ["barra"] },
+  { key: "profundidad", label: "Fondo", type: FIELD_TYPES.MEDIDA, unit: "m", required: false, typologies: ["barra"], help: "Desde el frente hasta la parte posterior." },
+  { key: "altura_barra", label: "Alto", type: FIELD_TYPES.MEDIDA, unit: "m", required: true, typologies: ["barra"], help: "Del piso a la cubierta." },
+  {
+    key: "almacenamiento",
+    label: "Almacenamiento",
+    type: FIELD_TYPES.OPCION,
+    required: false,
+    typologies: ["barra"],
+    placeholder: "Abierto si no indicas otro tipo",
+    options: [
+      { value: "abierto", label: "Abierto" },
+      { value: "puertas", label: "Con puertas" },
+      { value: "cajones", label: "Con cajones" },
+    ],
+  },
   { key: "vuelo", label: "Vuelo", type: FIELD_TYPES.MEDIDA, unit: "m", required: false, typologies: ["barra"] },
   {
     key: "soporte",

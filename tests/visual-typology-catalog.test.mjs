@@ -43,3 +43,19 @@ test("los bocetos reconocibles comparten coordenadas con el lienzo y tienen una 
     assert.ok(lines.flat(2).every((coordinate) => Number.isFinite(coordinate) && coordinate >= 0 && coordinate <= 1));
   }
 });
+
+test("la barra tiene cubierta y acceso abierto, con puertas y cajones solamente al indicarlos", () => {
+  const guide = getObjectGuide("barra_tablaroca");
+  const open = getObjectGuide("barra_tablaroca", "abierto");
+  const doors = getObjectGuide("barra_tablaroca", "puertas");
+  const drawers = getObjectGuide("barra_tablaroca", "cajones");
+
+  assert.equal(guide.category, "barras");
+  assert.ok(guide.faces.some(({ tone }) => tone === "top"));
+  assert.ok(guide.faces.some(({ tone }) => tone === "side"));
+  assert.ok(guide.faces.some(({ tone }) => tone === "opening"));
+  assert.deepEqual(open, guide);
+  assert.ok(!doors.faces.some(({ tone }) => tone === "opening"));
+  assert.ok(!drawers.faces.some(({ tone }) => tone === "opening"));
+  assert.notDeepEqual(doors.faces, drawers.faces);
+});

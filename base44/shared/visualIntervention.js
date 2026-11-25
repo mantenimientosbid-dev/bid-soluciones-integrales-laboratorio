@@ -1,4 +1,5 @@
 import { geometryClassFor } from "./sceneEngine/functionalGeometry.js";
+import { BARRA_MEASURE_KEYS, barraMeasure, barraMeasureInMeters } from "./visualBarra.js";
 
 const VISUAL_DIMENSIONS = {
   width_m: ["longitud", "ancho_total", "ancho", "width_m"],
@@ -36,10 +37,12 @@ export function getInterventionElement(elements, regions, selectedIndex) {
 
 export function summarizeIntervention(element) {
   const meta = element?.technical_meta || {};
+  const typology = clean(element?.typology_key);
   return {
     elementId: clean(element?.id),
     label: clean(element?.label),
-    typology: clean(element?.typology_key),
+    typology,
+    ...(typology === "barra" ? { storage: clean(meta.almacenamiento) } : {}),
     kind: clean(meta.intervention_kind),
     operation: OPERATIONS.includes(meta.intervention_type) ? meta.intervention_type
       : meta.intervention_kind === "cerrar_vano" ? "construccion" : "",
@@ -60,6 +63,12 @@ export function summarizeIntervention(element) {
 
 export function visualMeasures(measurements, typology) {
   const registered = new Map(list(measurements).map((measure) => [measure.key, measure]));
+  if (typology === "barra") {
+    return Object.fromEntries(Object.keys(BARRA_MEASURE_KEYS).flatMap((key) => {
+      const measure = barraMeasure(registered, key);
+      return measure ? [[key, barraMeasureInMeters(measure)]] : [];
+    }));
+  }
   const dimensions = typology === "mueble_tablaroca"
     ? { width_m: ["ancho", "ancho_total"], height_m: ["alto", "altura_total"], depth_m: ["profundidad"] }
     : DIMENSIONS_BY_CLASS[geometryClassFor(typology)] || VISUAL_DIMENSIONS;
@@ -108,7 +117,7 @@ export function missingVisualInputs(codes, { hasRegion, description }) {
   return hints;
 }
 
-export function hasVisualMeasureConflict(instructions, stored) {
+export function hasVisualMeasureConflict(instructions, stored, typology) {
   const dimensionRun = /(\d+(?:[.,]\d+)?)\s*(mm|cm|m)?\s*[×x]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|m)?(?:\s*[×x]\s*(\d+(?:[.,]\d+)?)\s*(mm|cm|m)?)?/i;
   const match = instructions.match(dimensionRun);
   if (!match) return false;
@@ -116,7 +125,8 @@ export function hasVisualMeasureConflict(instructions, stored) {
   const lastUnit = groups.at(-1)[1]?.toLowerCase();
   if (!groups.every(([, unit]) => unit) && !lastUnit && !groups.every(([value]) => /[.,]/.test(value))) return false;
   return groups.some(([value, unit], index) => {
-    const registered = stored[Object.keys(VISUAL_DIMENSIONS)[index]];
+    const dimensions = typology === "barra" ? Object.keys(BARRA_MEASURE_KEYS) : Object.keys(VISUAL_DIMENSIONS);
+    const registered = stored[dimensions[index]];
     return registered && Math.abs(registered - Number(value.replace(",", ".")) / MEASURE_DIVISOR[unit?.toLowerCase() || lastUnit || "m"]) > 0.00001;
   });
 }

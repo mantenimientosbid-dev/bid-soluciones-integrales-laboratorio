@@ -71,66 +71,141 @@ export function editableRegionAtPoint(regions, point) {
   return -1;
 }
 
-export const OBJECT_PREFIX="Elemento · ";
-export const objectTypologyFromRegion=r=>String(r?.label||"").startsWith(OBJECT_PREFIX) ? String(r.label).slice(OBJECT_PREFIX.length) : "";
-export function isObjectRegion(r){
- return r?.type==="construccion"&&r.shape==="polygon"&&r.points?.length===4
- && !!objectTypologyFromRegion(r)
- && r.points.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
+export const OBJECT_PREFIX = "Elemento · ";
+export const objectTypologyFromRegion = (region) => String(region?.label || "").startsWith(OBJECT_PREFIX)
+  ? String(region.label).slice(OBJECT_PREFIX.length) : "";
+
+export function isObjectRegion(region) {
+  return region?.type === "construccion" && isEditablePolygon(region) && region.points.length === 4
+    && !!objectTypologyFromRegion(region);
 }
-export function makeObjectRegion(key){
- if(!key||!/^[-a-zA-Z0-9_]{1,80}$/.test(key)) throw Error("Selecciona una tipología válida.");
- const { width, height } = getObjectGuide(key);
- const left = round((1 - width) / 2);
- const right = round((1 + width) / 2);
- const top = round((1 - height) / 2);
- const bottom = round((1 + height) / 2);
- return {type:"construccion",shape:"polygon",label:OBJECT_PREFIX+key,points:[
- {x:left,y:top},{x:right,y:top},{x:right,y:bottom},{x:left,y:bottom}]};
+
+const PLACEMENT_CENTERS = [
+  [0.5, 0.5], [0.60, 0.64], [0.4, 0.36], [0.64, 0.4], [0.36, 0.6],
+  [0.73, 0.71], [0.27, 0.29], [0.29, 0.73], [0.71, 0.27],
+];
+
+export function makeObjectRegion(key, regions = []) {
+  if (!key || !/^[-a-zA-Z0-9_]{1,80}$/.test(key)) throw Error("Selecciona una tipología válida.");
+  const { width, height } = getObjectGuide(key);
+  const existingCenters = regions.filter(isObjectRegion).map(objectCenter);
+  const [x, y] = PLACEMENT_CENTERS.find(([x, y]) => (
+    existingCenters.every((center) => Math.hypot(x - center.x, y - center.y) >= 0.12)
+  )) || PLACEMENT_CENTERS[0];
+  const left = round(x - width / 2);
+  const right = round(x + width / 2);
+  const top = round(y - height / 2);
+  const bottom = round(y + height / 2);
+  return {
+    type: "construccion", shape: "polygon", label: OBJECT_PREFIX + key,
+    points: [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }],
+  };
 }
-export function objectCenter(r){
- return {x:r.points.reduce((s,p)=>s+p.x,0)/4,y:r.points.reduce((s,p)=>s+p.y,0)/4};
+
+export function objectCenter(region) {
+  return {
+    x: region.points.reduce((sum, point) => sum + point.x, 0) / 4,
+    y: region.points.reduce((sum, point) => sum + point.y, 0) / 4,
+  };
 }
-export function moveObjectRegion(r,dx,dy){
- return isObjectRegion(r) ? moveRegion(r,dx,dy) : r;
+
+export function moveObjectRegion(region, dx, dy) {
+  return isObjectRegion(region) ? moveRegion(region, dx, dy) : region;
 }
-export function transformObjectRegion(r,{scaleX=1,scaleY=1,degrees=0}={}){
- if(!isObjectRegion(r))return r;
- const c=objectCenter(r),a=(Number(degrees)||0)*Math.PI/180;
- const sx=clamp(Number(scaleX)||1,.2,4),sy=clamp(Number(scaleY)||1,.2,4);
- const vectors=r.points.map(p=>{const x=(p.x-c.x)*sx,y=(p.y-c.y)*sy;return{x:x*Math.cos(a)-y*Math.sin(a),y:x*Math.sin(a)+y*Math.cos(a)}});
- const mx=Math.max(.00001,...vectors.map(p=>Math.abs(p.x))),my=Math.max(.00001,...vectors.map(p=>Math.abs(p.y)));
- const fit=Math.min(1,c.x/mx,(1-c.x)/mx,c.y/my,(1-c.y)/my);
- return {...r,points:vectors.map(p=>({x:round(clamp(c.x+p.x*fit,0,1)),y:round(clamp(c.y+p.y*fit,0,1))}))};
+
+export function transformObjectRegion(region, { scaleX = 1, scaleY = 1, degrees = 0, aspectRatio = 1 } = {}) {
+  if (!isObjectRegion(region)) return region;
+  const numericDegrees = Number(degrees);
+  const rotation = Number.isFinite(numericDegrees) ? numericDegrees % 360 : 0;
+  const sx = clamp(Number(scaleX) || 1, 0.2, 4);
+  const sy = clamp(Number(scaleY) || 1, 0.2, 4);
+  if (!rotation && sx === 1 && sy === 1) return region;
+  const ratio = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
+  const center = objectCenter(region);
+  const angle = rotation * Math.PI / 180;
+  const sin = Math.sin(angle);
+  const cos = Math.cos(angle);
+  const offsets = region.points.map((point) => {
+    const x = (point.x - center.x) * sx * ratio;
+    const y = (point.y - center.y) * sy;
+    return { x: (x * cos - y * sin) / ratio, y: x * sin + y * cos };
+  });
+  const extent = regionBounds({ points: offsets });
+  const fit = Math.min(1, 1 / extent.w, 1 / extent.h);
+  const points = offsets.map(({ x, y }) => ({ x: center.x + x * fit, y: center.y + y * fit }));
+  const bounds = regionBounds({ points });
+  const dx = clamp(0, -bounds.x, 1 - bounds.x - bounds.w);
+  const dy = clamp(0, -bounds.y, 1 - bounds.y - bounds.h);
+  const next = points.map(({ x, y }, index) => ({
+    ...region.points[index], x: round(clamp(x + dx, 0, 1)), y: round(clamp(y + dy, 0, 1)),
+  }));
+  return next.every(({ x, y }, index) => x === region.points[index].x && y === region.points[index].y)
+    ? region : { ...region, points: next };
 }
-export function hitObjectHandle(r,p,w,h){
- if(!isObjectRegion(r)||!w||!h)return null;
- const index = hitRegionVertex(r, p, w, h, 20);
- if (index >= 0) return {mode:"object-resize",index};
- const c=objectCenter(r),top=Math.min(...r.points.map(p=>p.y));
- if(Math.hypot((p.x-c.x)*w,(p.y-(top-27/h))*h)<20)return {mode:"object-rotate"};
- return null;
+
+export function objectRotationHandle(region, width, height) {
+  if (!isObjectRegion(region) || !width || !height) return null;
+  const bounds = regionBounds(region);
+  const { x, y } = objectCenter(region);
+  const insetX = Math.min(0.5, 22 / width);
+  const insetY = Math.min(0.5, 22 / height);
+  const candidates = [
+    { x, y: bounds.y - 34 / height },
+    { x: bounds.x + bounds.w + 34 / width, y },
+    { x, y: bounds.y + bounds.h + 34 / height },
+    { x: bounds.x - 34 / width, y },
+  ];
+  const clamped = candidates.map((point) => ({
+    x: clamp(point.x, insetX, 1 - insetX),
+    y: clamp(point.y, insetY, 1 - insetY),
+  }));
+  const clearance = (point) => Math.min(...region.points.map((vertex) => (
+    Math.hypot((point.x - vertex.x) * width, (point.y - vertex.y) * height)
+  )));
+  return clamped.find((point, index) => point.x === candidates[index].x && point.y === candidates[index].y)
+    || clamped.reduce((best, point) => clearance(point) > clearance(best) ? point : best);
 }
+
+export function hitObjectHandle(region, point, width, height) {
+  const rotation = objectRotationHandle(region, width, height);
+  if (!rotation) return null;
+  if (Math.hypot((point.x - rotation.x) * width, (point.y - rotation.y) * height) < 22) {
+    return { mode: "object-rotate" };
+  }
+  const index = hitRegionVertex(region, point, width, height, 20);
+  return index >= 0 ? { mode: "object-resize", index } : null;
+}
+
 const GUIDE_COLORS = {
   front: "#DBEAFEAD",
   side: "#60A5FA8F",
   top: "#EFF6FFC2",
-  opening: "#1E40AF70",
+  opening: "#17305DD9",
+  reveal: "#5D7DA8DD",
 };
 
-export function drawObjectGuide(ctx, region, width, height) {
-  if (!isObjectRegion(region)) return;
-  const guide = getObjectGuide(objectTypologyFromRegion(region));
+export function objectGuideGeometry(region, storage = region?.storage) {
+  if (!isObjectRegion(region)) return null;
+  const guide = getObjectGuide(objectTypologyFromRegion(region), storage);
   const [topLeft, topRight, bottomRight, bottomLeft] = region.points;
-  const project = ([u, v], axis) => (1 - v) * ((1 - u) * topLeft[axis] + u * topRight[axis]) +
+  const axisValue = (u, v, axis) => (1 - v) * ((1 - u) * topLeft[axis] + u * topRight[axis]) +
     v * ((1 - u) * bottomLeft[axis] + u * bottomRight[axis]);
+  const project = ([u, v]) => ({ x: axisValue(u, v, "x"), y: axisValue(u, v, "y") });
+  return {
+    ...guide,
+    faces: guide.faces.map(({ points, tone }) => ({ tone, points: points.map(project) })),
+    lines: guide.lines.map((points) => points.map(project)),
+  };
+}
+
+export function drawObjectGuide(ctx, region, width, height, storage) {
+  const guide = objectGuideGeometry(region, storage);
+  if (!guide) return;
   const trace = (points) => {
     ctx.beginPath();
-    points.forEach((point, index) => {
-      const x = project(point, "x") * width;
-      const y = project(point, "y") * height;
-      if (index === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    points.forEach(({ x, y }, index) => {
+      if (index === 0) ctx.moveTo(x * width, y * height);
+      else ctx.lineTo(x * width, y * height);
     });
   };
   ctx.save();

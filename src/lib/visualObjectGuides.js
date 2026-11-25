@@ -1,6 +1,32 @@
 // Bocetos originales, compartidos por las miniaturas y el lienzo. Sus puntos
 // son posiciones dentro de un marco 2D editable, sin escala física.
 const face = (tone, ...points) => ({ tone, points });
+const panel = (tone, left, top, right, bottom) => face(tone, [left, top], [right, top], [right, bottom], [left, bottom]);
+
+const BAR_STORAGE = {
+  abierto: {
+    faces: [
+      panel("opening", 0.16, 0.47, 0.70, 0.86),
+      face("reveal", [0.16, 0.47], [0.22, 0.47], [0.22, 0.80], [0.16, 0.86]),
+      face("reveal", [0.16, 0.86], [0.22, 0.80], [0.70, 0.80], [0.70, 0.86]),
+    ],
+    lines: [],
+  },
+  puertas: {
+    faces: [
+      panel("front", 0.16, 0.47, 0.42, 0.86),
+      panel("front", 0.44, 0.47, 0.70, 0.86),
+    ],
+    lines: [[[0.38, 0.61], [0.38, 0.72]], [[0.48, 0.61], [0.48, 0.72]]],
+  },
+  cajones: {
+    faces: [
+      panel("front", 0.16, 0.47, 0.70, 0.65),
+      panel("front", 0.16, 0.68, 0.70, 0.86),
+    ],
+    lines: [[[0.37, 0.56], [0.49, 0.56]], [[0.37, 0.77], [0.49, 0.77]]],
+  },
+};
 
 const GUIDES = {
   muro: {
@@ -73,13 +99,13 @@ const GUIDES = {
   barra: {
     id: "barra", label: "Barra", category: "barras", width: 0.42, height: 0.3,
     faces: [
-      face("side", [0.81, 0.31], [0.92, 0.13], [0.92, 0.73], [0.81, 0.91]),
-      face("front", [0.09, 0.31], [0.81, 0.31], [0.81, 0.91], [0.09, 0.91]),
-      face("top", [0.03, 0.31], [0.17, 0.08], [0.97, 0.08], [0.83, 0.31]),
+      face("side", [0.78, 0.36], [0.91, 0.15], [0.91, 0.74], [0.78, 0.96]),
+      panel("front", 0.08, 0.35, 0.78, 0.96),
+      face("top", [0.03, 0.30], [0.18, 0.05], [0.97, 0.05], [0.82, 0.30]),
+      face("side", [0.82, 0.30], [0.97, 0.05], [0.97, 0.13], [0.82, 0.38]),
+      panel("front", 0.03, 0.30, 0.82, 0.38),
     ],
-    lines: [
-      [[0.12, 0.79], [0.77, 0.79]], [[0.33, 0.31], [0.33, 0.79]], [[0.57, 0.31], [0.57, 0.79]],
-    ],
+    lines: [],
   },
   pergola: {
     id: "pergola", label: "Pérgola", category: "pergolas", width: 0.46, height: 0.39,
@@ -118,10 +144,14 @@ const LABEL_BY_KEY = {
   panel_cementicio: "Panel cementicio",
 };
 
-export function getObjectGuide(typologyKey) {
+export function getObjectGuide(typologyKey, storage) {
   const key = String(typologyKey || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const family = key.split(/[_-]/)[0];
   const resolvedFamily = Object.hasOwn(FAMILY_BY_KEY, family) ? FAMILY_BY_KEY[family] : family;
   const guide = Object.hasOwn(GUIDES, resolvedFamily) ? GUIDES[resolvedFamily] : GUIDES.personalizado;
+  if (guide.id === "barra") {
+    const access = Object.hasOwn(BAR_STORAGE, storage) ? BAR_STORAGE[storage] : BAR_STORAGE.abierto;
+    return { ...guide, faces: [...guide.faces, ...access.faces], lines: access.lines };
+  }
   return Object.hasOwn(LABEL_BY_KEY, key) ? { ...guide, label: LABEL_BY_KEY[key] } : guide;
 }

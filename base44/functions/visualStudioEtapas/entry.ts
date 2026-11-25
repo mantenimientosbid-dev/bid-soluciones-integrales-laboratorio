@@ -560,6 +560,22 @@ export default async function (req) {
         }, { status: 409 });
       }
 
+      let approvedBarraDesign = null;
+      if (sequence.visual_variant_id) {
+        const variant = await sr.entities.VisualVariant.get(sequence.visual_variant_id)
+          .catch((error) => error.status === 404 ? null : Promise.reject(error));
+        if (variant?.design_scope?.element?.typology_key === 'barra') {
+          if (variant.visual_session_id !== session.id || variant.source_image_id !== sequence.source_image_id) {
+            return Response.json({ error: 'La propuesta aprobada no corresponde a la fotografía de la etapa.' }, { status: 409 });
+          }
+          try {
+            approvedBarraDesign = await loadApprovedProposalDesign(sr, variant);
+          } catch (error) {
+            return Response.json({ error: sanitizeMessage(error?.message || error, 200) }, { status: 409 });
+          }
+        }
+      }
+
       const engine = await loadEngineConfig(base44);
       if (!engine.enabled) {
         return Response.json({ error: 'El motor de IA visual está desactivado en Configuración.' }, { status: 503 });
@@ -607,7 +623,11 @@ export default async function (req) {
       const baseUrl = baseUri.startsWith('http') ? baseUri : await signVisualFile(base44, baseUri, 900);
       if (!baseUrl) return Response.json({ error: 'No se pudo preparar la imagen base de la etapa' }, { status: 400 });
 
-      const maskUrl = sequence.mask_uri ? await signVisualFile(base44, sequence.mask_uri, 900) : '';
+      const maskUri = approvedBarraDesign?.maskUri || sequence.mask_uri;
+      const maskUrl = maskUri ? await signVisualFile(base44, maskUri, 900) : '';
+      if (approvedBarraDesign && !maskUrl) {
+        return Response.json({ error: 'No se pudo preparar la máscara aprobada de la barra.' }, { status: 400 });
+      }
 
       const template = await sr.entities.ConstructionStageTemplate
         .filter({ system_key: stage.system_key, stage_order: Number(stage.stage_order) })
@@ -621,12 +641,13 @@ export default async function (req) {
         stage_order: stage.stage_order,
         total_stages: sequence.stages_total,
         operation,
-        instructions: sequence.instructions,
-        materials: sequence.materials || [],
-        preserve: sequence.preserve_items || [],
-        measurements: sequence.measurements || {},
+        instructions: approvedBarraDesign?.instructions ?? sequence.instructions,
+        materials: approvedBarraDesign?.materials ?? sequence.materials ?? [],
+        preserve: approvedBarraDesign?.preserve ?? sequence.preserve_items ?? [],
+        measurements: approvedBarraDesign?.measurements ?? sequence.measurements ?? {},
         zone: sequence.zone || session.zone_name || '',
         prompt_hint: hint,
+        approvedDesign: approvedBarraDesign,
       });
 
       const modelForOperation = engine.models?.[operation] || '';

@@ -1,10 +1,16 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Minus, Plus, Maximize2, Check } from "lucide-react";
+import { Minus, Plus, Maximize2, Check, RotateCw } from "lucide-react";
 import { drawRegions } from "@/lib/visualStudio";
-import { drawObjectGuide, editableRegionAtPoint, hitRegionVertex, isEditablePolygon, moveRegion, moveRegionVertex } from "@/lib/visualObjectPlacement";
+import {
+  drawObjectGuide, editableRegionAtPoint, hitRegionVertex, isEditablePolygon, isObjectRegion,
+  moveRegion, moveRegionVertex, objectCenter, objectRotationHandle, transformObjectRegion,
+} from "@/lib/visualObjectPlacement";
 
 const ARROW_MOVES = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const boundPoint = ({ x, y }) => ({ x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) });
+const viewButton = "flex h-11 w-11 items-center justify-center rounded-lg text-[#013144] hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#126C79] disabled:opacity-40";
+const pointerMoved = (drag, event) => Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) >= 3;
+
 function canvasSize(img) {
   if (!img?.naturalWidth || !img.naturalHeight) return { w: 0, h: 0 };
   const scale = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
@@ -15,12 +21,13 @@ function canvasSize(img) {
 // normalizadas (0-1) sobre la imagen original, de modo que el zoom, el tamaño de
 // pantalla y la rotación del dispositivo no alteran la máscara.
 export default function CanvasEditor({
-  imageUrl, regions, tool, regionType, selectedIndex, onSelect, onChange, className = "",
+  imageUrl, regions, tool, regionType, selectedIndex, onSelect, onChange, getRegionStorage, className = "",
 }) {
   const canvasRef = useRef(null);
   const imageRef = useRef(null);
   const dragRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const [viewSize, setViewSize] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [draft, setDraft] = useState(null);
@@ -41,10 +48,22 @@ export default function CanvasEditor({
     if (tool !== "poligono") setPolygonPts([]);
   }, [tool]);
 
-  const editVertices = tool === "vertices" || tool === "objeto";
-  const selectMode = editVertices || tool === "seleccionar";
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const measure = () => setViewSize({ width: canvas.clientWidth, height: canvas.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
+
+  const selectMode = tool === "vertices" || tool === "objeto" || tool === "seleccionar";
   const selected = preview?.idx === selectedIndex ? preview.region : regions[selectedIndex];
+  const selectedObject = selectMode && isObjectRegion(selected);
+  const editVertices = selectedObject || tool === "vertices" || tool === "objeto";
   const vertices = editVertices && isEditablePolygon(selected) ? selected.points : [];
+  const rotationHandle = selectedObject && objectRotationHandle(selected, viewSize.width * zoom, viewSize.height * zoom);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -56,8 +75,8 @@ export default function CanvasEditor({
       draft: draft || polygonDraft,
       selectedIndex,
     });
-    displayRegions.forEach((region) => drawObjectGuide(ctx, region, size.w, size.h));
-  }, [regions, draft, polygonPts, preview, regionType, selectedIndex, size]);
+    displayRegions.forEach((region) => drawObjectGuide(ctx, region, size.w, size.h, getRegionStorage?.(region)));
+  }, [regions, draft, polygonPts, preview, regionType, selectedIndex, size, getRegionStorage]);
 
   const handleImageLoad = (event) => setSize(canvasSize(event.currentTarget));
 
@@ -80,35 +99,53 @@ export default function CanvasEditor({
     onSelect(index);
   };
 
+  const startDrag = (event, rect, details) => {
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    dragRef.current = {
+      ...details, pointerId: event.pointerId, rect, start: pointFromEvent(event, rect),
+      clientX: event.clientX, clientY: event.clientY,
+    };
+  };
+
   const handlePointerDown = (e) => {
     if (!size.w || dragRef.current || e.button !== 0) return;
     const rect = canvasRef.current.getBoundingClientRect();
     const p = pointFromEvent(e, rect);
-    const startDrag = (details) => {
-      e.currentTarget.setPointerCapture?.(e.pointerId);
-      dragRef.current = { ...details, pointerId: e.pointerId, rect, start: p, clientX: e.clientX, clientY: e.clientY };
-    };
 
     if (selectMode) {
       const hitRadius = e.pointerType === "touch" ? 22 : 11;
       const vertex = editVertices ? hitRegionVertex(selected, p, rect.width, rect.height, hitRadius) : -1;
       const idx = vertex >= 0 ? selectedIndex : editableRegionAtPoint(regions, p);
       onSelect(idx);
-      if (idx >= 0) startDrag({ mode: "edit", idx, vertex, original: regions[idx] });
+      if (idx >= 0) startDrag(e, rect, { mode: "edit", idx, vertex, original: regions[idx] });
     } else if (tool === "mover") {
-      startDrag({ mode: "pan", startPan: pan });
+      startDrag(e, rect, { mode: "pan", startPan: pan });
     } else if (tool === "poligono") {
       setPolygonPts((prev) => [...prev, boundPoint(p)]);
     } else {
       const point = boundPoint(p);
       const region = { type: regionType, shape: tool === "pincel" ? "brush" : tool, points: [point, point] };
-      startDrag({ mode: "draw", region });
+      startDrag(e, rect, { mode: "draw", region });
       setDraft(region);
     }
   };
 
+  const startRotation = (event) => {
+    if (dragRef.current || event.button !== 0) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    const original = regions[selectedIndex];
+    startDrag(event, rect, { mode: "rotate", idx: selectedIndex, original, center: objectCenter(original) });
+  };
+
+  const rotateBy = (region, rect, degrees) => transformObjectRegion(region, { degrees, aspectRatio: rect.width / rect.height });
+  const updateRotation = (drag, event) => {
+    const point = pointFromEvent(event, drag.rect);
+    const angleAt = ({ x, y }) => Math.atan2((y - drag.center.y) * drag.rect.height, (x - drag.center.x) * drag.rect.width);
+    return rotateBy(drag.original, drag.rect, (angleAt(point) - angleAt(drag.start)) * 180 / Math.PI);
+  };
+
   const updateRegion = (drag, event) => {
-    if (Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) < 3) return drag.original;
+    if (!pointerMoved(drag, event)) return drag.original;
     const point = pointFromEvent(event, drag.rect);
     const dx = point.x - drag.start.x;
     const dy = point.y - drag.start.y;
@@ -136,6 +173,9 @@ export default function CanvasEditor({
       });
     } else if (drag.mode === "edit") {
       setPreview({ idx: drag.idx, region: updateRegion(drag, e) });
+    } else if (drag.mode === "rotate" && (drag.moved || pointerMoved(drag, e))) {
+      drag.moved = true;
+      setPreview({ idx: drag.idx, region: updateRotation(drag, e) });
     } else if (drag.mode === "draw") {
       drag.region = updateDrawing(drag, e);
       setDraft(drag.region);
@@ -152,7 +192,20 @@ export default function CanvasEditor({
     } else if (drag.mode === "edit") {
       setPreview(null);
       if (regions[drag.idx] === drag.original) changeRegion(drag.idx, updateRegion(drag, e));
+    } else if (drag.mode === "rotate") {
+      setPreview(null);
+      if (regions[drag.idx] === drag.original) {
+        const region = drag.moved || pointerMoved(drag, e)
+          ? updateRotation(drag, e) : rotateBy(drag.original, drag.rect, e.shiftKey ? -15 : 15);
+        changeRegion(drag.idx, region);
+      }
     }
+  };
+
+  const handleRotationClick = (event) => {
+    if (event.detail !== 0 || dragRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    changeRegion(selectedIndex, rotateBy(selected, rect, event.shiftKey ? -15 : 15));
   };
 
   const handlePointerCancel = (e) => {
@@ -186,7 +239,6 @@ export default function CanvasEditor({
     <div className={`relative ${className}`}>
       <div
         className="relative overflow-hidden rounded-2xl bg-[#0A1628] select-none flex items-center justify-center"
-        style={{ touchAction: "pan-y" }}
       >
         <div
           className="relative max-w-full origin-center"
@@ -224,52 +276,75 @@ export default function CanvasEditor({
               aria-label={`Vértice ${index + 1}`}
               onKeyDown={(event) => handleVertexKey(event, index)}
               className="pointer-events-none absolute h-4 w-4 rounded-full border-2 border-white bg-[#013144] shadow focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-              style={{ left: `${point.x * 100}%`, top: `${point.y * 100}%`, transform: `translate(-50%, -50%) scale(${1 / zoom})` }}
+              style={{
+                left: `clamp(${8 / zoom}px, ${point.x * 100}%, calc(100% - ${8 / zoom}px))`,
+                top: `clamp(${8 / zoom}px, ${point.y * 100}%, calc(100% - ${8 / zoom}px))`,
+                transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+              }}
             />
           ))}
+          {rotationHandle && (
+            <button
+              type="button"
+              aria-label="Girar objeto"
+              title="Toca para girar 15° o arrastra para ajustar"
+              onClick={handleRotationClick}
+              onPointerDown={startRotation}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerCancel}
+              onLostPointerCapture={handlePointerCancel}
+              className="absolute flex h-11 w-11 cursor-grab items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-white active:cursor-grabbing"
+              style={{
+                left: `${rotationHandle.x * 100}%`,
+                top: `${rotationHandle.y * 100}%`,
+                transform: `translate(-50%, -50%) scale(${1 / zoom})`,
+                touchAction: "none",
+              }}
+            >
+              <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-white bg-[#013144] text-white shadow">
+                <RotateCw className="h-4 w-4" aria-hidden="true" />
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Zoom y cierre de polígono */}
-      <div className="absolute top-2 right-2 flex flex-col gap-1.5">
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))}
-          className="w-8 h-8 rounded-lg bg-white/90 text-[#013144] flex items-center justify-center shadow"
-          aria-label="Acercar"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))}
-          className="w-8 h-8 rounded-lg bg-white/90 text-[#013144] flex items-center justify-center shadow"
-          aria-label="Alejar"
-        >
-          <Minus className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
-          className="w-8 h-8 rounded-lg bg-white/90 text-[#013144] flex items-center justify-center shadow"
-          aria-label="Restablecer vista"
-        >
-          <Maximize2 className="w-4 h-4" />
-        </button>
+      <div className="mt-1 flex flex-wrap items-center justify-end gap-x-2">
+        {selectedObject && (
+          <p className="min-w-0 flex-1 text-xs text-slate-600">
+            Arrastra la figura o sus esquinas. Toca el control circular para girar.
+          </p>
+        )}
+        {tool === "poligono" && polygonPts.length > 0 && (
+          <button
+            type="button"
+            onClick={() => closePolygon()}
+            disabled={polygonPts.length < 3}
+            className="mr-auto flex min-h-11 items-center gap-2 rounded-lg bg-[#013144] px-3 text-xs font-bold text-white disabled:opacity-50"
+          >
+            <Check className="h-4 w-4" aria-hidden="true" />
+            Cerrar zona ({polygonPts.length} puntos)
+          </button>
+        )}
+        <div role="group" aria-label="Vista de la fotografía" className="flex">
+          <button type="button" disabled={zoom >= 4}
+            onClick={() => setZoom((z) => Math.min(4, +(z + 0.25).toFixed(2)))}
+            className={viewButton} aria-label="Acercar">
+            <Plus className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button type="button" disabled={zoom <= 1}
+            onClick={() => setZoom((z) => Math.max(1, +(z - 0.25).toFixed(2)))}
+            className={viewButton} aria-label="Alejar">
+            <Minus className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button type="button" disabled={zoom === 1 && pan.x === 0 && pan.y === 0}
+            onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}
+            className={viewButton} aria-label="Restablecer vista">
+            <Maximize2 className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
-
-      {tool === "poligono" && polygonPts.length > 0 && (
-        <button
-          type="button"
-          onClick={() => closePolygon()}
-          disabled={polygonPts.length < 3}
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 flex min-h-11 items-center gap-2 px-4 py-2 rounded-full text-sm font-bold text-white shadow-lg disabled:opacity-50"
-          style={{ backgroundColor: "#013144" }}
-        >
-          <Check className="w-4 h-4" />
-          Cerrar zona ({polygonPts.length} puntos)
-        </button>
-      )}
     </div>
   );
 }

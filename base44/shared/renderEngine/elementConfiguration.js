@@ -24,6 +24,7 @@ const MEASURE_LABELS = {
   ancho: "ancho", altura_funcional: "altura funcional de trabajo",
   profundidad: "profundidad", alto: "alto", altura_total: "altura total de composición",
   longitud: "longitud", altura_libre: "altura libre", altura: "altura",
+  altura_barra: "altura de barra",
   espesor: "espesor", area_ancho: "ancho de superficie",
   area_largo: "largo de superficie", ancho_hueco: "ancho del vano",
   altura_hueco: "alto del vano", espesor_muro: "espesor de muro",
@@ -34,7 +35,7 @@ const DISTRIBUTION_LABELS = {
   apoyo: "tipo de apoyo", vanos: "vanos", ancho_vano: "ancho de vano",
   nicho_vertical: "nicho vertical", luminarias: "luminarias",
   pendiente: "pendiente", bastidor: "bastidor",
-  marco: "marco", apertura: "apertura",
+  marco: "marco", apertura: "apertura", almacenamiento: "almacenamiento",
 };
 const safeText = (value, limit = 100) => String(value ?? "").replace(/[\r\n<>]/g, " ").trim().slice(0, limit);
 
@@ -46,7 +47,7 @@ export function projectElementConfiguration(element = {}) {
   const hasStoredHeight = meta.functional_geometry?.functional_trace?.some((measure) => measure.key === "alto");
   const needsHeightRepair = typologyKey === "mueble_tablaroca" && !hasStoredHeight
     && element.measurements?.some((measure) => measure.key === "alto");
-  const config = meta.functional_geometry?.contract === "bid.config.v1" && !needsHeightRepair
+  const config = meta.functional_geometry?.contract === "bid.config.v1" && !needsHeightRepair && typologyKey !== "barra"
     ? meta.functional_geometry
     : buildFunctionalGeometry({
       typologyKey,

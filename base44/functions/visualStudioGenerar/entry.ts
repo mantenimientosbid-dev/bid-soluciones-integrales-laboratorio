@@ -1,7 +1,7 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
-import { buildVisualPrompt } from '../../shared/visualStudioPrompt.js';
-import { buildProposalScope, projectProposalElementStage } from '../../shared/visualProposalScope.js';
-import { projectElementConfiguration } from '../../shared/renderEngine/elementConfiguration.js';
+import {
+  buildProposalGeneration, buildProposalScope, proposalGuideTypologyKey,
+} from '../../shared/visualProposalScope.js';
 import {
   loadAccessProfile, canAccessVisual, signVisualFile, sanitizeMessage,
 } from '../../shared/visualStudioAccess.js';
@@ -44,8 +44,7 @@ export default async function (req) {
       source_image_url, source_image_uri, source_image_id,
       mask_url, mask_uri, mask_width, mask_height, mask_operation,
       target_regions, target_element_id,
-      intervention_type, instructions, materials, preserve, measurements,
-      variant_label, zone, model, operation: rawOperation,
+      intervention_type, instructions, variant_label, model, operation: rawOperation,
     } = body;
 
     const structuredDesign = target_regions !== undefined || target_element_id !== undefined;
@@ -98,33 +97,52 @@ export default async function (req) {
     if (!allowed) return Response.json({ error: 'Forbidden' }, { status: 403 });
 
     let designScope = null;
-    let designElementConfiguration = null;
-    let designElementStage = null;
+    let proposalElement = null;
+    let storedRegions = [];
     let originalUri = source_image_uri || '';
     let originalUrl = source_image_url || '';
     if (structuredDesign) {
+      const getElement = (id: string) => sr.entities.BuildingElement.get(id)
+        .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
+      const getScene = (id: string) => sr.entities.VisualScene.get(id)
+        .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
       const [source, regionResult, element] = await Promise.all([
         sr.entities.SourceImage.get(source_image_id).catch((e) => (e.status === 404 ? null : Promise.reject(e))),
         sr.entities.EditRegion.filter({ visual_session_id: session.id, source_image_id }, { limit: 500 }),
-        target_element_id
-          ? sr.entities.BuildingElement.get(target_element_id).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
-          : null,
+        target_element_id ? getElement(target_element_id) : null,
       ]);
-      const scene = element?.visual_scene_id
-        ? await sr.entities.VisualScene.get(element.visual_scene_id).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
-        : null;
+      const scene = element?.visual_scene_id ? await getScene(element.visual_scene_id) : null;
+      storedRegions = Array.isArray(regionResult) ? regionResult : regionResult?.items || [];
+      proposalElement = element;
+      const scopeInput = { source, session, body, operation, storedRegions, element, scene };
       try {
-        designScope = buildProposalScope({
-          source, session, body, operation,
-          storedRegions: Array.isArray(regionResult) ? regionResult : regionResult?.items || [],
-          element, scene,
-        });
+        designScope = buildProposalScope(scopeInput);
+        const active = designScope.target_regions.filter((region) => region.type !== 'conservar');
+        if (active.length > 1) {
+          const otherIds = [...new Set(active.map(({ element_id }) => element_id).filter((id) => id && id !== target_element_id))];
+          const linked = await Promise.all(otherIds.map(getElement));
+          if (linked.some((item) => !item?.is_deleted && item?.typology_key === 'barra')) {
+            throw new Error('Selecciona una sola barra para generar con sus propias medidas y materiales.');
+          }
+        } else if (!designScope.element && active[0].element_id) {
+          const linked = await getElement(active[0].element_id);
+          if (linked?.typology_key === 'barra') {
+            designScope = buildProposalScope({ ...scopeInput,
+              body: { ...body, target_element_id: linked.id },
+              element: linked, scene: await getScene(linked.visual_scene_id),
+            });
+            proposalElement = linked;
+          }
+        }
       } catch (error) {
         return Response.json({ error: error.message }, { status: 400 });
       }
-      if (designScope.element) {
-        designElementConfiguration = projectElementConfiguration(element);
-        designElementStage = projectProposalElementStage(element);
+      const active = designScope.target_regions.filter((region) => region.type !== 'conservar');
+      const guideKey = !designScope.element && active.length === 1 ? proposalGuideTypologyKey(active[0]) : '';
+      if (guideKey) {
+        const rows = await sr.entities.ConstructionTypology.filter({ key: guideKey, active: true }, { limit: 1 });
+        const typologies = Array.isArray(rows) ? rows : rows?.items || [];
+        designScope = buildProposalScope({ ...scopeInput, typologies });
       }
       originalUri = source.file_uri || '';
       originalUrl = source.file_url || '';
@@ -207,16 +225,10 @@ export default async function (req) {
       return Response.json({ error: 'No se pudo preparar la máscara de la intervención.' }, { status: 400 });
     }
 
-    const prompt = buildVisualPrompt({
-      operation,
-      intervention_type: interventionType,
-      instructions: String(instructions).trim(),
-      materials: Array.isArray(materials) ? materials : [],
-      preserve: Array.isArray(preserve) ? preserve : [],
-      measurements: measurements || {},
-      zone,
-      designScope,
+    const generation = buildProposalGeneration({
+      body, operation, scope: designScope, element: proposalElement, storedRegions,
     });
+    const { prompt } = generation;
 
     const modelForOperation = route.provider === 'replicate_api'
       ? engine.models?.[operation] || engine.replicate_model || model || ''
@@ -230,10 +242,10 @@ export default async function (req) {
       source_image_uri: originalUri,
       source_image_url: originalUrl,
       intervention_type: interventionType,
-      instructions: String(instructions).trim(),
-      materials: Array.isArray(materials) ? materials : [],
-      preserve_items: Array.isArray(preserve) ? preserve : [],
-      measurements: measurements || {},
+      instructions: generation.instructions,
+      materials: generation.materials,
+      preserve_items: generation.preserve,
+      measurements: generation.measurements,
       operation,
       mask_operation: mask_operation || operation,
       mask_width: Number(mask_width) || 0,
@@ -242,8 +254,8 @@ export default async function (req) {
       engine_provider: route.provider,
       ...(designScope ? {
         design_scope: designScope,
-        design_element_configuration: designElementConfiguration,
-        design_element_stage: designElementStage,
+        design_element_configuration: generation.elementConfiguration,
+        design_element_stage: generation.elementStage,
       } : {}),
     };
 
