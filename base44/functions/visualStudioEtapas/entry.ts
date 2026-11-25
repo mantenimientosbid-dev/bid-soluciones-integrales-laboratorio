@@ -2,6 +2,7 @@ import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { publicVisualStage } from '../../shared/renderEngine/presentation.js';
 import { buildStagePrompt } from '../../shared/visualStudioStagePrompt.js';
 import { resolveStageStates } from '../../shared/sceneEngine/states.js';
+import { loadApprovedProposalDesign } from '../../shared/visualProposalScope.js';
 import {
   loadAccessProfile, canAccessVisual, signVisualFile, sanitizeMessage,
 } from '../../shared/visualStudioAccess.js';
@@ -220,38 +221,6 @@ export default async function (req) {
       if (access.error) return Response.json({ error: access.error }, { status: access.status });
       const { session, project } = access;
 
-      // Biblioteca versionada: si llega system_id se usa ESA versión publicada
-      // (las secuencias quedan fijadas a ella). Sin system_id se mantiene el
-      // comportamiento anterior con las plantillas planas por system_key.
-      const requestedSystemId = String(body?.system_id || '').trim();
-      const librarySystem = requestedSystemId
-        ? await sr.entities.ConstructionSystem
-          .get(requestedSystemId)
-          .catch((e) => (e.status === 404 ? null : Promise.reject(e)))
-        : null;
-      if (requestedSystemId && !librarySystem) {
-        return Response.json({ error: 'La versión del sistema constructivo no existe' }, { status: 400 });
-      }
-      if (librarySystem && librarySystem.status !== 'publicado') {
-        return Response.json({ error: 'Solo se usan versiones publicadas del sistema constructivo' }, { status: 400 });
-      }
-
-      const systemKey = String(librarySystem?.system_key || body?.system_key || '').trim();
-      if (!systemKey) return Response.json({ error: 'Elige el sistema constructivo' }, { status: 400 });
-
-      const templates = librarySystem
-        ? await sr.entities.ConstructionStageTemplate
-          .filter({ system_id: librarySystem.id, active: true })
-          .catch(() => [])
-        : await sr.entities.ConstructionStageTemplate
-          .filter({ system_key: systemKey, active: true })
-          .catch(() => []);
-      const ordered = (Array.isArray(templates) ? templates : [])
-        .sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
-      if (!ordered.length) {
-        return Response.json({ error: 'Ese sistema constructivo no tiene etapas configuradas' }, { status: 400 });
-      }
-
       const variant = body?.visual_variant_id
         ? await sr.entities.VisualVariant.get(body.visual_variant_id).catch(() => null)
         : null;
@@ -266,6 +235,51 @@ export default async function (req) {
       }
       if (variant.status !== 'aprobada') {
         return Response.json({ error: 'Aprueba la propuesta antes de preparar las etapas' }, { status: 409 });
+      }
+      let approvedDesign;
+      try {
+        approvedDesign = await loadApprovedProposalDesign(sr, variant);
+      } catch (error) {
+        return Response.json({ error: sanitizeMessage(error?.message || error, 200) }, { status: 409 });
+      }
+      const recorded = approvedDesign?.scope.element;
+
+      // Biblioteca versionada: si llega system_id se usa ESA versión publicada
+      // (las secuencias quedan fijadas a ella). Sin system_id se mantiene el
+      // comportamiento anterior con las plantillas planas por system_key.
+      const requestedSystemId = String(body?.system_id || recorded?.system_id || '').trim();
+      if (recorded?.system_id && requestedSystemId !== recorded.system_id) {
+        return Response.json({ error: 'El sistema debe corresponder al sistema guardado en la propuesta.' }, { status: 409 });
+      }
+      const librarySystem = requestedSystemId
+        ? await sr.entities.ConstructionSystem
+          .get(requestedSystemId)
+          .catch((e) => (e.status === 404 ? null : Promise.reject(e)))
+        : null;
+      if (requestedSystemId && !librarySystem) {
+        return Response.json({ error: 'La versión del sistema constructivo no existe' }, { status: 400 });
+      }
+      if (librarySystem && librarySystem.status !== 'publicado') {
+        return Response.json({ error: 'Solo se usan versiones publicadas del sistema constructivo' }, { status: 400 });
+      }
+
+      const systemKey = String(librarySystem?.system_key || body?.system_key || recorded?.system_key || '').trim();
+      if (!systemKey) return Response.json({ error: 'Elige el sistema constructivo' }, { status: 400 });
+      if (recorded?.system_key && systemKey !== recorded.system_key) {
+        return Response.json({ error: 'El sistema debe corresponder al sistema guardado en la propuesta.' }, { status: 409 });
+      }
+
+      const templates = librarySystem
+        ? await sr.entities.ConstructionStageTemplate
+          .filter({ system_id: librarySystem.id, active: true })
+          .catch(() => [])
+        : await sr.entities.ConstructionStageTemplate
+          .filter({ system_key: systemKey, active: true })
+          .catch(() => []);
+      const ordered = (Array.isArray(templates) ? templates : [])
+        .sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
+      if (!ordered.length) {
+        return Response.json({ error: 'Ese sistema constructivo no tiene etapas configuradas' }, { status: 400 });
       }
 
       const requestedSource = String(body?.source_image_id || '');
@@ -298,7 +312,20 @@ export default async function (req) {
 
       const prepared = await ensureSequenceWithStages({
         base44, sr, user, session, librarySystem, systemKey, ordered, variant,
-        payload: { ...body, source_image_id: sourceId }, scene, reuseExisting: true,
+        payload: {
+          ...body,
+          source_image_id: sourceId,
+          ...(approvedDesign ? {
+            mask_uri: approvedDesign.maskUri,
+            mask_width: approvedDesign.scope.mask_size.width,
+            mask_height: approvedDesign.scope.mask_size.height,
+            instructions: approvedDesign.instructions,
+            materials: approvedDesign.materials,
+            preserve: approvedDesign.preserve,
+            measurements: approvedDesign.measurements,
+          } : {}),
+        },
+        scene, reuseExisting: true,
       });
 
       return Response.json({

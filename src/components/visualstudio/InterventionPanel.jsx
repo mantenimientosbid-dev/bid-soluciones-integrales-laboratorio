@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpRight, Loader2, Ruler, Sparkles } from "lucide-react";
+import { ArrowUpRight, Loader2, Ruler, Save, Sparkles } from "lucide-react";
 import MaterialPicker from "./MaterialPicker";
 
 const OPERATIONS = [
@@ -15,8 +15,8 @@ const measureformat = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 3 
 export default function InterventionPanel({
   operation, setOperation, instructions, setInstructions, materials, setMaterials,
   measurements, setMeasurements, preserve, setPreserve, configured, modeIsRegistered, onEditWork,
-  onBidai, bidaiLoading, bidaiHints = [], bidaiSummary, bidaiSuggestions, onApplySuggestions, onGenerate, generating,
-  canGenerate, error, hasRegions,
+  onBidai, bidaiLoading, bidaiHints = [], bidaiSummary, bidaiSuggestions, onApplySuggestions, onSave, saving,
+  error, hasRegions, typologyLabel, showPropertiesAction = true,
 }) {
   const toggleMaterial = (material) => setMaterials((previous) => (
     previous.some((item) => item.name === material.name)
@@ -63,9 +63,9 @@ export default function InterventionPanel({
                 {modeIsRegistered && <p className="text-sm font-semibold text-slate-600">{OPERATIONS.find(([key]) => key === operation)?.[1]}</p>}
                 <h3 className="text-base font-bold text-[#013144]">{configured.kind === "cerrar_vano" ? "Cierre de vano" : (configured.label || "Trabajo configurado")}</h3>
               </div>
-              <button type="button" onClick={onEditWork} className="min-h-11 text-sm font-semibold text-[#013144] underline underline-offset-4">
-                Volver a Diseñar <ArrowUpRight className="inline h-4 w-4" aria-hidden="true" />
-              </button>
+              {showPropertiesAction && <button type="button" onClick={onEditWork} className="min-h-11 text-sm font-semibold text-[#013144] underline underline-offset-4">
+                Editar propiedades <ArrowUpRight className="inline h-4 w-4" aria-hidden="true" />
+              </button>}
             </div>
             <dl className="grid gap-2 text-sm leading-relaxed">
               {!!registeredMeasures.length && <div><dt className="font-semibold text-slate-800">Medidas declaradas</dt><dd className="text-slate-600">{registeredMeasures.join(" · ")}</dd></div>}
@@ -76,6 +76,11 @@ export default function InterventionPanel({
               {configured.jointTreatment && <div><dt className="font-semibold text-slate-800">Juntas</dt><dd className="text-slate-600">{configured.jointTreatment}</dd></div>}
             </dl>
             {!registeredMeasures.length && <p className="text-sm text-slate-600">Medidas pendientes de levantamiento.</p>}
+          </div>
+        ) : typologyLabel ? (
+          <div className="flex items-center justify-between gap-3 border-y border-slate-200">
+            <p className="text-sm font-semibold text-[#013144]">{typologyLabel}</p>
+            {showPropertiesAction && <button type="button" onClick={onEditWork} className="min-h-11 text-sm font-semibold text-[#013144] underline">Editar propiedades</button>}
           </div>
         ) : (
           <details className="border-y border-slate-200 py-2">
@@ -135,10 +140,10 @@ export default function InterventionPanel({
             placeholder="Ej. zoclo y piso existente" className={inputClass} />
         </label>
         {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}
-        <button type="button" onClick={onGenerate} disabled={!canGenerate || generating}
+        <button type="button" onClick={onSave} disabled={saving}
           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#013144] px-4 text-sm font-bold text-white disabled:opacity-50">
-          {generating && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-          {generating ? "Generando propuesta…" : "Generar propuesta visual"}
+          {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
+          {saving ? "Guardando diseño…" : "Guardar diseño"}
         </button>
         {!hasRegions && <p className="text-sm text-slate-600">Marca una zona en Diseñar para generar la propuesta.</p>}
       </div>

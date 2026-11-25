@@ -231,9 +231,7 @@ export function renderMaskDataUrl(regions, width, height, { operation = null } =
   ctx.fillStyle = "#FFFFFF";
   ctx.strokeStyle = "#FFFFFF";
 
-  (regions || []).forEach((region) => {
-    if (region.type === "conservar") return;
-    if (operation && OPERATION_BY_REGION[region.type] !== operation) return;
+  const paint = (region) => {
     if (!(region.points || []).length) return;
     const shape = normalizeShape(region.shape);
     pathFor(ctx, { ...region, shape }, w, h);
@@ -245,7 +243,16 @@ export function renderMaskDataUrl(regions, width, height, { operation = null } =
     } else {
       ctx.fill();
     }
-  });
+  };
+  for (const region of regions || []) {
+    if (region.type !== "conservar" && (!operation || OPERATION_BY_REGION[region.type] === operation)) paint(region);
+  }
+  // Las marcas protegidas recortan cualquier intervención que se superponga.
+  ctx.fillStyle = "#000000";
+  ctx.strokeStyle = "#000000";
+  for (const region of regions || []) {
+    if (region.type === "conservar") paint(region);
+  }
 
   return canvas.toDataURL("image/png");
 }

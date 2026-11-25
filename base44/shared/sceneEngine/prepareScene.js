@@ -21,7 +21,10 @@ export async function prepareSceneFromProposal({
   ensureScene, bumpScene, recordVersion, elementPayload, sceneSummary,
 }) {
   const targetScene = scene || await ensureScene(base44, user, session, sourceImage);
-  const idByKey = new Map(siblings.filter((e) => e.element_key).map((e) => [String(e.element_key), e.id]));
+  const globalByKey = new Map(siblings.filter((e) => e.element_key && e.technical_meta?.region_index == null)
+    .map((e) => [String(e.element_key), e.id]));
+  const idByKey = new Map(siblings.filter((e) => e.element_key && e.technical_meta?.region_index != null)
+    .map((e) => [autoKey(e.element_key, e.technical_meta.region_index), e.id]));
   const createdRows = [];
   let reused = 0;
 
@@ -78,14 +81,17 @@ export async function prepareSceneFromProposal({
       is_deleted: false,
     });
     createdRows.push({ saved, item });
-    idByKey.set(item.element_key, saved.id);
+    idByKey.set(autoKey(item.element_key, item.region_index), saved.id);
   }
 
   // Relaciones: solo en los elementos recién creados y solo hacia elementos que
   // existen en la escena. Nada se reescribe en los elementos manuales.
   for (const { saved, item } of createdRows) {
     const relations = (item.relations || [])
-      .map((relation) => ({ type: relation.type, target_id: idByKey.get(relation.target_key) }))
+      .map((relation) => ({
+        type: relation.type,
+        target_id: idByKey.get(autoKey(relation.target_key, item.region_index)) || globalByKey.get(relation.target_key),
+      }))
       .filter((relation) => relation.target_id && relation.target_id !== saved.id);
     if (!relations.length) continue;
     await base44.entities.BuildingElement.update(saved.id, { relations });

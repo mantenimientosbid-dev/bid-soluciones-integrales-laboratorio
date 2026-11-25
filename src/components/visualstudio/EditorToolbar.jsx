@@ -1,108 +1,84 @@
-import React from "react";
-import { Hand, Brush, Square, Pentagon, Slash, MousePointer2, Eraser, Undo2, Redo2, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { Brush, ChevronDown, Hand, MousePointer2, Pentagon, Redo2, Slash, Square, Trash2, Undo2 } from "lucide-react";
+import { isEditablePolygon } from "@/lib/visualObjectPlacement";
 import { REGION_TYPES } from "@/lib/visualStudio";
 
-const TOOLS = [
+const DRAW_TOOLS = [
+  { key: "poligono", label: "Polígono", icon: Pentagon },
   { key: "pincel", label: "Pincel", icon: Brush },
   { key: "rect", label: "Rectángulo", icon: Square },
-  { key: "poligono", label: "Polígono", icon: Pentagon },
   { key: "line", label: "Línea", icon: Slash },
-  { key: "seleccionar", label: "Mover zona", icon: MousePointer2 },
-  { key: "borrar", label: "Borrar", icon: Eraser },
-  { key: "mover", label: "Desplazar", icon: Hand },
-  { key: "objeto", label: "Editar objeto", icon: MousePointer2 },
+  { key: "mover", label: "Desplazar foto", icon: Hand },
 ];
 
+const BUTTON_CLASS = "inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40";
+const toolClass = (active) => `${BUTTON_CLASS} ${active ? "bg-[#013144] text-white" : "text-gray-700 hover:bg-slate-100"}`;
+
 export default function EditorToolbar({
-  tool, setTool, regionType, setRegionType, operation, operationLabel,
-  canUndo, canRedo, onUndo, onRedo, selectedIndex, onDeleteSelected, allowObjects=false,
+  tool, setTool, regionType, setRegionType, selectedRegion,
+  canUndo, canRedo, onUndo, onRedo, selectedIndex, onDeleteSelected,
 }) {
+  const [drawingOptions, setDrawingOptions] = useState(false);
+  const drawing = tool !== "mover" && DRAW_TOOLS.some(({ key }) => key === tool);
+  const editingVertices = tool === "vertices" || tool === "objeto";
+  const editable = isEditablePolygon(selectedRegion);
+  const optionsVisible = drawing && drawingOptions;
+
   return (
-    <div className="bg-white rounded-2xl border border-gray-200 p-3 space-y-3">
-      {/* Modo de intervención activo: siempre visible y sincronizado con la marca */}
-      <div className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2" style={{ backgroundColor: "#F1F5F9" }}>
-        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Modo activo</span>
-        <span className="flex items-center gap-1.5 text-[11px] font-extrabold" style={{ color: "#013144" }}>
-          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: REGION_TYPES.find(t => t.key === regionType)?.color || "#013144" }} />
-          {operationLabel || "—"}
-          {operation === "remove" && <span className="font-bold text-emerald-700">· con máscara</span>}
-        </span>
-      </div>
-
-      <div>
-        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Tipo de marca</p>
-        <div className="flex flex-wrap gap-1.5">
-          {REGION_TYPES.map((t) => {
-            const active = regionType === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setRegionType(t.key)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${active ? "text-white" : "text-gray-600 bg-white"}`}
-                style={active ? { backgroundColor: t.color, borderColor: t.color } : { borderColor: "#E5E7EB" }}
-                title={t.hint}
-              >
-                {t.label}
-              </button>
-            );
-          })}
+    <div className="rounded-xl border border-slate-200 bg-white p-1.5" role="group" aria-label="Herramientas de la fotografía">
+      <div className="flex flex-wrap items-center justify-between gap-x-1">
+        <div className="flex flex-wrap gap-0.5">
+          <button type="button" onClick={() => setTool("seleccionar")} aria-pressed={tool === "seleccionar"} className={toolClass(tool === "seleccionar")}>
+            <MousePointer2 className="h-4 w-4 shrink-0" aria-hidden="true" /> Seleccionar / mover
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!drawing) setTool("poligono");
+              setDrawingOptions(!optionsVisible);
+            }}
+            aria-expanded={optionsVisible}
+            className={toolClass(drawing)}
+          >
+            <Brush className="h-4 w-4 shrink-0" aria-hidden="true" /> Marcar / dibujar
+            <ChevronDown className={`h-3 w-3 ${optionsVisible ? "rotate-180" : ""}`} aria-hidden="true" />
+          </button>
+          <button type="button" onClick={() => setTool("vertices")} disabled={!editable} aria-pressed={editingVertices && editable} className={toolClass(editingVertices && editable)}>
+            <Pentagon className="h-4 w-4 shrink-0" aria-hidden="true" /> Editar vértices
+          </button>
+        </div>
+        <div className="flex gap-0.5">
+          <button type="button" className={toolClass(false)} onClick={onUndo} disabled={!canUndo} aria-label="Deshacer" title="Deshacer">
+            <Undo2 className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button type="button" className={toolClass(false)} onClick={onRedo} disabled={!canRedo} aria-label="Rehacer" title="Rehacer">
+            <Redo2 className="h-4 w-4" aria-hidden="true" />
+          </button>
+          <button type="button" className={`${BUTTON_CLASS} text-red-700 hover:bg-red-50`} onClick={onDeleteSelected} disabled={selectedIndex < 0} aria-label="Eliminar figura" title="Eliminar figura">
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
       </div>
 
-      <div>
-        <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-2">Herramienta</p>
-        <div className="grid grid-cols-4 gap-1.5">
-          {TOOLS.filter(t=>t.key!=="objeto"||allowObjects).map((t) => {
-            const active = tool === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setTool(t.key)}
-                className={`flex flex-col items-center gap-1 py-2 rounded-xl border text-[10px] font-semibold transition-colors ${active ? "border-transparent text-white" : "border-gray-200 text-gray-600 bg-white hover:bg-gray-50"}`}
-                style={active ? { backgroundColor: "#013144" } : undefined}
-              >
-                <t.icon className="w-4 h-4" />
-                {t.label}
+      {optionsVisible && (
+        <div className="mt-1 space-y-1.5 border-t border-slate-200 pt-1.5">
+          <div className="flex flex-wrap gap-0.5" role="group" aria-label="Tipo de marca">
+            {REGION_TYPES.map(({ key, label, hint, color }) => (
+              <button key={key} type="button" onClick={() => setRegionType(key)} title={hint} aria-pressed={key === regionType} className={toolClass(key === regionType)}>
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" /> {label}
               </button>
-            );
-          })}
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-0.5" role="group" aria-label="Herramientas de dibujo">
+            {DRAW_TOOLS.map(({ key, label, icon: Icon }) => (
+              <button key={key} type="button" onClick={() => { setTool(key); setDrawingOptions(false); }} aria-pressed={key === tool} className={toolClass(key === tool)}>
+                <Icon className="h-4 w-4" aria-hidden="true" /> {label}
+              </button>
+            ))}
+          </div>
         </div>
-        {tool === "line" && (
-          <p className="text-[10px] leading-snug text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 mt-1.5">
-            La línea es un trazo delgado: sirve para señalar, no para cubrir. Para quitar un espejo o un mueble,
-            cubre toda el área con Pincel o Polígono.
-          </p>
-        )}
-      </div>
-
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={onUndo}
-          disabled={!canUndo}
-          className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 disabled:opacity-40"
-        >
-          <Undo2 className="w-4 h-4" /> Deshacer
-        </button>
-        <button
-          type="button"
-          onClick={onRedo}
-          disabled={!canRedo}
-          className="flex-1 flex items-center justify-center gap-1 py-2 rounded-lg border border-gray-200 text-xs font-semibold text-gray-600 disabled:opacity-40"
-        >
-          <Redo2 className="w-4 h-4" /> Rehacer
-        </button>
-        <button
-          type="button"
-          onClick={onDeleteSelected}
-          disabled={selectedIndex < 0}
-          className="flex items-center justify-center gap-1 py-2 px-3 rounded-lg border border-red-200 text-xs font-semibold text-red-600 disabled:opacity-40"
-        >
-          <Trash2 className="w-4 h-4" />
-        </button>
-      </div>
+      )}
+      {tool === "line" && <p className="px-2 pb-1 text-xs text-slate-600">Para cubrir una superficie, usa Pincel o Polígono.</p>}
     </div>
   );
 }

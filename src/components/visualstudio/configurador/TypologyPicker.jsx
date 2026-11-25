@@ -1,21 +1,12 @@
 import React, { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { base44 } from "@/api/base44Client";
-
-const asList = (res) => (Array.isArray(res) ? res : (res?.items || []));
+import useConstructionTypologies from "./useConstructionTypologies";
 
 // Selector de tipología. Las claves salen SIEMPRE de ConstructionTypology:
 // no hay una lista de tipologías escrita en el frontend. Solo se ofrecen las
 // activas y solo las hojas (una tipología con hijas agrupa, no se elige).
 export default function TypologyPicker({ value, onChange, disabled }) {
-  const { data = [], isLoading } = useQuery({
-    queryKey: ["construction-typologies"],
-    queryFn: () => base44.entities.ConstructionTypology
-      .filter({ active: true }, "order")
-      .then(asList),
-    staleTime: 60000,
-  });
+  const { data = [], isLoading } = useConstructionTypologies();
 
   const groups = useMemo(() => {
     const rows = (data || []).filter((row) => row.active !== false && row.key);

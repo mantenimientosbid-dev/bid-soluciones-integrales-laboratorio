@@ -43,6 +43,10 @@
       "type": "string",
       "description": "Referencia privada de la m\u00e1scara usada en la generaci\u00f3n."
     },
+    "design_scope": {
+      "type": "object",
+      "description": "Alcance confirmado de la propuesta: fotograf\u00eda, operaci\u00f3n, contornos en el espacio normalizado de la imagen, objeto seleccionado y resoluci\u00f3n de la m\u00e1scara."
+    },
     "intervention_type": {
       "type": "string",
       "enum": [

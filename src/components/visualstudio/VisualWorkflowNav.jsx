@@ -5,9 +5,9 @@ import { Camera, PencilRuler, Images, Layers, CheckCircle2, ChevronLeft, Chevron
 export const WORKFLOW_STEPS = [
   { key: "foto", label: "Foto", title: "1. Tu fotografía", hint: "Toma o elige la fotografía del espacio que quieres transformar.", Icon: Camera },
   { key: "disenar", label: "Diseñar", title: "2. Diseña sobre la foto", hint: "Marca zonas, agrega objetos y acomódalos. Puedes continuar sin medidas.", Icon: PencilRuler },
-  { key: "visualizar", label: "Visualizar", title: "3. Genera tu propuesta", hint: "Describe el resultado deseado, elige acabados y revisa las alternativas.", Icon: Images },
+  { key: "visualizar", label: "Visualizar", title: "3. Visualiza y aprueba", hint: "Revisa las zonas elegidas y compara la propuesta con la fotografía original.", Icon: Images },
   { key: "etapas", label: "Etapas", title: "4. Proceso constructivo", hint: "Prepara y revisa las etapas de trabajo; generar imágenes requiere confirmación.", Icon: Layers },
-  { key: "resultado", label: "Resultado", title: "5. Seguimiento y cierre", hint: "Compara la propuesta aprobada con los avances y la obra terminada.", Icon: CheckCircle2 },
+  { key: "resultado", label: "Resultado", title: "5. Resultado", hint: "Consulta la propuesta aprobada y el seguimiento cuando la obra esté confirmada.", Icon: CheckCircle2 },
 ];
 export default function VisualWorkflowNav({active,onChange,hasPhoto,hasRegions,hasVariants,hasApproved}){
   const i=Math.max(0,WORKFLOW_STEPS.findIndex(s=>s.key===active));

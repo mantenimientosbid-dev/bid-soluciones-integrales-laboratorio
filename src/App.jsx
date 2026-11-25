@@ -285,6 +285,12 @@ const AuthenticatedApp = () => {
 };
 
 
+function SiteSupportWidgets() {
+  const { pathname } = useLocation();
+  if (pathname.replace(/\/$/, "") === "/visual-studio/sesion") return null;
+  return <><FloatingWhatsApp /><FloatingChatBot /></>;
+}
+
 function App() {
 
   return (
@@ -298,10 +304,9 @@ function App() {
             <AuthenticatedApp />
             <PreviewBanner />
           </PreviewProvider>
+          <SiteSupportWidgets />
         </Router>
         <Toaster />
-        <FloatingWhatsApp />
-        <FloatingChatBot />
         <DemoBanner />
       </QueryClientProvider>
     </AuthProvider>
