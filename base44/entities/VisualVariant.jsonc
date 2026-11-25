@@ -119,10 +119,12 @@
       "default": "pendiente"
     },
     "model": {
-      "type": "string"
+      "type": "string",
+      "rls": { "read": { "user_condition": { "role": "admin" } } }
     },
     "prompt": {
-      "type": "string"
+      "type": "string",
+      "rls": { "read": { "user_condition": { "role": "admin" } } }
     },
     "generation_round": {
       "type": "number",
