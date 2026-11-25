@@ -322,10 +322,14 @@ async function executeRenderPlan(base44, user, body, action, environment) {
         ? await sr.entities.AIProcessingJob.get(plan.execution_job_id).catch(() => null)
         : null;
       if (!job) {
-        return Response.json({ plan, status: plan.execution_status, job: null });
+        return Response.json({ plan, status: plan.execution_status, job: null,
+          ...(plan.execution_status === 'completado' ? { image_uri: plan.result_image_uri } : {}),
+        });
       }
       if (!POLL_SAFE_STATES.includes(job.status)) {
-        return Response.json({ plan, status: job.status, job });
+        return Response.json({ plan, status: job.status, job,
+          ...(job.status === 'completado' ? { image_uri: plan.result_image_uri || job.output_uri } : {}),
+        });
       }
 
       // Trabajo simulado: no se consulta al proveedor.

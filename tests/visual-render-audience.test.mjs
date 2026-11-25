@@ -122,3 +122,20 @@ test("el adaptador nativo conserva la foto base y agrega la referencia de diseñ
   });
   assert.deepEqual(input.existing_image_urls, ["fixture:base", "fixture:approved", "fixture:mask"]);
 });
+
+test("el estado ya completado conserva la confirmación de imagen para el perfil común", async () => {
+  const execute = await handler("renderPlanExecute", {
+    createClientFromRequest: () => ({
+      auth: { me: async () => ({ role: "arquitecto" }) },
+      asServiceRole: { entities: {
+        RenderPlan: { get: async () => ({ execution_job_id: "job", visual_session_id: "s", result_image_uri: "private" }) },
+        AIProcessingJob: { get: async () => ({ status: "completado" }) },
+      } },
+    }),
+    resolveVisualTarget: async () => ({ session: { id: "s" } }),
+    loadEngineConfig: async () => ({}),
+    publicRenderExecution,
+  });
+  const response = await execute(request("status", { plan_id: "plan" }));
+  assert.deepEqual(await response.json(), { status: "completado", image_ready: true });
+});

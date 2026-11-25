@@ -157,7 +157,7 @@ export default function ConstructionFlowPanel({
     queryClient.invalidateQueries({ queryKey: ["render-plans"] });
   };
 
-  useRenderResume({ plans: plans || [], enabled: !!sequenceId, onSettled: refreshStages });
+  useRenderResume({ plans: plans || [], enabled: !!sequenceId && !generatePlans.length, onSettled: refreshStages });
 
   const handlePrepare = async (reviewConfirmed = false) => {
     if (preparing.current || loading || hasLoadError || !finalVariant
