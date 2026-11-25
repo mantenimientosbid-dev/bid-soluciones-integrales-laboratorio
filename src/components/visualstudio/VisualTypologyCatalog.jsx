@@ -7,7 +7,8 @@ const FACE_COLORS = {
   front: "#D3E7E8",
   side: "#9CBFBE",
   top: "#F1F7F4",
-  opening: "#BDCFC4",
+  opening: "#35545D",
+  reveal: "#8BA9AB",
 };
 
 function TypologyThumbnail({ guide }) {
@@ -30,24 +31,27 @@ function TypologyThumbnail({ guide }) {
 }
 
 export default function VisualTypologyCatalog({ rows, isLoading, isError, retry, selectedKey, onPlace }) {
-  const groups = useMemo(() => buildVisualCatalog(rows), [rows]);
+  const groups = useMemo(() => buildVisualCatalog(rows).filter(({ items }) => items.length), [rows]);
   const [category, setCategory] = useState(null);
   const optionsId = useId();
   const selectedGroup = groups.find(({ items }) => items.some(({ key }) => key === selectedKey));
-  const firstAvailable = groups.find(({ items }) => items.length);
-  const current = groups.find(({ key }) => key === category) || selectedGroup || firstAvailable || groups[0];
+  const current = groups.find(({ key }) => key === category) || selectedGroup || groups[0];
 
   if (isLoading) {
     return <p role="status" className="flex items-center gap-2 py-2 text-xs text-gray-600"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Cargando biblioteca…</p>;
   }
 
-  if (isError && !firstAvailable) {
+  if (isError && !current) {
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">
         <p role="status">No se pudo cargar la biblioteca.</p>
         <button type="button" onClick={() => retry()} className="min-h-10 px-2 font-bold underline">Reintentar</button>
       </div>
     );
+  }
+
+  if (!current) {
+    return <p role="status" className="rounded-lg bg-[#EFF6F5] px-3 py-2 text-xs text-gray-700">La biblioteca no tiene tipologías activas.</p>;
   }
 
   return (
@@ -69,39 +73,35 @@ export default function VisualTypologyCatalog({ rows, isLoading, isError, retry,
         ))}
       </div>
       <div id={optionsId} role="group" aria-label={current.label}>
-        {current.items.length ? (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
-            {current.items.map(({ key, label }) => {
-              const guide = getObjectGuide(key);
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-label={`Colocar ${label} sobre la foto${guide.id === "personalizado" ? ", guía genérica" : ""}`}
-                  onClick={() => onPlace(key)}
-                  className={`group flex min-w-0 flex-col overflow-hidden rounded-xl border bg-white text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#126C79] ${
-                    selectedKey === key ? "border-[#126C79] ring-1 ring-[#126C79]" : "border-[#BDCFD4] hover:border-[#126C79]"
-                  }`}
-                >
-                  <span className="block h-24 w-full bg-[#EFF6F5] group-hover:bg-[#E4F0EF]">
-                    <TypologyThumbnail guide={guide} />
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
+          {current.items.map(({ key, label }) => {
+            const guide = getObjectGuide(key);
+            const description = guide.id === "barra" ? "Almacenamiento abierto"
+              : guide.id === "personalizado" ? "Guía genérica" : "";
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-label={`Colocar ${label} sobre la foto${description ? `, ${description.toLowerCase()}` : ""}`}
+                onClick={() => onPlace(key)}
+                className={`group flex min-w-0 flex-col overflow-hidden rounded-xl border bg-white text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#126C79] ${
+                  selectedKey === key ? "border-[#126C79] ring-1 ring-[#126C79]" : "border-[#BDCFD4] hover:border-[#126C79]"
+                }`}
+              >
+                <span className="block h-24 w-full bg-[#EFF6F5] group-hover:bg-[#E4F0EF]">
+                  <TypologyThumbnail guide={guide} />
+                </span>
+                <span className="flex min-h-12 w-full flex-1 items-center justify-between gap-1.5 p-2.5 text-xs font-bold text-[#013144]">
+                  <span className="min-w-0 break-words">
+                    {label}
+                    {description && <span className="mt-0.5 block text-[11px] font-normal text-gray-600">{description}</span>}
                   </span>
-                  <span className="flex min-h-12 w-full flex-1 items-center justify-between gap-1.5 p-2.5 text-xs font-bold text-[#013144]">
-                    <span className="min-w-0 break-words">
-                      {label}
-                      {guide.id === "personalizado" && <span className="mt-0.5 block text-[11px] font-normal text-gray-600">Guía genérica</span>}
-                    </span>
-                    <Plus aria-hidden="true" className="h-4 w-4 shrink-0 text-[#126C79]" />
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <p role="status" className="rounded-lg bg-[#EFF6F5] px-3 py-2 text-xs text-gray-700">
-            {firstAvailable ? "No hay tipologías activas en esta categoría." : "La biblioteca no tiene tipologías activas."}
-          </p>
-        )}
+                  <Plus aria-hidden="true" className="h-4 w-4 shrink-0 text-[#126C79]" />
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

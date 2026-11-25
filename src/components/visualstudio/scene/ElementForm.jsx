@@ -13,6 +13,7 @@ import SystemPicker from "../configurador/SystemPicker";
 
 const REGION_LABEL = REGION_TYPES.reduce((acc, type) => ({ ...acc, [type.key]: type.label }), {});
 const fieldCls = "w-full px-2.5 py-2 rounded-lg border border-gray-200 text-xs text-gray-800 bg-white";
+const contextualField = "min-h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900";
 const labelCls = "block text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1";
 
 const STATUS_UI = {
@@ -195,6 +196,7 @@ export default function ElementForm({
       }
       meta.visual_material = visualMaterial.trim();
       meta.acabado = visualFinish.trim();
+      if (typologyKey === "barra") meta.almacenamiento = values.almacenamiento || "";
       meta.measurement_pending = measurementPending;
       meta.configuration_status = measurementPending ? "conceptual" : "detallada";
     }
@@ -322,12 +324,14 @@ export default function ElementForm({
 
       {contextual ? (
         <div className="space-y-3">
-          <label className="block text-sm font-semibold text-[#013144]">Material
-            <input value={visualMaterial} onChange={(event) => setVisualMaterial(event.target.value)} className={fieldCls} />
+          <label className="block space-y-1 text-sm font-semibold text-[#013144]"><span>Material</span>
+            <input value={visualMaterial} onChange={(event) => setVisualMaterial(event.target.value)} className={contextualField} />
           </label>
-          <label className="block text-sm font-semibold text-[#013144]">Acabado
-            <input value={visualFinish} onChange={(event) => setVisualFinish(event.target.value)} className={fieldCls} />
+          <label className="block space-y-1 text-sm font-semibold text-[#013144]"><span>Acabado</span>
+            <input value={visualFinish} onChange={(event) => setVisualFinish(event.target.value)} className={contextualField} />
           </label>
+          {typologyKey === "barra" && <FieldGroup fields={fields.filter(({ key }) => key === "almacenamiento")}
+            values={values} onChange={setValue} idPrefix="el-funcion" showMeasureMetadata={false} />}
           <p className="text-sm font-semibold text-[#013144]">Medidas opcionales</p>
           <FieldGroup fields={fields.filter((field) => field.type === FIELD_TYPES.MEDIDA).map((field) => ({ ...field, required: false }))}
             values={values} onChange={setValue} idPrefix="el-medida" showMeasureMetadata={false} />
@@ -386,7 +390,7 @@ export default function ElementForm({
             id="el-type"
             value={elementType}
             onChange={(e) => { setElementType(e.target.value); touch(); }}
-            className={fieldCls}
+            className={contextual ? contextualField : fieldCls}
           >
             {ELEMENT_TYPES.map((type) => <option key={type.key} value={type.key}>{type.label}</option>)}
           </select>

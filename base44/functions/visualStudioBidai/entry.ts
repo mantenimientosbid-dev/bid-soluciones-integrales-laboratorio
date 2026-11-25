@@ -1,5 +1,6 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { resolveVisualTarget, sanitizeMessage } from '../../shared/visualStudioAccess.js';
+import { describeBarraStorage, resolveBarraStorage } from '../../shared/visualBarra.js';
 import {
   hasVisualMeasureConflict, interventionOperation, mergeSuggestedMeasures, missingVisualInputs, summarizeIntervention, visualMeasures,
 } from '../../shared/visualIntervention.js';
@@ -82,12 +83,13 @@ Trabajo de la fotografía seleccionada: ${JSON.stringify(context)}
 Medidas ya registradas en metros: ${JSON.stringify(measures)}
 Materiales elegidos: ${JSON.stringify(recordedMaterials)}
 Partes a conservar: ${JSON.stringify(recordedPreserve)}
+${context.typology === 'barra' ? describeBarraStorage(resolveBarraStorage(context.storage, instructions)) : ''}
 
 Reglas:
 - intervention_type: construccion (agregar muros, bardas, techumbres, pérgolas, habitaciones), demolicion (quitar o demoler algo), remodelacion (cambiar acabados, pintura, pisos, recubrimientos) o reparacion (corregir daños visibles).
 - materials: materiales y acabados concretos con color hex aproximado cuando el usuario mencione un color (ej. porcelanato gris claro #D9D9D9). Máximo 4.
 - preserve: elementos que el usuario pide conservar explícitamente.
-- measurements: solo medidas explícitas en la instrucción. Omite las que no se mencionan, nunca completes ni verifiques medidas.
+- measurements: solo medidas explícitas en la instrucción. Omite las que no se mencionan, nunca completes ni verifiques medidas. En una barra, el largo frontal corresponde a width_m, el fondo a depth_m y la altura de la cubierta a height_m.
 - aesthetic_preferences: preferencias estéticas (color, estilo, tono).
 - construction_specs: especificaciones constructivas (material estructural, altura, calibre, tipo de instalación).
 Esta tarea es una propuesta visual conceptual. La ubicación, el diagnóstico estructural y las medidas faltantes no son requisitos para visualizar. Conserva la intención y los materiales elegidos. No emitas instrucciones de demolición ni afirmes que un elemento se puede retirar de forma segura.`;
@@ -108,7 +110,7 @@ Esta tarea es una propuesta visual conceptual. La ubicación, el diagnóstico es
       construction_specs: data?.construction_specs || [],
       missing_info: [
         ...missingVisualInputs(['zona'], { hasRegion: body.has_region === true, description: instructions }),
-        ...(hasVisualMeasureConflict(instructions, measures)
+        ...(hasVisualMeasureConflict(instructions, measures, context.typology)
           ? ['Las medidas de la descripción difieren de las guardadas. Revisa la ficha para confirmar cuál versión quieres usar.']
           : []),
       ],

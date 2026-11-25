@@ -2,12 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
 import { ChevronLeft, Loader2, AlertTriangle, CheckCircle2, ExternalLink } from "lucide-react";
 import CanvasEditor from "@/components/visualstudio/CanvasEditor";
 import ObjectPlacementToolbar from "@/components/visualstudio/ObjectPlacementToolbar";
-import {makeObjectRegion,isObjectRegion,transformObjectRegion,objectTypologyFromRegion} from "@/lib/visualObjectPlacement";
+import {makeObjectRegion,isObjectRegion,objectTypologyFromRegion} from "@/lib/visualObjectPlacement";
 import EditorToolbar from "@/components/visualstudio/EditorToolbar";
 import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
@@ -28,9 +28,13 @@ import { usePhotoInterventionElements } from "@/lib/usePhotoInterventionElements
 import { approvedProposalForPhoto, proposalMatchesPhoto, saveProposalApproval } from "@/lib/visualApproval";
 import { designFields, proposalTargetRegions, updateDesignRegions } from "@/lib/visualDesign";
 import ProposalScopeReview from "@/components/visualstudio/ProposalScopeReview";
+import ApprovedVisualResult from "@/components/visualstudio/ApprovedVisualResult";
 import {
   defaultVisualDescription, getInterventionElement, mergeSuggestedMeasures, summarizeIntervention, visualMeasures,
 } from "../../base44/shared/visualIntervention.js";
+import { barraMaterialFromInstruction, barraMeasuresFromInstruction, resolveBarraStorage } from "../../base44/shared/visualBarra.js";
+
+const STORAGE_LABEL = { abierto: "Abierto", puertas: "Con puertas", cajones: "Con cajones" };
 
 function imageSize(url) {
   return new Promise((resolve) => {
@@ -140,11 +144,14 @@ export default function VisualStudioSession() {
   livePhoto.current = photoId;
   const regions = loadedPhoto === photoId ? photoRegions : [];
   const { elements: photoElements } = usePhotoInterventionElements(sessionId, photoId);
-  const registeredElement = loadedPhoto === photoId ? getInterventionElement(photoElements, regions, selectedIndex) : null;
+  const editableRegions = regions.filter((region) => region.type !== "conservar");
+  const singleBar = editableRegions.length === 1 && objectTypologyFromRegion(editableRegions[0]) === "barra" ? editableRegions[0] : null;
+  const workRegionIndex = selectedIndex < 0 && singleBar ? regions.indexOf(singleBar) : selectedIndex;
+  const registeredElement = loadedPhoto === photoId ? getInterventionElement(photoElements, regions, workRegionIndex) : null;
   const configured = registeredElement ? summarizeIntervention(registeredElement) : null;
   const registeredOperation = OPERATION_BY_REGION[configured?.operation];
   const selectedRegion = regions[selectedIndex];
-  const workRegion = selectedRegion || (regions.length === 1 ? regions[0] : null);
+  const workRegion = selectedRegion || singleBar || (regions.length === 1 ? regions[0] : null);
   const workPrefix = `${sessionId}/${photoId}/`;
   const workKey = workPrefix + (workRegion?.localKey || workRegion?.id || "general");
   liveWork.current = workKey;
@@ -178,8 +185,32 @@ export default function VisualStudioSession() {
   const scopedVariants = variants.filter((variant) => proposalMatchesPhoto(variant, activeImage, singlePhoto));
   const proposalTargets = proposalTargetRegions(regions, REGION_BY_OPERATION[operation],
     selectedRegion && selectedRegion.type !== "conservar" ? selectedRegion.localKey || selectedRegion.id : "");
-  const targetElementIds = [...new Set(proposalTargets.filter((region) => region.type !== "conservar").map((region) => region.elementId).filter(Boolean))];
-  const proposalElementId = configured?.elementId || (targetElementIds.length === 1 ? targetElementIds[0] : undefined);
+  const activeTargets = proposalTargets.filter((region) => region.type !== "conservar");
+  const proposalElementId = activeTargets.length === 1 ? configured?.elementId || activeTargets[0].elementId || undefined : undefined;
+  const needsBarSelection = activeTargets.length > 1 && activeTargets.some((region) => (
+    objectTypologyFromRegion(region) === "barra"
+    || photoElements.some((element) => element.id === region.elementId && element.typology_key === "barra")
+  ));
+  const proposalIsBarra = activeTargets.length === 1 && (configured?.typology === "barra"
+    || objectTypologyFromRegion(activeTargets[0]) === "barra");
+  const selectedStorage = proposalIsBarra
+    ? resolveBarraStorage(configured?.storage, instructions)
+    : "";
+  const proposalMeasurements = proposalIsBarra
+    ? mergeSuggestedMeasures(measurements, barraMeasuresFromInstruction(instructions))
+    : measurements;
+  const statedBarMaterial = proposalIsBarra && barraMaterialFromInstruction(instructions);
+  const proposalMaterials = statedBarMaterial && !configured?.material && (configured || !materials.length)
+    ? [{ name: statedBarMaterial, finish: configured?.finish }]
+    : materials;
+  const storageForRegion = (region) => {
+    if (objectTypologyFromRegion(region) !== "barra") return undefined;
+    const key = region.localKey || region.id;
+    const index = regions.findIndex((item) => (item.localKey || item.id) === key);
+    const element = index >= 0 ? getInterventionElement(photoElements, regions, index) : null;
+    const description = workDrafts[workPrefix + key]?.instructions ?? region.visualWork?.instructions;
+    return resolveBarraStorage(element?.technical_meta?.almacenamiento, description || "");
+  };
   const needsRailingReview = /barandal|protecci[oó]n contra ca[ií]das/i.test([instructions, ...scopedVariants.map((variant) => variant.instructions)].join(" "));
   const { data: trackingAccess } = useQuery({
     queryKey: ["visual-progress-access", sessionId, approvedVariant?.id],
@@ -238,29 +269,26 @@ export default function VisualStudioSession() {
     return () => { current = false; };
   }, [photoId, sessionId]);
 
+  const selectMatchingRegion = (next) => {
+    const previous = regions[selectedIndex];
+    const key = previous?.localKey || previous?.id;
+    setSelectedIndex(key ? next.findIndex((region) => (region.localKey || region.id) === key) : -1);
+  };
+
   const applyRegions = (next) => {
     if (!photoId || loadedPhoto !== photoId) return;
     setUndoStack((s) => [...s, regions]);
     setRedoStack([]);
-    const previous = regions[selectedIndex];
-    const nextIndex = previous && next.findIndex((region) => (region.localKey || region.id) === (previous.localKey || previous.id));
-    setSelectedIndex(Number.isInteger(nextIndex) ? nextIndex : -1);
+    selectMatchingRegion(next);
     setRegions(next.map((region) => region.id || region.localKey ? region : { ...region, localKey: crypto.randomUUID() }));
   };
 
   const addObject = (key) => {
     if (!activeImage || loadedPhoto !== photoId || !canEditObjects) return;
-    applyRegions([...regions,makeObjectRegion(key)]);
+    applyRegions([...regions,makeObjectRegion(key, regions)]);
     setSelectedIndex(regions.length);
     setTool("objeto");
     setRegionType("construccion");
-  };
-
-  const transformSelectedObject = (change) => {
-    if(!canEditObjects || !isObjectRegion(regions[selectedIndex]))return;
-    applyRegions(regions.map((r,i)=>i===selectedIndex?transformObjectRegion(r,change):r));
-    setSelectedIndex(selectedIndex);
-    setTool("objeto");
   };
 
   const configureSelectedObject = async () => {
@@ -313,7 +341,7 @@ export default function VisualStudioSession() {
     setRedoStack((s) => [...s, regions]);
     setUndoStack((s) => s.slice(0, -1));
     setRegions(prev);
-    setSelectedIndex(-1);
+    selectMatchingRegion(prev);
   };
 
   const redo = () => {
@@ -322,7 +350,7 @@ export default function VisualStudioSession() {
     setUndoStack((s) => [...s, regions]);
     setRedoStack((s) => s.slice(0, -1));
     setRegions(next);
-    setSelectedIndex(-1);
+    selectMatchingRegion(next);
   };
 
   const deleteSelected = () => {
@@ -539,6 +567,10 @@ export default function VisualStudioSession() {
       setError("Marca al menos una zona sobre la fotografía.");
       return;
     }
+    if (needsBarSelection) {
+      setError("Selecciona una sola barra en Diseñar para generar con sus propias medidas y materiales.");
+      return;
+    }
     if (!instructions.trim()) {
       setError("Escribe qué quieres cambiar.");
       return;
@@ -594,9 +626,9 @@ export default function VisualStudioSession() {
           configured?.frame === "retirado" ? "El hueco ya está libre de puerta y marco." : "",
           configured?.jointTreatment ? `Tratamiento de juntas: ${configured.jointTreatment}.` : "",
         ].filter(Boolean).join("\n"),
-        materials,
+        materials: proposalMaterials,
         preserve: preserve.split(",").map((s) => s.trim()).filter(Boolean),
-        measurements,
+        measurements: proposalMeasurements,
         variant_label: variantLabel,
         zone: session?.zone_name || "",
       });
@@ -779,7 +811,7 @@ export default function VisualStudioSession() {
   }
 
   return (
-    <div className="min-h-[100dvh] bg-[#F4F6F8] pb-28 overflow-x-hidden">
+    <div className="min-h-[100dvh] bg-[#F4F6F8] pb-8 overflow-x-clip">
       <div className="max-w-6xl mx-auto px-3 sm:px-4 pt-4">
         <div className="flex items-center gap-2 mb-3">
           <Link to="/visual-studio" className="flex items-center gap-1 text-xs font-semibold text-gray-500">
@@ -858,6 +890,7 @@ export default function VisualStudioSession() {
                       selectedIndex={selectedIndex}
                       onSelect={setSelectedIndex}
                       onChange={applyRegions}
+                      getRegionStorage={storageForRegion}
                     />
                     <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm">
                       <p className="text-slate-600">{regions.length} {regions.length === 1 ? "zona" : "zonas"}{savedAt ? ` · guardado ${savedAt}` : ""}</p>
@@ -872,7 +905,6 @@ export default function VisualStudioSession() {
                     {canEditObjects && <ObjectPlacementToolbar
                       selectedRegion={regions[selectedIndex]}
                       onAdd={addObject}
-                      onTransform={transformSelectedObject}
                       onConfigure={configureSelectedObject}
                       configuring={configuringObject}
                     />}
@@ -891,6 +923,7 @@ export default function VisualStudioSession() {
                     onEditWork={editRegisteredWork}
                     typologyLabel={objectTypologyFromRegion(selectedRegion).replaceAll("_", " ")}
                     showPropertiesAction={!isObjectRegion(selectedRegion)}
+                    storageLabel={selectedStorage ? STORAGE_LABEL[selectedStorage] : ""}
                     bidaiSummary={work.summary}
                     bidaiSuggestions={work.suggestions}
                     onApplySuggestions={applyBidaiSuggestions}
@@ -933,19 +966,22 @@ export default function VisualStudioSession() {
               <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4" aria-label="Alcance de la propuesta">
                 <h3 className="font-semibold text-[#013144]">{configured?.label || OPERATION_LABELS[operation]}</h3>
                 {instructions.trim() && <p className="text-sm text-slate-700">{instructions}</p>}
-                {!!materials.length && <p className="text-sm text-slate-600">
-                  {materials.map(({ name, finish }) => [name, finish].filter(Boolean).join(" · ")).join(", ")}
+                {!!proposalMaterials.length && <p className="text-sm text-slate-600">
+                  {proposalMaterials.map(({ name, finish }) => [name, finish].filter(Boolean).join(" · ")).join(", ")}
                 </p>}
                 {proposalTargets.length ? <ProposalScopeReview
                   url={pickFile(fileMap, "source", activeImage?.id, activeImage?.file_url)} regions={proposalTargets}
+                  getRegionStorage={(region) => selectedStorage || storageForRegion(region)}
+                  barra={selectedStorage ? { storageLabel: STORAGE_LABEL[selectedStorage], measurements: proposalMeasurements } : null}
                 /> : <p className="text-sm text-slate-600">Marca las zonas que quieres intervenir en Diseñar.</p>}
+                {needsBarSelection && <p className="text-sm text-slate-700">Selecciona una sola barra en Diseñar para generar con sus propias medidas y materiales.</p>}
                 {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
                 <button type="button" onClick={() => setActiveStep(activeImage ? "disenar" : "foto")}
                   className="block min-h-11 text-sm font-semibold text-[#013144] underline">
                   Ajustar zona o instrucciones
                 </button>
                 <button type="button" onClick={() => { setError(""); setProposalConfirm(true); }}
-                  disabled={!proposalTargets.length || !instructions.trim() || savingRegions || generating}
+                  disabled={!proposalTargets.length || needsBarSelection || !instructions.trim() || savingRegions || generating}
                   className="min-h-11 rounded-md bg-[#013144] px-4 text-sm font-semibold text-white disabled:opacity-50">
                   {generating ? "Generando propuesta…" : scopedVariants.length ? "Generar otra propuesta" : "Generar propuesta"}
                 </button>
@@ -1011,6 +1047,14 @@ export default function VisualStudioSession() {
 
           <section id="bid-panel-resultado" role="tabpanel" aria-labelledby="bid-tab-resultado"
             className={activeStep === "resultado" ? "space-y-3" : "hidden"}>
+            {activeStep === "resultado" && finalVariant && <ApprovedVisualResult
+              variant={finalVariant}
+              sessionId={sessionId}
+              sourceId={photoId}
+              imageUrl={pickFile(fileMap, "variant", finalVariant.id, finalVariant.image_url)}
+              onViewImage={setImagePreview}
+              onCompare={setCompare}
+            />}
             {!canTrackWork && (
               <div className="bg-white border border-gray-200 rounded-xl p-3 space-y-2">
                 <p className="text-sm text-slate-700">{approvedVariant
@@ -1059,10 +1103,14 @@ export default function VisualStudioSession() {
 
       <Dialog open={proposalConfirm} onOpenChange={setProposalConfirm}>
         <DialogContent className="max-h-[90dvh] max-w-md overflow-auto">
-          <DialogHeader><DialogTitle>Confirmar propuesta visual</DialogTitle></DialogHeader>
-          <p className="text-sm text-slate-700">Se generará una imagen de las zonas resaltadas. Se consume una generación.</p>
-          <ProposalScopeReview url={pickFile(fileMap, "source", activeImage?.id, activeImage?.file_url)} regions={proposalTargets} />
-          {operation === "construct" && <p className="text-sm text-slate-700">
+          <DialogHeader>
+            <DialogTitle>Confirmar propuesta visual</DialogTitle>
+            <DialogDescription>Se generará una imagen de las zonas resaltadas. Se consume una generación.</DialogDescription>
+          </DialogHeader>
+          <ProposalScopeReview url={pickFile(fileMap, "source", activeImage?.id, activeImage?.file_url)} regions={proposalTargets}
+            getRegionStorage={(region) => selectedStorage || storageForRegion(region)}
+            barra={selectedStorage ? { storageLabel: STORAGE_LABEL[selectedStorage], measurements: proposalMeasurements } : null} />
+          {operation === "construct" && needsRailingReview && <p className="text-sm text-slate-700">
             Si la foto incluye un barandal u otro elemento de protección contra caídas, pide una revisión profesional del uso exterior, anclaje y normativa antes de cotizar o ejecutar.
           </p>}
           <div className="flex justify-end gap-2">

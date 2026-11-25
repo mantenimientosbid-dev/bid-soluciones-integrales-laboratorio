@@ -8,7 +8,7 @@ import { useObraAccess } from "@/hooks/useObraAccess";
 import { usePreview } from "@/lib/previewMode";
 import {
   Home, Search, ClipboardList, Building2, User,
-  Menu, X, LogOut, LayoutDashboard, Wrench, Camera, LayoutGrid, LogIn, UserPlus, FileSpreadsheet, MapPin,
+  Menu, LogOut, LayoutDashboard, Wrench, Camera, LayoutGrid, LogIn, UserPlus, MapPin,
   BarChart2, Settings, Users, MoreHorizontal, GitBranch, FileText, CreditCard, Calendar, HardHat, Crown,
   Info, Mail
 } from "lucide-react";
@@ -70,6 +70,7 @@ const adminNav = [
 ];
 
 export default function Layout({ children, currentPageName }) {
+  const inVisualEditor = currentPageName === "VisualStudioSession";
   const [user, setUser] = useState(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
@@ -308,12 +309,12 @@ export default function Layout({ children, currentPageName }) {
         </header>
 
       {/* Main Content */}
-      <main className={`font-sans pb-20 lg:pb-8 pt-20 ${hideNav ? "lg:pt-0" : ""}`}>
+      <main className={`font-sans pt-20 ${inVisualEditor ? "pb-[env(safe-area-inset-bottom)]" : "pb-20 lg:pb-8"} ${hideNav ? "lg:pt-0" : ""}`}>
         {children}
       </main>
 
       {/* Mobile Bottom Nav */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-[#1E3A8A] border-t border-white/10 z-50 safe-area-bottom">
+      {!inVisualEditor && <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-[#1E3A8A] border-t border-white/10 z-50 safe-area-bottom">
           <div className="flex items-center justify-around h-16 px-2">
             {isAdmin ? (
               <>
@@ -391,7 +392,7 @@ export default function Layout({ children, currentPageName }) {
                   })
             )}
           </div>
-        </nav>
+        </nav>}
     </div>
   );
 }

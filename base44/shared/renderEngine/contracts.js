@@ -113,6 +113,7 @@ export function buildPlanDocument(input = {}) {
       bounds: geometry.bounds || null,
       elements: Array.isArray(geometry.elements) ? geometry.elements : [],
       coverage_norm: Number(geometry.coverage_norm) || 0,
+      ...(geometry.selected_object ? { selected_object: geometry.selected_object } : {}),
     },
     intervention_regions: regionList(input.intervention_regions),
     protected_regions: regionList(input.protected_regions),

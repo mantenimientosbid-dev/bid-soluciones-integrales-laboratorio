@@ -237,7 +237,7 @@ function proposalElements(elements, { scope, elementStage }, systemKey, systemVe
   const active = scope.target_regions.filter((region) => region.type !== "conservar");
   const selected = scope.element;
   const frozenGeometry = new Map(active.filter((region) => region.element_id).map((region) => [region.element_id, region]));
-  if (selected) frozenGeometry.set(selected.id, selected.geometry);
+  if (selected?.id) frozenGeometry.set(selected.id, selected.geometry);
   const relevant = elements.filter((element) => !element.is_deleted && element.status !== "archivado" && (
     frozenGeometry.has(element.id)
     || (element.technical_meta?.auto_created && element.system_key === systemKey
@@ -276,6 +276,7 @@ export function compileRenderPlan(ctx = {}) {
   if (!sequence) errors.push({ code: "secuencia_inexistente", message: "No hay secuencia de etapas." });
 
   const scope = approvedDesign?.scope;
+  const selectedObject = scope?.element;
   if (scope && (scope.source_image_id !== (sourceImage?.id || sequence?.source_image_id)
     || scope.source_image_id !== scene?.source_image_id)) {
     return {
@@ -429,6 +430,10 @@ export function compileRenderPlan(ctx = {}) {
       bounds,
       elements: geometryElements,
       coverage_norm: bounds ? Number((bounds.w * bounds.h).toFixed(5)) : 0,
+      ...(selectedObject?.typology_key === "barra" || selectedObject?.guide_region_id ? { selected_object: {
+        ...selectedObject,
+        ...(approvedDesign.elementConfiguration ? { configuration: approvedDesign.elementConfiguration } : {}),
+      } } : {}),
     },
     intervention_regions: interventionRegions,
     protected_regions: protectedRegions,

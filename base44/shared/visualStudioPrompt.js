@@ -5,6 +5,8 @@
 // La operación manda: `remove` nunca arrastra instrucciones de acabados, para no
 // producir prompts contradictorios (era la causa de que "eliminar" repintara).
 
+import { describeBarraStorage, formatBarraMeasures, resolveBarraStorage } from "./visualBarra.js";
+
 const OPERATION_BASE = {
   remove: "ELIMINA por completo el elemento marcado en el área blanca de la máscara. El elemento debe desaparecer: el espacio que ocupaba debe quedar reconstruido con el fondo real que estaba detrás (muro, piso, cielo, vegetación, mobiliario fijo), con perspectiva, iluminación y texturas coherentes con la fotografía. NO repintes, NO cambies el color y NO sustituyas el acabado del elemento: tiene que dejar de existir.",
   finish: "Sustituye el acabado o material de la superficie marcada en el área blanca de la máscara por el material y color solicitados, conservando juntas, texturas, luces y sombras realistas.",
@@ -50,7 +52,7 @@ function fmtMeasurements(measurements = {}) {
 const SHAPE_LABELS = { brush: "trazo del pincel", rect: "rectángulo", polygon: "polígono", line: "línea" };
 const percentage = (value) => `${Number((value * 100).toFixed(3))}%`;
 
-function describeContour(region) {
+export function describeContour(region) {
   // Los trazos a mano alzada pueden tener cientos de vértices. Su forma exacta
   // se conserva en la máscara; el texto da referencias de ubicación.
   const points = region.shape === "brush" && region.points.length > 16
@@ -76,8 +78,9 @@ function describeProposalScope(scope) {
   ].join("\n");
 }
 
-export function buildVisualPrompt({ operation, intervention_type, instructions, materials, preserve, measurements, zone, designScope }) {
+export function buildVisualPrompt({ operation, intervention_type, instructions, materials, preserve, measurements, zone, designScope, elementConfiguration }) {
   const op = resolveOperation(operation, intervention_type);
+  const isBarra = designScope?.element?.typology_key === "barra";
   const blocks = [];
 
   blocks.push(
@@ -98,6 +101,9 @@ export function buildVisualPrompt({ operation, intervention_type, instructions, 
   blocks.push(`Tipo de intervención: ${OPERATION_LABEL[op]}.`);
   if (instructions) blocks.push(`Instrucción del usuario: ${instructions}`);
   if (designScope) blocks.push(describeProposalScope(designScope));
+  if (isBarra && op === "construct") {
+    blocks.push(describeBarraStorage(resolveBarraStorage(elementConfiguration?.distribution?.almacenamiento, instructions)));
+  }
 
   // En eliminación los materiales y acabados son contradictorios: se omiten.
   if (op !== "remove") {
@@ -105,7 +111,7 @@ export function buildVisualPrompt({ operation, intervention_type, instructions, 
     if (mats) blocks.push(`Materiales y acabados solicitados:\n${mats}`);
   }
 
-  const meas = fmtMeasurements(measurements);
+  const meas = isBarra ? formatBarraMeasures(measurements) : fmtMeasurements(measurements);
   if (meas) blocks.push(`Medidas declaradas por el usuario (referencia aproximada, no escala calibrada): ${meas}.`);
 
   const keep = (preserve || []).filter(Boolean);
