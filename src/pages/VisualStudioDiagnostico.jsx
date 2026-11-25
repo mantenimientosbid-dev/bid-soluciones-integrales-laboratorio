@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
 import { base44 } from "@/api/base44Client";
 import DiagnosticoLista from "@/components/visualstudio/diagnostico/DiagnosticoLista";
 import DiagnosticoComparador from "@/components/visualstudio/diagnostico/DiagnosticoComparador";
 import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
+import RenderPlanPanel from "@/components/visualstudio/RenderPlanPanel";
 
 // Diagnóstico de las generaciones de Eliminar: compara foto, máscara y resultado
 // con métricas de píxeles. Solo lectura: no genera nada ni consume créditos.
@@ -19,21 +20,41 @@ const Row = ({ label, children }) => (
 
 export default function VisualStudioDiagnostico() {
   const [selectedId, setSelectedId] = useState("");
+  const [search] = useSearchParams();
+  const sessionId = search.get("session");
+  const sequenceId = search.get("sequence");
+  const showRenderPlans = !!sessionId && !!sequenceId;
   const { data: user, isPending: checkingAccess } = useQuery({
     queryKey: ["visual-diagnostics-user"],
     queryFn: () => base44.auth.me(),
   });
   const canDiagnose = user?.role === "admin";
+  const { data: renderContext, isPending: loadingRender } = useQuery({
+    queryKey: ["visual-admin-render", sessionId, sequenceId],
+    enabled: canDiagnose && showRenderPlans,
+    queryFn: async () => {
+      const [visualSession, sequence] = await Promise.all([
+        base44.entities.VisualSession.get(sessionId), base44.entities.StageSequence.get(sequenceId),
+      ]);
+      if (!visualSession || visualSession.is_deleted || !sequence || sequence.is_deleted
+        || sequence.visual_session_id !== visualSession.id) return null;
+      const [source, variant] = await Promise.all([
+        sequence.source_image_id ? base44.entities.SourceImage.get(sequence.source_image_id) : null,
+        sequence.visual_variant_id ? base44.entities.VisualVariant.get(sequence.visual_variant_id) : null,
+      ]);
+      return { visualSession, source, variant };
+    },
+  });
 
   const { data: jobs = [] } = useQuery({
     queryKey: ["diagnostico-remove"],
     queryFn: () => base44.entities.AIProcessingJob
       .filter({ operation: "remove" }, { sort: "-created_date", limit: 10 })
       .then((r) => (Array.isArray(r) ? r : r?.items || [])),
-    enabled: canDiagnose,
+    enabled: canDiagnose && !showRenderPlans,
   });
 
-  const job = canDiagnose ? jobs.find((j) => j.id === selectedId) || jobs[0] || null : null;
+  const job = canDiagnose && !showRenderPlans ? jobs.find((j) => j.id === selectedId) || jobs[0] || null : null;
 
   const { data: session } = useQuery({
     queryKey: ["diagnostico-session", job?.visual_session_id],
@@ -59,6 +80,16 @@ export default function VisualStudioDiagnostico() {
 
   if (checkingAccess) return <p role="status" className="p-6 text-sm">Verificando acceso…</p>;
   if (!canDiagnose) return <p role="alert" className="p-6 text-sm">Diagnóstico reservado para administración.</p>;
+  if (showRenderPlans) return (
+    <main className="mx-auto max-w-5xl space-y-4 px-4 py-6">
+      <Link to="/admin/configuracion" className="text-sm font-semibold text-[#013144] underline">Configuración y consumo global</Link>
+      <h1 className="text-xl font-bold text-[#013144]">Diagnóstico de etapas</h1>
+      {renderContext ? (
+        <RenderPlanPanel sessionId={sessionId} scopedSequenceId={sequenceId} session={renderContext.visualSession}
+          activeImage={renderContext.source} finalVariant={renderContext.variant} />
+      ) : <p role="status" className="text-sm text-slate-700">{loadingRender ? "Cargando diagnóstico…" : "No se encontró el proceso solicitado."}</p>}
+    </main>
+  );
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6">

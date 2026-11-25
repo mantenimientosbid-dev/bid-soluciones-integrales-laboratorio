@@ -159,7 +159,7 @@ export default function GenerateStagesDialog({ open, onClose, plans = [], onDone
               className="flex min-h-11 items-center gap-1.5 rounded-md px-3 text-sm font-semibold text-white disabled:opacity-50"
               style={{ backgroundColor: "#013144" }}
             >
-              {pending.length === 1 ? "Generar 1 imagen" : `Generar ${pending.length} imágenes`}
+              Confirmar
             </button>}
             {busy && <Loader2 className="size-4 animate-spin self-center" aria-hidden="true" />}
           </div>

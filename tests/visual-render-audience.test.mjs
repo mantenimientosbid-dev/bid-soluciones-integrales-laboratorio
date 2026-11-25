@@ -19,6 +19,16 @@ const request = (action, more) => new Request("https://local.invalid", {
   body: JSON.stringify({ action, ...more }),
 });
 
+test("los prompts y modelos históricos de variantes requieren permiso de campo administrativo", async () => {
+  const json = await readFile(new URL("../base44/entities/VisualVariant.jsonc", import.meta.url), "utf8");
+  const { properties, rls } = JSON.parse(json);
+  for (const key of ["model", "prompt"]) {
+    assert.deepEqual(properties[key].rls.read, { user_condition: { role: "admin" } });
+  }
+  assert.ok(rls.read.$or.some((rule) => rule["data.client_email"] === "{{user.email}}"));
+  assert.equal(properties.image_uri.rls, undefined);
+});
+
 test("el proceso común recibe el estado y la etapa sin proveedor, costo, prompt ni coordenadas", () => {
   const result = publicRenderPlan({
     id: "record", stage_id: "stage", stage_name: "Colocación de paneles",
