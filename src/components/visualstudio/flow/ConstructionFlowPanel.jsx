@@ -12,6 +12,9 @@ import { useRenderResume } from "@/hooks/useRenderResume";
 import { useDataEnvironment } from "../EnvironmentBadge";
 import { registeredConstructionSystem } from "../../../../base44/shared/visualIntervention.js";
 
+const FORMAT_METERS = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 3 });
+const DIMENSION_LABELS = { width_m: "Frente", height_m: "Alto", depth_m: "Profundidad" };
+
 export default function ConstructionFlowPanel({
   sessionId, session, activeImage, regions, finalVariant,
   instructions, materials, preserve, measurements, registeredSystem, workScope,
@@ -31,7 +34,7 @@ export default function ConstructionFlowPanel({
   useEffect(() => {
     let active = true;
     base44.auth.me().then((user) => {
-      if (active) setCanAdvanced(user?.role === "admin" || user?.role === "arquitecto");
+      if (active) setCanAdvanced(user?.role === "admin");
     }).catch(() => {});
     return () => { active = false; };
   }, []);
@@ -109,10 +112,21 @@ export default function ConstructionFlowPanel({
     || scopeCreated?.sequence;
   const sequenceId = sequence?.id;
   const legacySequence = !!sequenceId && !sequence.system_id;
+  const savedDimensions = sequence?.measurements || finalVariant?.measurements
+    || (registeredSystem?.elementId ? measurements : {});
+  const dimensions = Object.entries(DIMENSION_LABELS).filter(([key]) => Number(savedDimensions?.[key]) > 0);
+  const savedMaterials = sequence?.materials || finalVariant?.materials
+    || (registeredSystem?.material ? [{ name: registeredSystem.material }] : []);
+  const materialNames = [...new Set(savedMaterials.map((item) => item.name).filter(Boolean))];
 
   const stagesQuery = useQuery({
     queryKey: ["visual-stages", sequenceId],
-    queryFn: () => base44.entities.VisualStage.filter({ stage_sequence_id: sequenceId }, "stage_order"),
+    queryFn: async () => {
+      const res = await base44.functions.invoke("visualStudioEtapas", { action: "estado", sequence_id: sequenceId });
+      const data = res?.data ?? res;
+      if (data?.error) throw new Error(data.error);
+      return data.stages || [];
+    },
     enabled: !!sequenceId,
   });
 
@@ -190,7 +204,11 @@ export default function ConstructionFlowPanel({
           const created = await ensureStageSequence({
             sessionId, session, activeImage, regions, finalVariant,
             systemKey: selectedSystem?.key, systemId: selectedSystem?.systemId,
-            instructions, materials, preserve, measurements, existingSequence: needsRepair ? sequence : null,
+            instructions: finalVariant.instructions || instructions,
+            materials: finalVariant.materials?.length ? finalVariant.materials : materials,
+            preserve: finalVariant.preserve_items?.length ? finalVariant.preserve_items.join(", ") : preserve,
+            measurements: finalVariant.measurements || measurements,
+            existingSequence: needsRepair ? sequence : null,
           });
           if (!created.sequence?.id) throw new Error("No se pudieron guardar las etapas.");
           setScopeCreated(created);
@@ -238,9 +256,19 @@ export default function ConstructionFlowPanel({
   return (
     <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
       {finalVariant && (
-        <header className="flex items-center gap-2 border-b border-slate-200 pb-3 text-[#013144]">
-          <Layers className="size-5 shrink-0" aria-hidden="true" />
-          <h3 className="text-base font-semibold">{finalVariant.variant_label}</h3>
+        <header className="space-y-2 border-b border-slate-200 pb-3 text-[#013144]">
+          <h3 className="flex items-center gap-2 text-base font-semibold">
+            <Layers className="size-5 shrink-0" aria-hidden="true" /> {registeredSystem?.label || finalVariant.variant_label}
+          </h3>
+          {!!materialNames.length && <p className="text-sm text-slate-700">{materialNames.join(" · ")}</p>}
+          {dimensions.length ? (
+            <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-slate-700">
+              {dimensions.map(([key, label]) => (
+                <div key={key} className="flex gap-1.5"><dt>{label}</dt><dd className="font-semibold">{FORMAT_METERS.format(savedDimensions[key])} m</dd></div>
+              ))}
+              <div className="w-full text-xs text-slate-600"><dt className="sr-only">Procedencia</dt><dd>Medidas registradas en la propuesta</dd></div>
+            </dl>
+          ) : <p className="text-sm text-slate-600">Medidas por confirmar</p>}
         </header>
       )}
 

@@ -97,7 +97,10 @@ export function buildFunctionalGeometry({ typologyKey = '', measurements = [], t
 
   const functional = {};
   const trace = [];
-  Object.entries(FUNCTIONAL_BY_CLASS[className] || {}).forEach(([slot, measureKey]) => {
+  const functionalFields = typologyKey === 'mueble_tablaroca'
+    ? { ...FUNCTIONAL_BY_CLASS.mueble, composition_height_m: 'alto' }
+    : FUNCTIONAL_BY_CLASS[className] || {};
+  Object.entries(functionalFields).forEach(([slot, measureKey]) => {
     const measure = byKey.get(measureKey);
     if (!measure || !Number.isFinite(Number(measure.value))) return;
     functional[slot] = Number(measure.value);

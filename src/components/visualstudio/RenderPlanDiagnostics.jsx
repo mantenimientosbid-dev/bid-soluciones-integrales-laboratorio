@@ -125,7 +125,7 @@ export default function RenderPlanDiagnostics({ plan, stage }) {
 
       <div className="rounded-lg bg-white border border-gray-200 p-2">
         <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-400">
-          <Ruler className="w-3 h-3" /> Geometría declarada
+          <Ruler className="w-3 h-3" /> Coordenadas de imagen (0–1)
         </p>
         {plan.geometry?.bounds ? (
           <p className="text-[10px] text-gray-600 mt-1">

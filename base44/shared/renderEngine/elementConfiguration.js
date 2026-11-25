@@ -22,7 +22,7 @@ const TYPOLOGY_LABELS = {
 };
 const MEASURE_LABELS = {
   ancho: "ancho", altura_funcional: "altura funcional de trabajo",
-  profundidad: "profundidad", altura_total: "altura total de composición",
+  profundidad: "profundidad", alto: "alto", altura_total: "altura total de composición",
   longitud: "longitud", altura_libre: "altura libre", altura: "altura",
   espesor: "espesor", area_ancho: "ancho de superficie",
   area_largo: "largo de superficie", ancho_hueco: "ancho del vano",
@@ -43,7 +43,10 @@ export function projectElementConfiguration(element = {}) {
     ? element.technical_meta : {};
   const typologyKey = safeText(element?.typology_key, 60);
   if (!typologyKey) return null; // Elemento heredado: no alterar su representación.
-  const config = meta.functional_geometry?.contract === "bid.config.v1"
+  const hasStoredHeight = meta.functional_geometry?.functional_trace?.some((measure) => measure.key === "alto");
+  const needsHeightRepair = typologyKey === "mueble_tablaroca" && !hasStoredHeight
+    && element.measurements?.some((measure) => measure.key === "alto");
+  const config = meta.functional_geometry?.contract === "bid.config.v1" && !needsHeightRepair
     ? meta.functional_geometry
     : buildFunctionalGeometry({
       typologyKey,

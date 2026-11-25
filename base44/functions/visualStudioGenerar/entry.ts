@@ -29,10 +29,12 @@ import { downloadHeaders, estimateCost } from '../../shared/visualEngine/replica
 const VALID_TYPES = ['construccion', 'demolicion', 'remodelacion', 'reparacion'];
 
 export default async function (req) {
+  let admin = false;
   try {
     const base44 = createClientFromRequest(req);
     const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
     if (!user) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    admin = user.role === 'admin';
 
     const body = await req.json().catch(() => ({}));
     const {
@@ -68,7 +70,10 @@ export default async function (req) {
     if (session_id && !session) {
       return Response.json({ error: 'Sesión visual no encontrada' }, { status: 404 });
     }
-    const visualProjectId = visual_project_id || session?.visual_project_id || '';
+    if (session && visual_project_id && visual_project_id !== session.visual_project_id) {
+      return Response.json({ error: 'El proyecto no corresponde a la sesión.' }, { status: 400 });
+    }
+    const visualProjectId = session?.visual_project_id || visual_project_id || '';
     const project = visualProjectId
       ? await sr.entities.VisualProject.get(visualProjectId).catch(() => null)
       : null;
@@ -103,8 +108,10 @@ export default async function (req) {
     if (!route.supported) {
       return Response.json({
         error: 'Esta operación no está habilitada en el motor asignado.',
-        detail: `${OPERATION_LABELS[operation] || operation} usa ${route.provider}, que solo ejecuta: ${(OPERATIONS_BY_PROVIDER[route.provider] || []).map((key) => OPERATION_LABELS[key] || key).join(', ')}.`,
-        provider: route.provider,
+        ...(admin ? {
+          detail: `${OPERATION_LABELS[operation] || operation} usa ${route.provider}, que solo ejecuta: ${(OPERATIONS_BY_PROVIDER[route.provider] || []).map((key) => OPERATION_LABELS[key] || key).join(', ')}.`,
+          provider: route.provider,
+        } : {}),
       }, { status: 400 });
     }
 
@@ -114,8 +121,7 @@ export default async function (req) {
         : 'Faltan los secretos COMFYUI_BASE_URL y COMFYUI_API_KEY.';
       return Response.json({
         error: 'El motor asignado a esta operación no está configurado todavía.',
-        detail,
-        provider: route.provider,
+        ...(admin ? { detail, provider: route.provider } : {}),
       }, { status: 503 });
     }
 
@@ -136,7 +142,8 @@ export default async function (req) {
     const quota = await checkGenerationQuota({ sr, user, config: engine, provider: route.provider });
     if (!quota.allowed) {
       return Response.json(
-        { error: quota.message, code: quota.code, usage: quota.usage },
+        admin ? { error: quota.message, code: quota.code, usage: quota.usage }
+          : { error: 'La generación no está disponible en este momento.' },
         { status: 429 },
       );
     }
@@ -211,13 +218,14 @@ export default async function (req) {
     });
     if (!reservation.allowed) {
       return Response.json(
-        { error: reservation.message, code: reservation.code, usage: reservation.usage },
+        admin ? { error: reservation.message, code: reservation.code, usage: reservation.usage }
+          : { error: 'La generación no está disponible en este momento.' },
         { status: 429 },
       );
     }
     const usageEventId = reservation.event?.id || '';
 
-    const job = await base44.entities.AIProcessingJob.create({
+    const job = await sr.entities.AIProcessingJob.create({
       visual_session_id: session_id,
       client_email,
       status: 'procesando',
@@ -255,7 +263,7 @@ export default async function (req) {
 
     if (outcome.status === 'failed') {
       const message = sanitizeMessage(outcome.error || 'El motor no pudo completar el trabajo', 900);
-      await base44.entities.AIProcessingJob.update(job.id, {
+      await sr.entities.AIProcessingJob.update(job.id, {
         status: 'error',
         error_message: message,
         duration_ms: duration,
@@ -264,7 +272,7 @@ export default async function (req) {
       // El proveedor recibió la solicitud: puede facturarse aunque falle.
       await markFailed(sr, usageEventId, { message, billable: true }).catch(() => null);
       return Response.json(
-        { error: 'No se pudo generar la visualización', detail: message, job_id: job.id },
+        { error: 'No se pudo generar la visualización', ...(admin ? { detail: message, job_id: job.id } : {}) },
         { status: 502 },
       );
     }
@@ -274,7 +282,7 @@ export default async function (req) {
         providerJobId: outcome.provider_job_id || '',
         model: outcome.model || modelForOperation,
       }).catch(() => null);
-      await base44.entities.AIProcessingJob.update(job.id, {
+      await sr.entities.AIProcessingJob.update(job.id, {
         status: 'procesando',
         provider_job_id: outcome.provider_job_id || '',
         model: outcome.model || modelForOperation,
@@ -285,7 +293,7 @@ export default async function (req) {
       return Response.json({
         job_id: job.id,
         status: 'procesando',
-        provider: route.provider,
+        ...(admin ? { provider: route.provider } : {}),
       });
     }
 
@@ -302,7 +310,7 @@ export default async function (req) {
 
     const cost = outcome.cost || {};
     const gpuSeconds = Number(outcome.gpu_seconds);
-    await base44.entities.AIProcessingJob.update(job.id, {
+    await sr.entities.AIProcessingJob.update(job.id, {
       status: 'completado',
       visual_variant_id: variant.id,
       output_uri: imageUri,
@@ -327,11 +335,11 @@ export default async function (req) {
     }).catch(() => null);
 
     const warning = operation === 'remove' && route.provider === 'base44_native'
-      ? 'El motor Base44 no recibe máscaras reales: la eliminación es aproximada y puede repintar el elemento en lugar de reconstruir el fondo.'
+      ? 'La eliminación es aproximada. Revisa cómo quedó la zona antes de aprobar la propuesta.'
       : '';
 
-    return Response.json({ variant, job_id: job.id, status: 'completado', provider: route.provider, warning });
+    return Response.json({ job_id: job.id, status: 'completado', ...(admin ? { variant, provider: route.provider } : { variant_id: variant.id }), warning });
   } catch (error) {
-    return Response.json({ error: sanitizeMessage(error?.message || error, 400) }, { status: 500 });
+    return Response.json({ error: admin ? sanitizeMessage(error?.message || error, 400) : 'No se pudo generar la visualización.' }, { status: 500 });
   }
 }

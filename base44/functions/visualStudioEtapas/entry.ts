@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { publicVisualStage } from '../../shared/renderEngine/presentation.js';
 import { buildStagePrompt } from '../../shared/visualStudioStagePrompt.js';
 import { resolveStageStates } from '../../shared/sceneEngine/states.js';
 import {
@@ -29,7 +30,7 @@ import { estimateCost } from '../../shared/visualEngine/replicate.js';
 
 const STAGE_OPERATIONS = ['construct', 'finish', 'repair'];
 
-async function resolveAccess(base44, user, sessionId) {
+async function resolveAccess(base44, user, sessionId, write = true) {
   const sr = base44.asServiceRole;
   const session = sessionId
     ? await sr.entities.VisualSession.get(sessionId).catch((e) => (e.status === 404 ? null : Promise.reject(e)))
@@ -51,7 +52,7 @@ async function resolveAccess(base44, user, sessionId) {
     client_email: project?.client_email || '',
     project_id: project?.project_id || '',
     responsible_email: obra?.responsible_email || '',
-  }, { write: true });
+  }, { write });
 
   if (!allowed) return { error: 'Forbidden', status: 403 };
   return { session, project, obra };
@@ -127,7 +128,7 @@ async function ensureSequenceWithStages({
       for (const [index, tpl] of ordered.entries()) {
         const row = stagePayload(tpl, index, existing.id);
         if (knownKeys.has(row.stage_key) || knownOrders.has(row.stage_order)) continue;
-        added.push(await base44.entities.VisualStage.create(row));
+        added.push(await sr.entities.VisualStage.create(row));
         if (row.stage_key) knownKeys.add(row.stage_key);
         knownOrders.add(row.stage_order);
       }
@@ -171,7 +172,7 @@ async function ensureSequenceWithStages({
 
   const stages = [];
   for (const [index, tpl] of ordered.entries()) {
-    stages.push(await base44.entities.VisualStage.create(stagePayload(tpl, index, sequence.id)));
+    stages.push(await sr.entities.VisualStage.create(stagePayload(tpl, index, sequence.id)));
   }
 
   await sr.entities.StageSequence.update(sequence.id, { status: 'en_proceso' });
@@ -302,7 +303,7 @@ export default async function (req) {
 
       return Response.json({
         sequence: prepared.sequence,
-        stages: prepared.stages,
+        stages: user.role === 'admin' ? prepared.stages : prepared.stages.map(publicVisualStage),
         project_id: project?.id || '',
       });
     }
@@ -491,6 +492,9 @@ export default async function (req) {
 
     // ── generar: una etapa ─────────────────────────────────────────────────
     if (action === 'generar') {
+      if (user.role !== 'admin') {
+        return Response.json({ error: 'Usa la confirmación de imágenes en Etapas.' }, { status: 403 });
+      }
       const stageId = body?.stage_id || '';
       if (!stageId) return Response.json({ error: 'Falta la etapa' }, { status: 400 });
 
@@ -763,14 +767,14 @@ export default async function (req) {
       .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
     if (!sequence) return Response.json({ error: 'Secuencia no encontrada' }, { status: 404 });
 
-    const access = await resolveAccess(base44, user, sequence.visual_session_id);
+    const access = await resolveAccess(base44, user, sequence.visual_session_id, false);
     if (access.error) return Response.json({ error: access.error }, { status: access.status });
 
     const rows = await sr.entities.VisualStage.filter({ stage_sequence_id: sequenceId });
     const stages = (Array.isArray(rows) ? rows : [])
       .sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
 
-    return Response.json({ sequence, stages });
+    return Response.json({ sequence, stages: user.role === 'admin' ? stages : stages.map(publicVisualStage) });
   } catch (error) {
     return Response.json({ error: sanitizeMessage(error?.message || error, 400) }, { status: 500 });
   }

@@ -60,7 +60,9 @@ export function summarizeIntervention(element) {
 
 export function visualMeasures(measurements, typology) {
   const registered = new Map(list(measurements).map((measure) => [measure.key, measure]));
-  const dimensions = DIMENSIONS_BY_CLASS[geometryClassFor(typology)] || VISUAL_DIMENSIONS;
+  const dimensions = typology === "mueble_tablaroca"
+    ? { width_m: ["ancho", "ancho_total"], height_m: ["alto", "altura_total"], depth_m: ["profundidad"] }
+    : DIMENSIONS_BY_CLASS[geometryClassFor(typology)] || VISUAL_DIMENSIONS;
   return Object.fromEntries(Object.entries(dimensions).flatMap(([dimension, keys]) => {
     const measure = keys.map((key) => registered.get(key)).find((item) => positive(item?.value) && MEASURE_DIVISOR[item?.unit]);
     return measure ? [[dimension, Number(measure.value) / MEASURE_DIVISOR[measure.unit]]] : [];

@@ -76,7 +76,7 @@ export default function GenerateStagesDialog({ open, onClose, plans = [], onDone
       // La etapa ya quedó "generando" en el backend: se refleja de inmediato.
       onStageUpdate?.(plan.stage_id);
 
-      if (data.status === "procesando") {
+      if (["procesando", "en_cola", "ejecutando"].includes(data.status)) {
         try {
           data = await pollPlanStatus(plan.id, {
             isAlive: () => alive.current,
@@ -108,7 +108,7 @@ export default function GenerateStagesDialog({ open, onClose, plans = [], onDone
         break;
       }
 
-      if (data.status === "completado" && data.image_uri) {
+      if (data.status === "completado" && (data.image_uri || data.image_ready)) {
         summary.completed += 1;
       } else if (data.status === "sin_confirmar" || data.status === "abandonado") {
         summary.pending += 1;

@@ -22,7 +22,7 @@ const PLAN_BADGES = {
 // la obra: "completado" significa que la etapa ya tiene su imagen.
 function stageState(stage, plan, url, fileFailed) {
   if (visualPlanNeedsReview(plan)) return { label: "Imagen en revisión", ...AMBER };
-  if (plan?.execution_status === "error" && plan?.remote_state === "fallido") return { label: "Imagen pendiente de reintento", ...RED };
+  if (plan?.retryable || (plan?.execution_status === "error" && plan?.remote_state === "fallido")) return { label: "Imagen pendiente de reintento", ...RED };
   if (stage.status === "generando" || plan?.execution_status === "ejecutando") return { label: "Generando", ...BLUE };
   if (plan?.execution_status === "en_cola") return { label: "En cola", ...BLUE };
   if (stage.status === "error") return { label: "Error de generación", ...RED };

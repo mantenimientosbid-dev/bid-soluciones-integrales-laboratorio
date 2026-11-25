@@ -1,7 +1,7 @@
 const RUNNING_PLANS = new Set(["en_cola", "ejecutando", "generando", "procesando"]);
 
 export function visualPlanNeedsReview(plan) {
-  return !!plan?.execution_job_id && plan.remote_state === "desconocido"
+  return plan?.needs_review === true || !!plan?.execution_job_id && plan.remote_state === "desconocido"
     && ["error", "cancelado"].includes(plan.execution_status);
 }
 
@@ -29,16 +29,16 @@ export function pendingVisualStages(stages, plansByStage = {}, legacySequence = 
   return stages.filter((stage) => {
     const plan = plansByStage[stage.id];
     if (visualPlanNeedsReview(plan) || RUNNING_PLANS.has(plan?.execution_status)) return false;
-    if (stage.status === "generando" && plan?.remote_state !== "fallido") return false;
+    if (stage.status === "generando" && !plan?.retryable && plan?.remote_state !== "fallido") return false;
     return stage.stale === true || plan?.execution_status === "desactualizado"
-      || !(stage.image_uri || stage.image_url || plan?.result_image_uri);
+      || !(stage.image_uri || stage.image_url || plan?.result_image_uri || plan?.has_result);
   });
 }
 
 export function executableVisualPlans(plans, stageIds) {
   const remaining = new Set(stageIds);
   return plans.filter((plan) => {
-    if (!plan.id || !remaining.has(plan.stage_id) || plan.result_image_uri
+    if (!plan.id || !remaining.has(plan.stage_id) || plan.result_image_uri || plan.has_result
       || visualPlanNeedsReview(plan)
       || RUNNING_PLANS.has(plan.execution_status) || ["completado", "desactualizado", "cancelado"].includes(plan.execution_status)) return false;
     remaining.delete(plan.stage_id);

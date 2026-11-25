@@ -14,6 +14,13 @@ const OPERATION_GOALS = {
   repair: "Reparar visualmente lo indicado sin alterar el resto de la escena.",
 };
 
+const FURNITURE_STAGE_TEXT = {
+  bastidor: "Representa únicamente el bastidor del mueble con su posición, proporciones, apoyos y huecos definidos. Las placas, la pasta de juntas y la pintura quedan para fases posteriores.",
+  paneles: "El mismo bastidor permanece bajo los paneles de yeso. Coloca solo los paneles, con tornillos y juntas visibles. La pasta de juntas y la pintura quedan para fases posteriores.",
+  juntas: "Conserva el bastidor y los paneles del mismo mueble. Muestra el tratamiento de juntas y tornillos. La pintura y demás acabados quedan para la última fase.",
+  acabado: "Aplica el acabado de la propuesta aprobada sobre el mismo mueble. Conserva su forma, posición, proporciones y compartimentos.",
+};
+
 function listText(items, fallback) {
   const names = (items || []).map((item) => item.label || item.name || "").filter(Boolean);
   if (!names.length) return fallback;
@@ -35,7 +42,7 @@ function measurementText(measurements = {}) {
   return bits.length ? bits.join(", ") : "sin medidas declaradas";
 }
 
-function configurationText(elements = []) {
+function configurationText(elements = [], furniturePhase) {
   const entries = (Array.isArray(elements) ? elements : [])
     .filter((row) => row?.configuration)
     .map((row) => {
@@ -50,8 +57,8 @@ function configurationText(elements = []) {
         `Elemento ${row.label || row.key || row.id} — tipología ${type}, clase ${config.geometry_class || "sin clase"}`,
         measures.length ? `medidas: ${measures.join("; ")}` : "",
         distribution.length ? `distribución: ${distribution.join("; ")}` : "",
-        config.components?.length ? `componentes: ${config.components.join(", ")}` : "",
-        config.finish && Object.values(config.finish).some(Boolean)
+        config.components?.length && !furniturePhase ? `componentes: ${config.components.join(", ")}` : "",
+        !furniturePhase && config.finish && Object.values(config.finish).some(Boolean)
           ? `acabados: ${Object.entries(config.finish).filter(([,v]) => v).map(([k,v]) => `${k} ${v}`).join(", ")}` : "",
       ].filter(Boolean);
       if (config.geometry_class === "mueble") {
@@ -69,6 +76,8 @@ export function buildRenderPrompt(plan = {}) {
   const zone = constraints.zone || "la zona marcada";
   const total = Number(constraints.total_stages) || 0;
   const order = Number(plan.stage_order) || 0;
+  const furniturePhase = plan.stage_state?.furniture_phase?.phase;
+  const furnitureInProgress = furniturePhase && furniturePhase !== "acabado";
 
   const visible = plan.visible_elements || [];
   const concealed = plan.concealed_elements || [];
@@ -79,7 +88,7 @@ export function buildRenderPrompt(plan = {}) {
     s1_escena: [
       `Fotografía real de ${zone}.`,
       constraints.project_title ? `Proyecto: ${constraints.project_title}.` : "",
-      constraints.instructions ? `Intención declarada por el usuario: ${constraints.instructions}.` : "",
+      constraints.instructions && !furnitureInProgress ? `Intención declarada por el usuario: ${constraints.instructions}.` : "",
     ].filter(Boolean).join(" "),
 
     s2_objetivo: [
@@ -97,12 +106,16 @@ export function buildRenderPrompt(plan = {}) {
       installed.length && !visible.length ? `Instalados fuera de la vista en esta etapa: ${listText(installed, "")}.` : "",
     ].filter(Boolean).join(" ") || "Sin elementos excluidos declarados.",
 
-    s5_materiales: `Materiales: ${materialText(plan.material_configuration)}. Medidas declaradas: ${measurementText(constraints.measurements)}.`,
+    s5_materiales: [
+      !furnitureInProgress ? `Materiales: ${materialText(plan.material_configuration)}.` : "",
+      `Medidas declaradas: ${measurementText(constraints.measurements)}.`,
+    ].filter(Boolean).join(" "),
 
-    s5b_configuracion: configurationText(plan.geometry?.elements || []),
+    s5b_configuracion: configurationText(plan.geometry?.elements || [], furnitureInProgress),
 
     s6_etapa: [
       plan.stage_name ? `Se representa únicamente el estado de la etapa "${plan.stage_name}".` : "",
+      FURNITURE_STAGE_TEXT[furniturePhase] || "",
       "No adelantes acabados ni elementos de etapas posteriores.",
       "No muestres etapas anteriores como si no existieran: lo ya instalado permanece.",
     ].filter(Boolean).join(" "),

@@ -14,6 +14,7 @@ import { qualityIndicators, stageConsistency } from '../../shared/renderEngine/q
 import { toPortablePlan, RENDERPLAN_CONTRACT_VERSION } from '../../shared/renderEngine/contracts.js';
 import { planValidityReport, supersessionUpdates } from '../../shared/renderEngine/validity.js';
 import { evaluatePlanExecution, evaluateStageGeneration } from '../../shared/visualEngine/generationPolicy.js';
+import { publicRenderPlan } from '../../shared/renderEngine/presentation.js';
 
 // BID Construction Engine — Fase 3: motor de planificación de renders.
 //
@@ -45,7 +46,7 @@ async function loadSequence(sr, sessionId, sequenceId) {
       .get(sequenceId)
       .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
     if (!sequence) return null;
-    return sequence.visual_session_id === sessionId ? sequence : null;
+    return sequence.visual_session_id === sessionId && !sequence.is_deleted ? sequence : null;
   }
   const rows = await sr.entities.StageSequence
     .filter({ visual_session_id: sessionId }, { sort: '-created_date', limit: 5 })
@@ -108,6 +109,7 @@ function mergeStageOrders(systemStages, sequenceStages) {
 }
 
 export default async function (req) {
+  let admin = false;
   try {
     const base44 = createClientFromRequest(req);
     const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
@@ -116,6 +118,10 @@ export default async function (req) {
     const body = await req.json().catch(() => ({}));
     const action = String(body?.action || 'list');
     const sr = base44.asServiceRole;
+    admin = user.role === 'admin';
+    if (!admin && !['list', 'plan_stages'].includes(action)) {
+      return Response.json({ error: 'Herramienta reservada para administración' }, { status: 403 });
+    }
 
     // ── capabilities: registro declarado (solo lectura) ─────────────────────
     if (action === 'capabilities') {
@@ -240,8 +246,8 @@ export default async function (req) {
     // ── list ───────────────────────────────────────────────────────────────
     if (action === 'list') {
       const plans = asList(await sr.entities.RenderPlan
-        .filter({ stage_sequence_id: sequence.id }, { sort: 'stage_order', limit: 200 })
-        .catch(() => []));
+        .filter({ stage_sequence_id: sequence.id }, { sort: 'stage_order', limit: 200 }));
+      if (!admin) return Response.json({ plans: plans.map(publicRenderPlan) });
       return Response.json({
         sequence_id: sequence.id,
         scene_id: context.scene?.id || '',
@@ -387,10 +393,16 @@ export default async function (req) {
       const variant = sequence.visual_variant_id
         ? await sr.entities.VisualVariant.get(sequence.visual_variant_id).catch(() => null)
         : null;
+      if ((sequence.source_image_id && (!sourceImage || sourceImage.is_deleted || sourceImage.visual_session_id !== session.id))
+        || (sequence.visual_variant_id && (!variant || variant.is_deleted || variant.status !== 'aprobada'
+          || variant.visual_session_id !== session.id
+          || (variant.source_image_id && variant.source_image_id !== sequence.source_image_id)))) {
+        return Response.json({ error: 'La secuencia tiene referencias fuera de la propuesta o la fotografía.' }, { status: 409 });
+      }
 
       const systemStages = mergeStageOrders(context.systemStages, stages);
       // Solo se permite simular el enrutamiento hacia un proveedor registrado.
-      const providerOverride = ['base44_native', 'replicate_api', 'comfyui_self_hosted']
+      const providerOverride = admin && ['base44_native', 'replicate_api', 'comfyui_self_hosted']
         .includes(String(body?.provider_override || ''))
         ? String(body.provider_override)
         : '';
@@ -505,6 +517,13 @@ export default async function (req) {
         };
       }
 
+      if (!admin) {
+        return Response.json({
+          persisted: persisted.map(publicRenderPlan),
+          failed: failures.length,
+          blocked: !!blockingQuota || budget.blocked,
+        });
+      }
       return Response.json({
         contract: RENDERPLAN_CONTRACT_VERSION,
         session_id: session.id,
@@ -535,6 +554,7 @@ export default async function (req) {
 
     return Response.json({ error: 'Acción no reconocida' }, { status: 400 });
   } catch (error) {
-    return Response.json({ error: sanitizeMessage(error?.message || error, 500) }, { status: 500 });
+    const message = admin ? sanitizeMessage(error?.message || error, 500) : 'No se pudo preparar el proceso.';
+    return Response.json({ error: message }, { status: 500 });
   }
 }

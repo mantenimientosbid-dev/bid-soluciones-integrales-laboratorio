@@ -12,12 +12,13 @@ export function isConfigured() {
 }
 
 export async function submit({ base44, request }) {
-  const { prompt, imageUrl, maskUrl } = request;
+  const { prompt, imageUrl, maskUrl, designReferenceUrl } = request;
   if (!imageUrl) {
     return { status: "failed", error: "No hay fotografía original para enviar al motor." };
   }
 
   const urls = [imageUrl];
+  if (designReferenceUrl && designReferenceUrl !== imageUrl) urls.push(designReferenceUrl);
   if (maskUrl) urls.push(maskUrl);
 
   const result = await base44.asServiceRole.integrations.Core.GenerateImage({

@@ -17,7 +17,7 @@ const MAX_ROUNDS = 30;
 
 export function useRenderResume({ plans, enabled, onSettled }) {
   const ids = (plans || [])
-    .filter((plan) => plan?.execution_job_id && plan.execution_status === "ejecutando")
+    .filter((plan) => plan?.in_flight || (plan?.execution_job_id && plan.execution_status === "ejecutando"))
     .map((plan) => plan.id);
   const signature = ids.join("|");
 

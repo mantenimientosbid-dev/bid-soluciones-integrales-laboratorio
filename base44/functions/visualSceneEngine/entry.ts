@@ -1,4 +1,5 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { publicVisualStage } from '../../shared/renderEngine/presentation.js';
 import { resolveVisualTarget, sanitizeMessage } from '../../shared/visualStudioAccess.js';
 import {
   COORDINATE_SYSTEM, geometrySummary, orientationFor, validateGeometry,
@@ -314,19 +315,20 @@ function elementPayload({ scene, session, user, element, summary }) {
 }
 
 // Marca como desactualizadas (sin borrar) las etapas afectadas de la secuencia.
-async function markStagesStale(base44, sr, sessionId, orders, reason) {
+async function markStagesStale(sr, scene, orders, reason) {
   if (!orders.length) return 0;
-  const rows = await sr.entities.VisualStage
-    .filter({ visual_session_id: sessionId }, { sort: 'stage_order', limit: 60 })
-    .catch(() => []);
-  const stages = asList(rows).filter((s) => orders.includes(Number(s.stage_order)) && s.image_uri);
-  for (const stage of stages) {
-    await base44.entities.VisualStage.update(stage.id, {
-      stale: true,
-      stale_reason: String(reason || '').slice(0, 300),
-    });
+  const sequences = asList(await sr.entities.StageSequence.filter({ visual_session_id: scene.visual_session_id }));
+  let count = 0;
+  for (const sequence of sequences.filter((row) => !row.is_deleted && (row.scene_id
+    ? row.scene_id === scene.id
+    : !!scene.source_image_id && row.source_image_id === scene.source_image_id))) {
+    const rows = await sr.entities.VisualStage.filter({ stage_sequence_id: sequence.id }, { limit: 100 });
+    for (const stage of asList(rows).filter((row) => orders.includes(Number(row.stage_order)) && row.image_uri)) {
+      await sr.entities.VisualStage.update(stage.id, { stale: true, stale_reason: String(reason || '').slice(0, 300) });
+      count += 1;
+    }
   }
-  return stages.length;
+  return count;
 }
 
 // La escritura de la preparación vive en el módulo compartido; aquí solo se le
@@ -1265,7 +1267,7 @@ export default async function (req) {
       );
 
       const staleMarked = mode === 'conservar' ? 0 : await markStagesStale(
-        base44, sr, session.id, stagesAffected,
+        sr, scene, stagesAffected,
         `Cambio de región en la escena v${updatedScene.version}`,
       );
 
@@ -1304,7 +1306,9 @@ export default async function (req) {
       const access = await resolveVisualTarget(base44, user, sequence.visual_session_id);
       if (access.error) return Response.json({ error: access.error }, { status: access.status });
 
-      const scene = await latestScene(sr, sequence.visual_session_id);
+      const scene = sequence.source_image_id
+        ? await sceneForImage(sr, sequence.visual_session_id, sequence.source_image_id)
+        : await latestScene(sr, sequence.visual_session_id);
       const elements = scene ? await sceneElements(sr, scene.id) : [];
       const stageRows = await sr.entities.VisualStage
         .filter({ stage_sequence_id: sequenceId }, { sort: 'stage_order', limit: 50 })
@@ -1376,7 +1380,7 @@ export default async function (req) {
         const key = row.stage_key || `etapa_${row.stage_order}`;
         const next = newOrderByKey.get(key);
         if (next && next !== Number(row.stage_order)) {
-          await base44.entities.VisualStage.update(row.id, { stage_order: next });
+          await sr.entities.VisualStage.update(row.id, { stage_order: next });
         }
       }
 
@@ -1384,7 +1388,8 @@ export default async function (req) {
         .filter({ stage_sequence_id: sequence.id }, { sort: 'stage_order', limit: 50 })
         .catch(() => []);
 
-      return Response.json({ ok: true, stages: asList(refreshed) });
+      const stageList = asList(refreshed);
+      return Response.json({ ok: true, stages: user.role === 'admin' ? stageList : stageList.map(publicVisualStage) });
     }
 
     // ── export ──────────────────────────────────────────────────────────────
