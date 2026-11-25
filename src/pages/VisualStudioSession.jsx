@@ -12,6 +12,7 @@ import EditorToolbar from "@/components/visualstudio/EditorToolbar";
 import SourceStrip from "@/components/visualstudio/SourceStrip";
 import InterventionPanel from "@/components/visualstudio/InterventionPanel";
 import VariantsPanel from "@/components/visualstudio/VariantsPanel";
+import FullImagePreview from "@/components/visualstudio/FullImagePreview";
 import ConstructionFlowPanel from "@/components/visualstudio/flow/ConstructionFlowPanel";
 import VisualWorkflowNav from "@/components/visualstudio/VisualWorkflowNav";
 import SceneElementsPanel from "@/components/visualstudio/scene/SceneElementsPanel";
@@ -25,6 +26,7 @@ import {
 } from "@/lib/visualStudio";
 import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 import { usePhotoInterventionElements } from "@/lib/usePhotoInterventionElements";
+import { approvedProposalForPhoto, proposalMatchesPhoto, saveProposalApproval } from "@/lib/visualApproval";
 import {
   defaultVisualDescription, getInterventionElement, mergeSuggestedMeasures, regionsForVisualProposal, summarizeIntervention, visualMeasures,
 } from "../../base44/shared/visualIntervention.js";
@@ -74,6 +76,10 @@ export default function VisualStudioSession() {
   const [busyId, setBusyId] = useState("");
   const [compare, setCompare] = useState(null);
   const [approveTarget, setApproveTarget] = useState(null);
+  const [approvalError, setApprovalError] = useState("");
+  const approvalRequest = useRef(false);
+  const [imagePreview, setImagePreview] = useState(null);
+  const [processProposalId, setProcessProposalId] = useState("");
   const [quoteResult, setQuoteResult] = useState(null);
 
   // Sincronización herramienta ↔ modo de intervención: una sola fuente de verdad,
@@ -157,7 +163,10 @@ export default function VisualStudioSession() {
   const setInstructions = (value) => setWorkField("instructions", value);
   const setOperation = (value) => setWorkField("operation", value);
   const approvedVariant = variants.find((v) => v.status === "aprobada");
-  const finalVariant = approvedVariant || variants[0];
+  const singlePhoto = images.length === 1;
+  const selectedProposal = variants.find((variant) => variant.id === processProposalId
+    && variant.status === "aprobada" && !variant.is_deleted && proposalMatchesPhoto(variant, activeImage, singlePhoto));
+  const finalVariant = selectedProposal || approvedProposalForPhoto(variants, activeImage, singlePhoto);
 
   // Fotografías y renders son privados: se resuelven con URL firmada temporal.
   const { map: fileMap } = useVisualFiles([
@@ -538,43 +547,36 @@ export default function VisualStudioSession() {
     }
   };
 
+  const openProposalProcess = (proposal) => {
+    const source = images.find((photo) => proposalMatchesPhoto(proposal, photo, singlePhoto));
+    if (source) setActiveImageId(source.id);
+    setProcessProposalId(proposal.id);
+    setActiveStep("etapas");
+  };
+
   const confirmApprove = async () => {
     const v = approveTarget;
-    if (!v) return;
+    if (!v || approvalRequest.current) return;
+    approvalRequest.current = true;
+    setApprovalError("");
     setBusyId(v.id);
     try {
-      const user = await base44.auth.me().catch(() => null);
-      await base44.entities.VisualVariant.update(v.id, {
-        status: "aprobada",
-        approved_at: new Date().toISOString(),
-        approved_by_name: user?.full_name || user?.email || "",
+      const user = await base44.auth.me();
+      const saved = await saveProposalApproval({
+        entities: base44.entities, variant: v, sessionId, project, user,
       });
-      await base44.entities.VisualApproval.create({
-        visual_variant_id: v.id,
-        visual_project_id: v.visual_project_id || "",
-        client_email: v.client_email || "",
-        decision: "aprobada",
-        approved_by_name: user?.full_name || user?.email || "",
-        approved_by_email: user?.email || "",
-        approved_by_role: user?.role || "user",
-        decided_at: new Date().toISOString(),
-      });
-      if (project) {
-        await base44.entities.VisualProject.update(project.id, {
-          status: "aprobado",
-          approved_variant_uri: v.image_uri || "",
-          cover_image_uri: project.cover_image_uri || v.source_image_uri || "",
-        });
-        queryClient.invalidateQueries({ queryKey: ["visual-project", project.id] });
-      }
-      await base44.entities.VisualSession.update(sessionId, { status: "aprobada" });
+      queryClient.setQueryData(["visual-variants", sessionId], (previous = []) =>
+        previous.map((variant) => variant.id === saved.id ? { ...variant, ...saved } : variant));
+      if (project) queryClient.invalidateQueries({ queryKey: ["visual-project", project.id] });
       queryClient.invalidateQueries({ queryKey: ["visual-variants", sessionId] });
       queryClient.invalidateQueries({ queryKey: ["visual-session", sessionId] });
       setApproveTarget(null);
+      openProposalProcess(saved);
       toast({ title: "Propuesta aprobada", description: `${v.variant_label} queda como referencia de la obra.` });
-    } catch (e) {
-      setError(e?.message || "No se pudo aprobar la propuesta.");
+    } catch {
+      setApprovalError("No se pudo completar la aprobación. Intenta nuevamente.");
     } finally {
+      approvalRequest.current = false;
       setBusyId("");
     }
   };
@@ -854,7 +856,9 @@ export default function VisualStudioSession() {
                 <VariantsPanel
                   variants={variants}
                   busyId={busyId}
-                  onApprove={setApproveTarget}
+                  onApprove={(variant) => { setApprovalError(""); setApproveTarget(variant); }}
+                  onOpenProcess={openProposalProcess}
+                  onViewImage={setImagePreview}
                   onDuplicate={duplicateVariant}
                   onDelete={deleteVariant}
                   onQuote={requestQuote}
@@ -872,7 +876,7 @@ export default function VisualStudioSession() {
           <section id="bid-panel-etapas" role="tabpanel" aria-labelledby="bid-tab-etapas"
             className={activeStep === "etapas" ? "space-y-3" : "hidden"}>
             <ConstructionFlowPanel
-              key={workKey}
+              key={`${workKey}/${finalVariant?.id || ""}`}
               sessionId={sessionId}
               session={session}
               activeImage={activeImage}
@@ -884,9 +888,9 @@ export default function VisualStudioSession() {
               measurements={measurements}
               registeredSystem={configured}
               workScope={workKey}
-              sourceUrl={pickFile(fileMap, "source", activeImage?.id, activeImage?.file_url)}
               finalUrl={pickFile(fileMap, "variant", finalVariant?.id, finalVariant?.image_url)}
               onCompare={setCompare}
+              onViewImage={setImagePreview}
               onSaveRegions={saveRegions}
             />
           </section>
@@ -934,15 +938,17 @@ export default function VisualStudioSession() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!!approveTarget} onOpenChange={(o) => !o && setApproveTarget(null)}>
-        <DialogContent className="max-w-md">
+      <FullImagePreview image={imagePreview} onClose={() => setImagePreview(null)} />
+
+      <Dialog open={!!approveTarget} onOpenChange={(o) => !o && !approvalRequest.current && setApproveTarget(null)}>
+        <DialogContent className="max-w-md max-h-[92dvh] overflow-y-auto">
           <DialogHeader><DialogTitle>Aprobar propuesta</DialogTitle></DialogHeader>
           <div className="space-y-3">
             {approveTarget && (
               <img
                 src={pickFile(fileMap, "variant", approveTarget.id, approveTarget.image_url)}
                 alt={approveTarget.variant_label}
-                className="w-full rounded-xl"
+                className="max-h-[38dvh] w-full rounded-lg bg-slate-100 object-contain"
               />
             )}
             <p className="text-sm text-gray-700">
@@ -951,18 +957,19 @@ export default function VisualStudioSession() {
             <p className="text-[11px] text-gray-500">
               Visualización conceptual sujeta a validación técnica, materiales, medidas y condiciones de obra.
             </p>
+            {approvalError && <p role="alert" className="text-sm text-red-700">{approvalError}</p>}
             <div className="flex gap-2">
-              <button type="button" onClick={() => setApproveTarget(null)} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-semibold text-gray-600">
+              <button type="button" onClick={() => setApproveTarget(null)} disabled={busyId === approveTarget?.id} className="min-h-11 flex-1 rounded-lg border border-gray-200 text-sm font-semibold text-gray-600 disabled:opacity-50">
                 Cancelar
               </button>
               <button
                 type="button"
                 onClick={confirmApprove}
                 disabled={busyId === approveTarget?.id}
-                className="flex-1 py-2.5 rounded-xl text-sm font-bold text-white disabled:opacity-60"
+                className="min-h-11 flex-1 rounded-lg text-sm font-bold text-white disabled:opacity-60"
                 style={{ backgroundColor: "#2E9E5B" }}
               >
-                Aprobar diseño
+                {busyId === approveTarget?.id ? "Guardando…" : "Aprobar e ir a Etapas"}
               </button>
             </div>
           </div>

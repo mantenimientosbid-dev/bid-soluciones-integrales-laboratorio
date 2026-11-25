@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, Copy, Trash2, GitCompare, FileText, Loader2, CalendarDays } from "lucide-react";
+import { ArrowRight, Check, Copy, Trash2, GitCompare, FileText, Loader2, CalendarDays, Maximize2 } from "lucide-react";
 import { TYPE_LABEL } from "@/lib/visualStudio";
 import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 
@@ -10,7 +10,7 @@ const STATUS_STYLE = {
   archivada: { label: "Archivada", bg: "#E5E7EB", color: "#374151" },
 };
 
-export default function VariantsPanel({ variants, onApprove, onDuplicate, onCompare, onDelete, onQuote, busyId }) {
+export default function VariantsPanel({ variants, onApprove, onOpenProcess, onViewImage, onDuplicate, onCompare, onDelete, onQuote, busyId }) {
   // Los renders y las fotografías son privados: se resuelven con URL firmada.
   const refs = variants.flatMap((v) => [
     { kind: "variant", id: v.id },
@@ -32,9 +32,20 @@ export default function VariantsPanel({ variants, onApprove, onDuplicate, onComp
       {variants.map((v) => {
         const st = STATUS_STYLE[v.status] || STATUS_STYLE.pendiente;
         const busy = busyId === v.id;
+        const imageUrl = pickFile(map, "variant", v.id, v.image_url);
+        const approved = v.status === "aprobada";
         return (
           <div key={v.id} className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
-            <img src={pickFile(map, "variant", v.id, v.image_url)} alt={v.variant_label} className="w-full aspect-[4/3] object-cover" />
+            {imageUrl && (
+              <button type="button" onClick={() => onViewImage({ url: imageUrl, title: v.variant_label })}
+                aria-label={`Ver imagen completa de ${v.variant_label}`}
+                className="relative block w-full bg-[#e9eeef] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2">
+                <img src={imageUrl} alt={v.variant_label} className="mx-auto max-h-72 w-full object-contain" />
+                <span aria-hidden="true" className="absolute bottom-2 right-2 grid size-9 place-items-center rounded-md bg-white text-[#013144] shadow-sm">
+                  <Maximize2 className="size-4" />
+                </span>
+              </button>
+            )}
             <div className="p-3 space-y-2">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -79,12 +90,13 @@ export default function VariantsPanel({ variants, onApprove, onDuplicate, onComp
                 </button>
                 <button
                   type="button"
-                  onClick={() => onApprove(v)}
-                  disabled={busy || v.status === "aprobada"}
-                  className="flex items-center justify-center gap-1 py-2 rounded-lg text-[11px] font-bold text-white disabled:opacity-50"
-                  style={{ backgroundColor: "#2E9E5B" }}
+                  onClick={() => approved ? onOpenProcess(v) : onApprove(v)}
+                  disabled={busy}
+                  className="flex min-h-11 items-center justify-center gap-1 rounded-lg px-2 text-xs font-bold text-white disabled:opacity-50"
+                  style={{ backgroundColor: approved ? "#013144" : "#237744" }}
                 >
-                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />} Aprobar
+                  {busy ? <Loader2 className="size-3.5 animate-spin" /> : approved ? <ArrowRight className="size-3.5" /> : <Check className="size-3.5" />}
+                  {approved ? "Ir a Etapas" : "Aprobar"}
                 </button>
                 <button
                   type="button"

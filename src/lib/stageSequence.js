@@ -6,28 +6,31 @@ import { renderMaskDataUrl, dataUrlToFile } from "@/lib/visualStudio";
 // cuota de IA: solo estructura el proceso constructivo.
 export async function ensureStageSequence({
   sessionId, session, activeImage, regions, finalVariant,
-  systemKey, systemId, instructions, materials, preserve, measurements,
+  systemKey, systemId, instructions, materials, preserve, measurements, existingSequence,
 }) {
   if (!finalVariant?.id) throw new Error("Genera primero la propuesta final: las etapas se vinculan a esa variante.");
 
-  const maskWidth = activeImage?.width || 1200;
-  const maskHeight = activeImage?.height || 900;
-  const maskData = renderMaskDataUrl(regions, maskWidth, maskHeight);
-  const maskFile = dataUrlToFile(maskData, `mascara-etapas-${sessionId}.png`);
-  const uploaded = await base44.integrations.Core.UploadPrivateFile({ file: maskFile });
+  const maskWidth = existingSequence?.mask_width || activeImage?.width || 1200;
+  const maskHeight = existingSequence?.mask_height || activeImage?.height || 900;
+  let maskUri = existingSequence?.mask_uri;
+  if (!existingSequence) {
+    const maskData = renderMaskDataUrl(regions, maskWidth, maskHeight);
+    const maskFile = dataUrlToFile(maskData, `mascara-etapas-${sessionId}.png`);
+    maskUri = (await base44.integrations.Core.UploadPrivateFile({ file: maskFile })).file_uri;
+  }
 
   const res = await base44.functions.invoke("visualStudioEtapas", {
     action: "plan",
     session_id: sessionId,
     visual_variant_id: finalVariant.id,
-    system_key: systemKey,
-    system_id: systemId || "",
+    system_key: existingSequence?.system_key || systemKey,
+    system_id: existingSequence?.system_id || systemId || "",
     instructions: instructions || "",
     materials: materials || [],
     preserve: (preserve || "").split(",").map((item) => item.trim()).filter(Boolean),
     measurements: measurements || {},
     source_image_id: activeImage?.id || "",
-    mask_uri: uploaded.file_uri,
+    mask_uri: maskUri || "",
     mask_width: maskWidth,
     mask_height: maskHeight,
     zone: session?.zone_name || "",

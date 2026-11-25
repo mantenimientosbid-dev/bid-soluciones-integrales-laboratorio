@@ -50,7 +50,7 @@ const CHANGE_OPTIONS = [
 ];
 
 export default function RenderPlanPanel({
-  sessionId, session, activeImage, finalVariant,
+  sessionId, session, activeImage, finalVariant, scopedSequenceId,
 }) {
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState([]);
@@ -73,7 +73,9 @@ export default function RenderPlanPanel({
     queryFn: () => base44.entities.StageSequence.filter({ visual_session_id: sessionId }, "-created_date"),
     enabled: !!sessionId,
   });
-  const sequence = (sequences || [])[0] || null;
+  const sequence = scopedSequenceId
+    ? sequences.find((item) => item.id === scopedSequenceId) || null
+    : sequences[0] || null;
 
   // La escena se consulta por sí misma: su existencia no depende de que exista
   // un plan. Un plan puede no estar calculado y la escena ya existir.
@@ -85,8 +87,8 @@ export default function RenderPlanPanel({
   const sceneRow = useMemo(() => {
     const list = sceneRows || [];
     const forImage = activeImage ? list.filter((s) => s.source_image_id === activeImage.id) : [];
-    return forImage[0] || list[0] || null;
-  }, [sceneRows, activeImage]);
+    return forImage[0] || (!scopedSequenceId ? list[0] : null) || null;
+  }, [sceneRows, activeImage, scopedSequenceId]);
 
   const { data: sceneElementRows = [] } = useQuery({
     queryKey: ["scene-elements", sceneRow?.id],

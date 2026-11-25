@@ -57,10 +57,14 @@ async function loadSceneContext(sr, sessionId, sequence) {
   const sceneRows = sequence?.scene_id
     ? [await sr.entities.VisualScene.get(sequence.scene_id).catch(() => null)].filter(Boolean)
     : asList(await sr.entities.VisualScene
-      .filter({ visual_session_id: sessionId }, { sort: '-created_date', limit: 1 })
+      .filter({
+        visual_session_id: sessionId,
+        ...(sequence?.source_image_id ? { source_image_id: sequence.source_image_id } : {}),
+      }, { sort: '-created_date', limit: 1 })
       .catch(() => []));
 
-  const scene = sceneRows[0] || null;
+  const scene = sceneRows.find((row) => !row.is_deleted && row.visual_session_id === sessionId
+    && (!sequence?.source_image_id || row.source_image_id === sequence.source_image_id)) || null;
   if (!scene) return { scene: null, elements: [], system: null, systemStages: [], systemElements: [] };
 
   const elements = asList(await sr.entities.BuildingElement
@@ -460,8 +464,7 @@ export default async function (req) {
       if (body?.persist && compiled.length) {
         for (const item of compiled) {
           const existing = asList(await sr.entities.RenderPlan
-            .filter({ idempotency_key: item.plan.idempotency_key }, { limit: 1 })
-            .catch(() => []));
+            .filter({ idempotency_key: item.plan.idempotency_key }, { limit: 1 }));
           if (existing.length) {
             duplicates += 1;
             persisted.push(existing[0]);
