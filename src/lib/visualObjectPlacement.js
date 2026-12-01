@@ -22,6 +22,14 @@ export function moveRegionVertex(region, index, point) {
   return { ...region, points };
 }
 
+export function mergeRegionGesture(current, original, edited) {
+  if (current === original) return edited;
+  const key = original.localKey || original.id;
+  if (edited === original || !current || !key || (current.localKey || current.id) !== key
+    || current.points !== original.points || current.shape !== original.shape || current.type !== original.type) return current;
+  return { ...current, points: edited.points };
+}
+
 export function hitRegionVertex(region, point, width, height, radius = 22) {
   if (!isEditablePolygon(region) || !width || !height) return -1;
   let closest = -1;

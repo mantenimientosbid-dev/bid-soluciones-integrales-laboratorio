@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { scrollOnPhaseChange } from "../src/lib/visualDesign.js";
 const load=path=>readFileSync(new URL(path,import.meta.url),"utf8");
 test("cinco pasos únicos y navegación accesible",()=>{
  const nav=load("../src/components/visualstudio/VisualWorkflowNav.jsx");
@@ -28,4 +29,27 @@ test("escena en diseñar, render avanzado en etapas; IDs separados",()=>{
 test("navegar no dispara generación",()=>{
  const nav=load("../src/components/visualstudio/VisualWorkflowNav.jsx");
  assert.doesNotMatch(nav,/renderPlanExecute|onGenerate|UploadPrivateFile/);
+});
+
+test("al cambiar de fase vuelve arriba y al quedarse en la misma conserva el desplazamiento", () => {
+  const viewport = {
+    scrollY: 550,
+    scrollTo(x, y) {
+      assert.equal(x, 0);
+      this.scrollY = y;
+    },
+  };
+  let lastPhase = scrollOnPhaseChange(viewport, "foto", "disenar");
+  assert.equal(viewport.scrollY, 0);
+  assert.equal(lastPhase, "disenar");
+
+  viewport.scrollY = 430;
+  lastPhase = scrollOnPhaseChange(viewport, lastPhase, "disenar");
+  assert.equal(viewport.scrollY, 430);
+
+  lastPhase = scrollOnPhaseChange(viewport, lastPhase, "etapas");
+  assert.equal(viewport.scrollY, 0);
+  viewport.scrollY = 290;
+  assert.equal(scrollOnPhaseChange(viewport, lastPhase, "visualizar"), "visualizar");
+  assert.equal(viewport.scrollY, 0);
 });

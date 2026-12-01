@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { designFields, proposalTargetRegions, updateDesignRegions } from "../src/lib/visualDesign.js";
+import { designFields, proposalTargetRegions, savePhotoDesign, updateDesignRegions } from "../src/lib/visualDesign.js";
 import { canTrackVisualWork } from "../base44/shared/visualWorkTracking.js";
 
 test("la ficha serializada conserva las medidas declaradas y omite sugerencias transitorias", () => {
@@ -37,6 +37,51 @@ test("guardar modifica la geometría en su fila, conserva el vínculo y elimina 
   const saved = await updateDesignRegions(entity, { source_image_id: "photo", visual_session_id: "session" }, regions, () => null, "", ["old", "retired"]);
   assert.deepEqual(saved.map(({ id, localKey }) => [id, localKey]), [["old", "saved"]]);
   assert.deepEqual(calls, [["update", "old"], ["delete", "retired"]]);
+});
+
+test("guardar durante el cambio de foto conserva el contorno y las eliminaciones de la foto original", async () => {
+  const scope = { visual_session_id: "session", source_image_id: "original" };
+  const otherScope = { ...scope, source_image_id: "lateral" };
+  const original = {
+    id: "edited", ...scope, shape: "polygon", points: [
+      { x: .14, y: .27 }, { x: .7, y: .18 }, { x: .67, y: .69 }, { x: .15, y: .68 },
+    ],
+  };
+  const unrelated = { id: "lateral-region", ...otherScope, points: [{ x: .8, y: .9 }] };
+  const rows = new Map([
+    [original.id, original],
+    ["removed", { id: "removed", ...scope }],
+    [unrelated.id, unrelated],
+  ]);
+  const edited = { ...original, points: [...original.points] };
+  edited.points[1] = { x: .64, y: .31 };
+  const entity = {
+    filter: async ({ visual_session_id, source_image_id }) => [...rows.values()].filter(
+      (region) => region.visual_session_id === visual_session_id && region.source_image_id === source_image_id,
+    ),
+    update: async (id, fields) => {
+      const row = { ...fields, id };
+      rows.set(id, row);
+      return row;
+    },
+    delete: async (id) => rows.delete(id),
+  };
+  let finishUpload;
+  const uploaded = new Promise((resolve) => { finishUpload = resolve; });
+  const uploadMask = () => uploaded;
+  const loadedRegionIds = { current: [original.id, "removed"] };
+  const workForRegion = () => null;
+  const saving = savePhotoDesign({ entity, scope, regions: [edited], workForRegion, loadedIds: loadedRegionIds.current, uploadMask });
+  loadedRegionIds.current = [unrelated.id];
+  finishUpload({ file_uri: "private:mask-original" });
+  assert.equal((await saving).maskUri, "private:mask-original");
+
+  const reopened = await entity.filter(scope);
+  assert.deepEqual(reopened.map(({ id }) => id), [original.id]);
+  assert.deepEqual(reopened[0].points, [
+    { x: .14, y: .27 }, { x: .64, y: .31 }, { x: .67, y: .69 }, { x: .15, y: .68 },
+  ]);
+  assert.deepEqual(await entity.filter(otherScope), [unrelated]);
 });
 
 test("el seguimiento exige aprobación y trabajo confirmado por la orden u obra vinculada", () => {

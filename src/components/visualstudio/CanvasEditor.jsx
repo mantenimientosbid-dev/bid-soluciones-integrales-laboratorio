@@ -3,7 +3,7 @@ import { Minus, Plus, Maximize2, Check, RotateCw } from "lucide-react";
 import { drawRegions } from "@/lib/visualStudio";
 import {
   drawObjectGuide, editableRegionAtPoint, hitRegionVertex, isEditablePolygon, isObjectRegion,
-  moveRegion, moveRegionVertex, objectCenter, objectRotationHandle, transformObjectRegion,
+  mergeRegionGesture, moveRegion, moveRegionVertex, objectCenter, objectRotationHandle, transformObjectRegion,
 } from "@/lib/visualObjectPlacement";
 
 const ARROW_MOVES = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -35,12 +35,6 @@ export default function CanvasEditor({
   const [polygonPts, setPolygonPts] = useState([]);
 
   useEffect(() => {
-    dragRef.current = null;
-    setDraft(null);
-    setPreview(null);
-    setPolygonPts([]);
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
     setSize(imageRef.current?.complete ? canvasSize(imageRef.current) : { w: 0, h: 0 });
   }, [imageUrl]);
 
@@ -189,16 +183,12 @@ export default function CanvasEditor({
     if (drag.mode === "draw") {
       commitRegion(updateDrawing(drag, e));
       setDraft(null);
-    } else if (drag.mode === "edit") {
+    } else if (drag.mode === "edit" || drag.mode === "rotate") {
       setPreview(null);
-      if (regions[drag.idx] === drag.original) changeRegion(drag.idx, updateRegion(drag, e));
-    } else if (drag.mode === "rotate") {
-      setPreview(null);
-      if (regions[drag.idx] === drag.original) {
-        const region = drag.moved || pointerMoved(drag, e)
-          ? updateRotation(drag, e) : rotateBy(drag.original, drag.rect, e.shiftKey ? -15 : 15);
-        changeRegion(drag.idx, region);
-      }
+      const edited = drag.mode === "edit" ? updateRegion(drag, e)
+        : drag.moved || pointerMoved(drag, e) ? updateRotation(drag, e)
+          : rotateBy(drag.original, drag.rect, e.shiftKey ? -15 : 15);
+      changeRegion(drag.idx, mergeRegionGesture(regions[drag.idx], drag.original, edited));
     }
   };
 
