@@ -88,6 +88,9 @@ export function buildRenderPrompt(plan = {}) {
   const concealed = plan.concealed_elements || [];
   const removed = plan.removed_elements || [];
   const installed = plan.physically_installed_elements || [];
+  const intervention = plan.intervention_regions || [];
+  const protectedRegions = plan.protected_regions || [];
+  const contourOnly = intervention.length > 0 && !plan.building_element_ids?.length;
   const barOutOfView = isBarra && selectedObject.id && !visible.some(({ id }) => id === selectedObject.id);
 
   const sections = {
@@ -107,7 +110,9 @@ export function buildRenderPrompt(plan = {}) {
       ? `Deben verse: ${listText(visible, "")}.`
       : selectedObject?.guide_region_id
         ? `Representa el avance de ${selectedObject.label || "la guía aprobada"} dentro de su contorno.`
-      : "No hay elementos constructivos visibles en esta etapa: la zona se mantiene tal como está.",
+        : contourOnly
+          ? "Representa el avance de esta etapa según la instrucción y los contornos de intervención."
+          : "No hay elementos constructivos visibles en esta etapa: la zona se mantiene tal como está.",
 
     s4_no_aparecen: [
       concealed.length ? `Ya instalados pero ocultos en esta etapa (no dibujarlos): ${listText(concealed, "")}.` : "",
@@ -142,12 +147,13 @@ export function buildRenderPrompt(plan = {}) {
 
     s7_conservacion: [
       "Conserva intacto todo lo que queda fuera de la zona marcada: misma perspectiva, mismo encuadre, misma iluminación y mismos objetos.",
-      (plan.intervention_regions || []).length > 1
-        ? `Aplica el estado de esta etapa en las ${plan.intervention_regions.length} zonas marcadas: ${plan.intervention_regions.map((region, index) => region.label || `zona ${index + 1}`).join(", ")}. No modifiques los espacios entre ellas.`
+      intervention.length > 1
+        ? `Aplica el estado de esta etapa en las ${intervention.length} zonas marcadas: ${intervention.map((region, index) => region.label || `zona ${index + 1}`).join(", ")}. No modifiques los espacios entre ellas.`
         : "",
-      (plan.protected_regions || []).length
-        ? `Regiones protegidas que no deben cambiar: ${plan.protected_regions.map((r) => r.label || "región").join(", ")}.`
-        : "",
+      ...(intervention.length > 1 ? intervention.map((region, index) =>
+        `Zona ${index + 1} (${region.label || "intervención"}): ${describeContour(region)}.`) : []),
+      ...protectedRegions.map((region, index) =>
+        `Zona protegida ${index + 1} (${region.label || "conservar"}): ${describeContour(region)}. Déjala intacta.`),
       (constraints.preserve_items || []).length ? `Elementos a conservar: ${constraints.preserve_items.join(", ")}.` : "",
       "No muevas el punto de vista de la cámara ni cambies el tamaño de la escena.",
     ].filter(Boolean).join(" "),

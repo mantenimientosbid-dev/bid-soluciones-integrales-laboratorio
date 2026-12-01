@@ -53,7 +53,7 @@ export default function ConstructionFlowPanel({
     typology: element?.typology_key, label: element?.label, systemId: element?.system_id, systemKey: element?.system_key,
   } : registeredSystem;
   const typologyKey = recorded?.typology;
-  const requiresLegacySystemChoice = !snapshot && !typologyKey;
+  const hasTypedScope = !!typologyKey;
   const { data: systemCatalog, isPending: catalogPending } = useQuery({
     queryKey: ["configurator-catalog", typologyKey, ""],
     queryFn: async () => {
@@ -69,7 +69,7 @@ export default function ConstructionFlowPanel({
   const systems = useMemo(
     () => (library?.systems || [])
       .filter((system) => system.status === "publicado" && system.is_test !== true)
-      .filter((system) => requiresLegacySystemChoice
+      .filter((system) => !hasTypedScope
         || systemCatalog?.compatible?.published?.some((item) => item.id === system.id))
       .map((system) => ({
         key: system.system_key,
@@ -79,7 +79,7 @@ export default function ConstructionFlowPanel({
         stages: Number(system.stages_count) || 0,
         elements: Number(system.elements_count) || 0,
       })),
-    [library, requiresLegacySystemChoice, systemCatalog],
+    [library, hasTypedScope, systemCatalog],
   );
 
   // La elección es siempre explícita: nunca se toma el primer sistema de la
@@ -311,7 +311,7 @@ export default function ConstructionFlowPanel({
               </p>
             ) : systems.length && !recorded?.systemId && !recorded?.systemKey ? (
               <label className="block max-w-md text-sm font-semibold text-slate-800">
-                {requiresLegacySystemChoice ? "Sistema pendiente en esta propuesta anterior" : "Sistema constructivo compatible"}
+                {hasTypedScope ? "Sistema constructivo compatible" : "Sistema pendiente en el diseño aprobado"}
                 <select value={systemKey} onChange={(event) => chooseSystem(event.target.value)} disabled={busy}
                   className="mt-1 block min-h-11 w-full rounded-md border border-slate-300 bg-white px-2 text-sm font-normal">
                   <option value="">Selecciona un sistema</option>

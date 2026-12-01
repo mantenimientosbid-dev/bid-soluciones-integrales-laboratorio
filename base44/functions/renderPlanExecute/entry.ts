@@ -15,6 +15,8 @@ import { validatePlanDocument, RENDERPLAN_CONTRACT_VERSION } from '../../shared/
 import { capabilitiesFor } from '../../shared/renderEngine/capabilities.js';
 import { evaluatePlanExecution, resolveStageDependencies } from '../../shared/visualEngine/generationPolicy.js';
 import { publicRenderExecution } from '../../shared/renderEngine/presentation.js';
+import { buildRenderPrompt } from '../../shared/renderEngine/prompt.js';
+import { loadApprovedProposalDesign } from '../../shared/visualProposalScope.js';
 
 // BID Construction Engine — ejecutor de RenderPlan.
 //
@@ -321,15 +323,16 @@ async function executeRenderPlan(base44, user, body, action, environment) {
       const job = plan.execution_job_id
         ? await sr.entities.AIProcessingJob.get(plan.execution_job_id).catch(() => null)
         : null;
+      if (plan.execution_status === 'completado' || job?.status === 'completado') {
+        return Response.json(plan.result_image_uri
+          ? { plan, status: 'completado', job, image_uri: plan.result_image_uri }
+          : { plan, status: 'error', job, error: 'La imagen del trabajo terminado requiere revisión.' });
+      }
       if (!job) {
-        return Response.json({ plan, status: plan.execution_status, job: null,
-          ...(plan.execution_status === 'completado' ? { image_uri: plan.result_image_uri } : {}),
-        });
+        return Response.json({ plan, status: plan.execution_status, job: null });
       }
       if (!POLL_SAFE_STATES.includes(job.status)) {
-        return Response.json({ plan, status: job.status, job,
-          ...(job.status === 'completado' ? { image_uri: plan.result_image_uri || job.output_uri } : {}),
-        });
+        return Response.json({ plan, status: job.status, job });
       }
 
       // Trabajo simulado: no se consulta al proveedor.
@@ -520,6 +523,42 @@ async function executeRenderPlan(base44, user, body, action, environment) {
     if (!sequence) {
       return Response.json({ error: 'La secuencia del plan ya no existe.', code: 'secuencia_inexistente' }, { status: 409 });
     }
+    if (sequence.is_deleted || sequence.visual_session_id !== plan.visual_session_id
+      || (sequence.source_image_id && sequence.source_image_id !== plan.source_image_id)) {
+      return Response.json({ error: 'La secuencia no corresponde a la sesión y fotografía del plan.' }, { status: 409 });
+    }
+
+    let approvedDesign = null;
+    if (sequence.visual_variant_id) {
+      const variant = await sr.entities.VisualVariant.get(sequence.visual_variant_id).catch(() => null);
+      if (!variant || variant.visual_session_id !== plan.visual_session_id
+        || (variant.source_image_id && variant.source_image_id !== plan.source_image_id)) {
+        return Response.json({ error: 'La propuesta no corresponde a la fotografía del plan.' }, { status: 409 });
+      }
+      try {
+        approvedDesign = await loadApprovedProposalDesign(sr, variant);
+      } catch (error) {
+        return Response.json({ error: sanitizeMessage(error?.message || error, 200) }, { status: 409 });
+      }
+      if (approvedDesign && (plan.reference_images || []).some((ref) => (
+        (ref.kind === 'variant' && (ref.id !== variant.id || ref.reference !== variant.image_uri))
+        || (ref.kind === 'variant_publica' && (ref.id !== variant.id || ref.reference !== variant.image_url))
+      ))) {
+        return Response.json({ error: 'La referencia de diseño del plan ya no coincide con la propuesta aprobada.' }, { status: 409 });
+      }
+    }
+    if (approvedDesign) {
+      const { scope, maskUri } = approvedDesign;
+      const source = await sr.entities.SourceImage.get(plan.source_image_id).catch(() => null);
+      if (!source || source.is_deleted || source.is_original === false || source.visual_session_id !== plan.visual_session_id
+        || plan.source_image_reference !== (source.file_uri || source.file_url)
+        || scope.source_image_id !== source.id || plan.binary_mask_reference !== maskUri
+        || plan.binary_mask_size?.width !== scope.mask_size.width || plan.binary_mask_size?.height !== scope.mask_size.height
+        || (Number(source.width) > 0 && Number(source.width) !== scope.mask_size.width)
+        || (Number(source.height) > 0 && Number(source.height) !== scope.mask_size.height)) {
+        return Response.json({ error: 'La fotografía y la máscara del plan deben corresponder a la propuesta aprobada.', code: 'alcance_no_coincide' }, { status: 409 });
+      }
+    }
 
     const scene = plan.scene_id
       ? await sr.entities.VisualScene.get(plan.scene_id).catch(() => null)
@@ -624,6 +663,19 @@ async function executeRenderPlan(base44, user, body, action, environment) {
       return Response.json({ error: userQuota.message, code: userQuota.code, usage: userQuota.usage }, { status: 429 });
     }
 
+    // Prepara los archivos antes de adquirir el reclamo o reservar una unidad.
+    const sourceReference = String(plan.source_image_reference || '');
+    const imageUrl = /^https?:\/\//i.test(sourceReference)
+      ? sourceReference
+      : await signVisualFile(base44, sourceReference, 900);
+    if (!imageUrl) {
+      return Response.json({ error: 'No se pudo preparar la fotografía base del plan.' }, { status: 400 });
+    }
+    const maskUrl = await signVisualFile(base44, plan.binary_mask_reference, 900);
+    if (!maskUrl) {
+      return Response.json({ error: 'No se pudo preparar la máscara del plan.', code: 'mascara_no_disponible' }, { status: 400 });
+    }
+
     // 4b. Reclamo huérfano: el plan se tomó pero nunca se creó el trabajo (la
     // ejecución se interrumpió antes de enviar). Nada llegó al proveedor, así
     // que se libera para poder reanudar sin reservar dos veces.
@@ -704,21 +756,6 @@ async function executeRenderPlan(base44, user, body, action, environment) {
     if (claimState) claimState.usage_event_id = usageEventId;
     await sr.entities.RenderPlan.update(plan.id, { execution_usage_event_id: usageEventId }).catch(() => null);
 
-    // 7. Acceso temporal a los archivos privados (solo para el proveedor).
-    let imageUrl = '';
-    if (plan.source_image_reference) {
-      imageUrl = String(plan.source_image_reference).startsWith('http')
-        ? plan.source_image_reference
-        : await signVisualFile(base44, plan.source_image_reference, 900);
-    }
-    if (!imageUrl) {
-      await releaseReservation(sr, usageEventId, 'sin_imagen_base');
-      await sr.entities.RenderPlan.update(plan.id, {
-        execution_status: 'error', execution_claim: '', last_error: 'No se pudo preparar la fotografía base.',
-      }).catch(() => null);
-      return Response.json({ error: 'No se pudo preparar la fotografía base del plan.' }, { status: 400 });
-    }
-
     let designReferenceUrl = '';
     let designReferenceNote = '';
     if (route.provider === 'base44_native' && plan.stage_state?.furniture_phase) {
@@ -742,17 +779,9 @@ async function executeRenderPlan(base44, user, body, action, environment) {
       }
     }
 
-    let maskUrl = '';
-    if (plan.binary_mask_reference) {
-      maskUrl = await signVisualFile(base44, plan.binary_mask_reference, 900);
-    }
-    if (route.provider !== 'base44_native' && !maskUrl) {
-      await releaseReservation(sr, usageEventId, 'sin_mascara');
-      await sr.entities.RenderPlan.update(plan.id, {
-        execution_status: 'error', execution_claim: '', last_error: 'La máscara binaria no está disponible para el motor externo.',
-      }).catch(() => null);
-      return Response.json({ error: 'La máscara binaria es obligatoria para el motor externo.' }, { status: 400 });
-    }
+    // Usa el alcance guardado para aplicar el prompt vigente a planes estructurados ya compilados.
+    const prompt = [approvedDesign ? buildRenderPrompt(plan).text : plan.prompt_text, designReferenceNote]
+      .filter(Boolean).join('\n\n');
 
     // 8. Trabajo vinculado al plan (clave idempotente = plan + trabajo único).
     const startedAt = new Date().toISOString();
@@ -785,7 +814,7 @@ async function executeRenderPlan(base44, user, body, action, environment) {
       model: plan.model_id || '',
       model_version: plan.model_version || '',
       operation: plan.operation,
-      prompt: plan.prompt_text || '',
+      prompt,
       input_image_url: plan.source_image_reference || '',
       mask_url: plan.binary_mask_reference || '',
       attempts: 1,
@@ -846,7 +875,7 @@ async function executeRenderPlan(base44, user, body, action, environment) {
       provider: route.provider,
       model: plan.model_id || '',
       model_version: plan.model_version || '',
-      prompt: plan.prompt_text || '',
+      prompt,
       started_at: startedAt,
       error_message: '',
     }).catch(() => null);
@@ -875,7 +904,7 @@ async function executeRenderPlan(base44, user, body, action, environment) {
         config: engine,
         provider: route.provider,
         request: {
-          prompt: [plan.prompt_text, designReferenceNote].filter(Boolean).join('\n\n'),
+          prompt,
           imageUrl,
           designReferenceUrl,
           maskUrl,

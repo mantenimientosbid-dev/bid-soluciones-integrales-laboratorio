@@ -414,7 +414,7 @@ export function compileRenderPlan(ctx = {}) {
     scene_id: scene.id,
     scene_version: Number(scene.version) || 1,
     source_image_id: sourceImage?.id || scene.source_image_id || sequence?.source_image_id || "",
-    source_image_reference: sourceImage?.file_uri || scene.source_image_uri || "",
+    source_image_reference: sourceImage?.file_uri || sourceImage?.file_url || scene.source_image_uri || "",
     source_image_resolution: sourceResolution,
     stage_sequence_id: sequence.id,
     stage_id: stage.id,
