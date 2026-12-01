@@ -31,6 +31,12 @@ import { estimateCost } from '../../shared/visualEngine/replicate.js';
 
 const STAGE_OPERATIONS = ['construct', 'finish', 'repair'];
 
+function useCompiledPlan(planId) {
+  return Response.json({
+    error: 'Genera esta etapa desde su plan en Etapas.', code: 'usar_plan_render', plan_id: planId,
+  }, { status: 409 });
+}
+
 async function resolveAccess(base44, user, sessionId, write = true) {
   const sr = base44.asServiceRole;
   const session = sessionId
@@ -67,8 +73,7 @@ async function loadGenerationGuard(sr, sequence) {
     .filter({ stage_sequence_id: sequence.id }, { sort: 'stage_order', limit: 100 })
     .catch(() => []));
   const plans = asRows(await sr.entities.RenderPlan
-    .filter({ stage_sequence_id: sequence.id }, { limit: 200 })
-    .catch(() => []));
+    .filter({ stage_sequence_id: sequence.id }, { limit: 200 }));
   const scene = sequence.scene_id
     ? await sr.entities.VisualScene.get(sequence.scene_id).catch(() => null)
     : null;
@@ -536,8 +541,12 @@ export default async function (req) {
 
       const access = await resolveAccess(base44, user, sequence.visual_session_id);
       if (access.error) return Response.json({ error: access.error }, { status: access.status });
-      if (stage.status === 'completado' && stage.image_uri) {
-        return Response.json({ stage, already_done: true });
+      if (stage.status === 'completado') {
+        if (stage.image_uri || stage.image_url) return Response.json({ stage, already_done: true });
+        return Response.json({ error: 'La etapa figura como terminada y requiere revisar su imagen.', code: 'imagen_sin_vinculo' }, { status: 409 });
+      }
+      if (stage.status === 'generando') {
+        return Response.json({ error: 'La etapa ya tiene una generación en curso.', code: 'etapa_en_curso' }, { status: 409 });
       }
       const { session } = access;
 
@@ -560,19 +569,23 @@ export default async function (req) {
         }, { status: 409 });
       }
 
-      let approvedBarraDesign = null;
+      if (guard.plan_id) return useCompiledPlan(guard.plan_id);
+
       if (sequence.visual_variant_id) {
         const variant = await sr.entities.VisualVariant.get(sequence.visual_variant_id)
           .catch((error) => error.status === 404 ? null : Promise.reject(error));
-        if (variant?.design_scope?.element?.typology_key === 'barra') {
-          if (variant.visual_session_id !== session.id || variant.source_image_id !== sequence.source_image_id) {
-            return Response.json({ error: 'La propuesta aprobada no corresponde a la fotografía de la etapa.' }, { status: 409 });
+        if (!variant || variant.visual_session_id !== session.id
+          || (variant.source_image_id && variant.source_image_id !== sequence.source_image_id)) {
+          return Response.json({ error: 'La propuesta aprobada no corresponde a la fotografía de la etapa.' }, { status: 409 });
+        }
+        try {
+          if (await loadApprovedProposalDesign(sr, variant)) {
+            return Response.json({
+              error: 'Prepara el plan de esta propuesta antes de generar sus etapas.', code: 'plan_requerido',
+            }, { status: 409 });
           }
-          try {
-            approvedBarraDesign = await loadApprovedProposalDesign(sr, variant);
-          } catch (error) {
-            return Response.json({ error: sanitizeMessage(error?.message || error, 200) }, { status: 409 });
-          }
+        } catch (error) {
+          return Response.json({ error: sanitizeMessage(error?.message || error, 200) }, { status: 409 });
         }
       }
 
@@ -617,16 +630,18 @@ export default async function (req) {
         baseUri = previous.image_uri;
       } else if (sequence.source_image_id) {
         const source = await sr.entities.SourceImage.get(sequence.source_image_id).catch(() => null);
+        if (!source || source.is_deleted || source.visual_session_id !== session.id) {
+          return Response.json({ error: 'La fotografía no pertenece a la sesión de la etapa.' }, { status: 409 });
+        }
         baseUri = source?.file_uri || source?.file_url || '';
       }
 
       const baseUrl = baseUri.startsWith('http') ? baseUri : await signVisualFile(base44, baseUri, 900);
       if (!baseUrl) return Response.json({ error: 'No se pudo preparar la imagen base de la etapa' }, { status: 400 });
 
-      const maskUri = approvedBarraDesign?.maskUri || sequence.mask_uri;
-      const maskUrl = maskUri ? await signVisualFile(base44, maskUri, 900) : '';
-      if (approvedBarraDesign && !maskUrl) {
-        return Response.json({ error: 'No se pudo preparar la máscara aprobada de la barra.' }, { status: 400 });
+      const maskUrl = await signVisualFile(base44, sequence.mask_uri, 900);
+      if (!maskUrl) {
+        return Response.json({ error: 'No se pudo preparar la máscara de la etapa.' }, { status: 400 });
       }
 
       const template = await sr.entities.ConstructionStageTemplate
@@ -641,13 +656,12 @@ export default async function (req) {
         stage_order: stage.stage_order,
         total_stages: sequence.stages_total,
         operation,
-        instructions: approvedBarraDesign?.instructions ?? sequence.instructions,
-        materials: approvedBarraDesign?.materials ?? sequence.materials ?? [],
-        preserve: approvedBarraDesign?.preserve ?? sequence.preserve_items ?? [],
-        measurements: approvedBarraDesign?.measurements ?? sequence.measurements ?? {},
+        instructions: sequence.instructions,
+        materials: sequence.materials ?? [],
+        preserve: sequence.preserve_items ?? [],
+        measurements: sequence.measurements ?? {},
         zone: sequence.zone || session.zone_name || '',
         prompt_hint: hint,
-        approvedDesign: approvedBarraDesign,
       });
 
       const modelForOperation = engine.models?.[operation] || '';
@@ -691,13 +705,14 @@ export default async function (req) {
       // Revalidación previa al envío: entre la reserva y este punto la escena o
       // las dependencias pudieron cambiar. Si ya no procede, se libera la unidad
       // reservada y la etapa vuelve a pendiente.
-      const recheck = evaluateStageGeneration({
+      const updatedContext = await loadGenerationGuard(sr, sequence).catch(() => null);
+      const recheck = updatedContext && evaluateStageGeneration({
         stage: await sr.entities.VisualStage.get(stage.id).catch(() => stage),
         sequence,
-        ...(await loadGenerationGuard(sr, sequence)),
+        ...updatedContext,
         access: { canGenerate: true },
       });
-      if (!recheck.ok) {
+      if (!recheck?.ok || recheck.plan_id) {
         await markCancelled(sr, usageEventId, {
           reason: 'dejo_de_ser_vigente',
           remoteStateKnown: true,
@@ -706,6 +721,8 @@ export default async function (req) {
           status: 'pendiente',
           error_message: '',
         }).catch(() => null);
+        if (!recheck) return Response.json({ error: 'No se pudo verificar la planificación de la etapa.' }, { status: 500 });
+        if (recheck.plan_id) return useCompiledPlan(recheck.plan_id);
         return Response.json({
           error: recheck.error,
           code: recheck.code,
@@ -762,12 +779,18 @@ export default async function (req) {
         return Response.json({ error: message, stage_id: stage.id }, { status: 501 });
       }
 
-      const imageUri = await storePrivateImage(
-        sr,
-        outcome.result_url,
-        `etapa-${stage.stage_order}-${session.id}`,
-        { headers: route.provider === 'replicate_api' ? {} : {} },
-      );
+      let imageUri;
+      try {
+        imageUri = await storePrivateImage(sr, outcome.result_url, `etapa-${stage.stage_order}-${session.id}`);
+      } catch (error) {
+        const message = sanitizeMessage(error?.message || error, 400);
+        await sr.entities.VisualStage.update(stage.id, {
+          status: 'error', error_message: message, duration_ms: duration, finished_at: new Date().toISOString(),
+        });
+        await markFailed(sr, usageEventId, { message, billable: true }).catch(() => null);
+        await refreshSequence(sr, sequence.id);
+        return Response.json({ error: 'La imagen de la etapa no se pudo guardar.', stage_id: stage.id }, { status: 502 });
+      }
 
       const cost = outcome.cost || {};
       const gpuSeconds = Number(outcome.gpu_seconds);
