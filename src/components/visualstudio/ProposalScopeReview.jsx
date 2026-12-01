@@ -6,7 +6,7 @@ const BAR_DIMENSIONS = [["width_m", "Largo"], ["depth_m", "Fondo"], ["height_m",
 const METERS = new Intl.NumberFormat("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const svgPoints = (points) => points.map(({ x, y }) => `${x},${y}`).join(" ");
 
-export default function ProposalScopeReview({ url, regions, getRegionStorage, details }) {
+export default function ProposalScopeReview({ url, regions, getRegionStorage = undefined, details = undefined }) {
   if (!url || !regions.length) return null;
   const targets = regions.filter((region) => region.type !== "conservar");
   return (
