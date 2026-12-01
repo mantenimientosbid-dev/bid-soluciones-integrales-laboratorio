@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { inflateSync } from "node:zlib";
 import { buildProposalScope, loadApprovedProposalDesign, buildProposalGeneration } from "../base44/shared/visualProposalScope.js";
 import { buildFunctionalGeometry, deriveDimensions } from "../base44/shared/sceneEngine/functionalGeometry.js";
 import { compileRenderPlan } from "../base44/shared/renderEngine/compiler.js";
@@ -19,6 +20,7 @@ const hooks = registerHooks({
   },
 });
 const { default: generate } = await import("../base44/functions/visualStudioGenerar/entry.ts");
+const { default: interpret } = await import("../base44/functions/visualStudioBidai/entry.ts");
 hooks.deregister();
 
 const instruction = "Construye una barra de tablaroca que adentro pueda ser usada para guardar cosas y arriba para poner cosas, que mida 1.20 m de largo, 0.90 m de ancho y 1.30 m de alto";
@@ -75,25 +77,34 @@ test("la barra convierte sus medidas declaradas a la geometría funcional en met
   ]);
 });
 
-test("la solicitud del proveedor usa el contorno editado, el material real y almacenamiento abierto para la instrucción de cocina", async (t) => {
-  let submitted, job, usageEvent;
-  globalThis[clientKey] = {
+function proposalClient(t, { photo = source, savedRegions = scopeArgs.storedRegions, catalogAvailable = true,
+  output = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aOTsAAAAASUVORK5CYII=" } = {}) {
+  const captured = { signed: [], updates: [], variants: [], uploads: [] };
+  let usageEvent;
+  const client = {
     auth: { me: async () => ({ id: "tester", role: "admin" }) },
-    entities: { VisualVariant: { create: async (fields) => ({ id: "new-variant", ...fields }) } },
-    integrations: { Core: { UploadPrivateFile: async () => ({ file_uri: "private:render" }) } },
+    entities: { VisualVariant: { create: async (fields) => {
+      captured.variants.push(fields);
+      return { id: "new-variant", ...fields };
+    } } },
+    integrations: { Core: { UploadPrivateFile: async ({ file }) => {
+      captured.uploads.push(file);
+      return { file_uri: file.name.startsWith("mascara-") ? "private:server-mask" : "private:render" };
+    } } },
     asServiceRole: {
       entities: {
         VisualSession: { get: async () => session },
         VisualProject: { get: async () => ({ id: session.visual_project_id }) },
-        SourceImage: { get: async () => source },
-        EditRegion: { filter: async () => scopeArgs.storedRegions },
+        SourceImage: { get: async () => photo },
+        EditRegion: { filter: async () => savedRegions, get: async (id) => savedRegions.find((region) => region.id === id) },
         BuildingElement: { get: async () => element },
         VisualScene: { get: async () => scene },
+        ConstructionTypology: { filter: async ({ key }) => catalogAvailable ? [{ key, label: "Mueble de tablaroca", active: true }] : [] },
         VisualEngineConfig: { list: async () => [] },
         AIProcessingJob: {
           filter: async () => [],
-          create: async (fields) => (job = { id: "job", ...fields }),
-          update: async () => null,
+          create: async (fields) => (captured.job = { id: "job", ...fields }),
+          update: async (_id, fields) => captured.updates.push(fields),
         },
         VisualUsagePeriod: {
           filter: async ({ period_key }) => [{ id: "period", period_key, max_generations: 10 }],
@@ -107,15 +118,31 @@ test("la solicitud del proveedor usa el contorno editado, el material real y alm
         },
       },
       integrations: { Core: {
-        CreateFileSignedUrl: async ({ file_uri }) => ({ signed_url: `signed:${file_uri}` }),
-        GenerateImage: async (request) => { submitted = request; return { url: "data:image/png;base64,AA==" }; },
+        CreateFileSignedUrl: async ({ file_uri }) => {
+          captured.signed.push(file_uri);
+          return { signed_url: `signed:${file_uri}` };
+        },
+        GenerateImage: async (request) => { captured.submitted = request; return { url: output }; },
+        InvokeLLM: async (request) => {
+          captured.interpretation = request;
+          return { measurements: { height_m: 12, depth_m: 4 }, materials: [{ name: "Concreto" }] };
+        },
       } },
     },
   };
+  client.asServiceRole.integrations.Core.UploadPrivateFile = client.integrations.Core.UploadPrivateFile;
+  globalThis[clientKey] = client;
   t.after(() => { delete globalThis[clientKey]; });
-  const response = await generate(new Request("https://test.invalid/visualStudioGenerar", {
-    method: "POST", body: JSON.stringify({ ...body, session_id: session.id, operation: "construct" }),
-  }));
+  return captured;
+}
+
+const requestProposal = (payload) => generate(new Request("https://test.invalid/visualStudioGenerar", {
+  method: "POST", body: JSON.stringify({ ...payload, session_id: session.id, operation: "construct" }),
+}));
+
+test("la solicitud del proveedor usa el contorno editado, el material real y almacenamiento abierto para la instrucción de cocina", async (t) => {
+  const captured = proposalClient(t);
+  const response = await requestProposal(body);
   const result = await response.json();
   assert.equal(response.status, 200, JSON.stringify(result));
   assert.equal(result.status, "completado");
@@ -123,8 +150,10 @@ test("la solicitud del proveedor usa el contorno editado, el material real y alm
   assert.deepEqual(result.variant.design_scope.target_regions.map(({ id }) => id), ["bar-region", "keep"]);
   assert.deepEqual(result.variant.measurements, dimensions);
   assert.deepEqual(result.variant.materials, [{ name: "Tablaroca" }]);
+  const { job, submitted } = captured;
   assert.equal(job.engine_meta.design_element_configuration.distribution.almacenamiento, "abierto");
-  assert.deepEqual(submitted.existing_image_urls, ["signed:private:kitchen", "signed:private:bar-mask"]);
+  assert.deepEqual(submitted.existing_image_urls, ["signed:private:kitchen", "signed:private:server-mask"]);
+  assert.equal(result.variant.mask_uri, "private:server-mask");
   assert.ok(submitted.prompt.includes(instruction));
   assert.match(submitted.prompt, /Tablaroca/);
   assert.match(submitted.prompt, /largo frontal 1\.2 m.*profundidad 0\.9 m.*alto 1\.3 m/);
@@ -133,6 +162,101 @@ test("la solicitud del proveedor usa el contorno editado, el material real y alm
   assert.match(submitted.prompt, /\(34%, 38%\).*\(60%, 34%\).*\(65%, 74%\).*\(30%, 80%\)/);
   assert.match(submitted.prompt, /Ventana de la cocina/);
   assert.doesNotMatch(submitted.prompt, /Vitrina|Aluminio de otra región/);
+});
+
+test("la máscara enviada de dos superficies proviene de la foto guardada y conserva el solape protegido", async (t) => {
+  const photo = { ...source, width: 20, height: 10 };
+  const left = { ...fixture, id: "window-left", points: [{ x: .1, y: .2 }, { x: .4, y: .8 }] };
+  const right = { ...fixture, id: "window-right", points: [{ x: .6, y: .2 }, { x: .9, y: .8 }] };
+  const protectedFrame = { ...keep, points: [{ x: .15, y: .4 }, { x: .25, y: .7 }] };
+  const savedRegions = [left, right, protectedFrame];
+  const captured = proposalClient(t, { photo, savedRegions });
+  const response = await requestProposal({ ...body, target_element_id: undefined, target_regions: savedRegions,
+    mask_width: 20, mask_height: 10, mask_uri: "private:unassociated", instructions: "Cubrir ambas superficies y conservar el marco." });
+  const result = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(result));
+  assert.deepEqual(captured.signed, ["private:kitchen", "private:server-mask"]);
+  assert.deepEqual(result.variant.design_scope.target_regions.map(({ id }) => id), [left.id, right.id, protectedFrame.id]);
+  const png = Buffer.from(await captured.uploads[0].arrayBuffer());
+  assert.equal(png.readUInt32BE(16), 20);
+  assert.equal(png.readUInt32BE(20), 10);
+  assert.equal(png[25], 0, "grayscale PNG");
+  const compressed = [];
+  for (let i = 8; i < png.length;) {
+    const length = png.readUInt32BE(i);
+    if (png.toString("ascii", i + 4, i + 8) === "IDAT") compressed.push(png.subarray(i + 8, i + 8 + length));
+    i += 12 + length;
+  }
+  const pixels = inflateSync(Buffer.concat(compressed));
+  const pixel = (x, y) => pixels[y * 21 + x + 1];
+  assert.deepEqual([pixel(6, 5), pixel(14, 5), pixel(3, 5), pixel(10, 5), pixel(0, 0)], [255, 255, 0, 0, 0]);
+});
+
+test("una respuesta sin una imagen guardable termina el trabajo sin crear una propuesta", async (t) => {
+  const captured = proposalClient(t, { output: "data:text/html,resultado%20no%20disponible" });
+  const response = await requestProposal(body);
+  assert.equal(response.status, 502);
+  assert.equal(captured.variants.length, 0);
+  assert.equal(captured.updates.at(-1)?.status, "error");
+});
+
+test("una marca rectangular genérica de gimnasio mantiene la identidad explícita del mueble", async (t) => {
+  const captured = proposalClient(t, { savedRegions: [fixture] });
+  const response = await requestProposal({ ...body, target_element_id: undefined, target_regions: [fixture],
+    instructions: "Construye un mueble de tabla roca de 1.50 de ancho por 3 de alto que sería hasta arriba que toque con el techo" });
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(result.variant.design_scope.element?.geometry, { shape: "rect", points: fixture.points });
+  assert.equal(result.variant.design_scope.element?.typology_key, "mueble_tablaroca");
+  assert.deepEqual(result.variant.measurements, { width_m: 1.5, height_m: 3 });
+  assert.match(captured.submitted.prompt, /mueble/i);
+});
+
+test("una solicitud de otra fotografía se detiene antes de firmar o enviar imágenes", async (t) => {
+  const captured = proposalClient(t);
+  const response = await requestProposal({ ...body, source_image_id: "otra-foto" });
+  assert.equal(response.status, 400);
+  assert.deepEqual(captured.signed, []);
+  assert.equal(captured.submitted, undefined);
+});
+
+test("una foto histórica sin resolución registrada no genera una máscara a escala supuesta", async (t) => {
+  const captured = proposalClient(t, { photo: { ...source, width: 0, height: 0 } });
+  const response = await requestProposal(body);
+  assert.equal(response.status, 400);
+  assert.equal(captured.submitted, undefined);
+  assert.deepEqual(captured.signed, []);
+});
+
+test("una descripción de mueble no reclasifica una barra elegida ni genera sin un catálogo activo", async (t) => {
+  const instructions = "Construye un mueble de tabla roca de 1.50 de ancho por 3 de alto";
+  assert.throws(() => buildProposalScope({ ...scopeArgs, body: { ...body, instructions } }), /figura y la descripción/);
+  const captured = proposalClient(t, { savedRegions: [fixture], catalogAvailable: false });
+  const response = await requestProposal({ ...body, target_element_id: undefined, target_regions: [fixture], instructions });
+  assert.equal(response.status, 409);
+  assert.equal(captured.submitted, undefined);
+});
+
+test("bytes corruptos con cabecera image/png tampoco se publican como propuesta", async (t) => {
+  const captured = proposalClient(t, { output: "data:image/png;base64,AA==" });
+  const response = await requestProposal(body);
+  assert.equal(response.status, 502);
+  assert.equal(captured.variants.length, 0);
+  assert.equal(captured.updates.at(-1)?.status, "error");
+});
+
+test("BIDAI conserva el tipo y deja sin definir el fondo si el modelo lo inventa", async (t) => {
+  const guide = { ...barRegion, label: "Elemento · mueble_tablaroca", element_id: "" };
+  const captured = proposalClient(t, { savedRegions: [guide] });
+  const response = await interpret(new Request("https://test.invalid/visualStudioBidai", { method: "POST", body: JSON.stringify({
+    session_id: session.id, source_image_id: source.id, region_id: guide.id, intervention_type: "construccion", has_region: true,
+    instructions: "Construye un mueble de tabla roca de 1.50 de ancho por 3 de alto que sería hasta arriba que toque con el techo",
+  }) }));
+  const result = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(result));
+  assert.deepEqual(result.measurements, { width_m: 1.5, height_m: 3 });
+  assert.deepEqual(result.materials, [{ name: "Tablaroca" }]);
+  assert.match(captured.interpretation.prompt, /mueble_tablaroca/);
 });
 
 test("la barra respeta las puertas pedidas y conserva la interpretación aprobada al compilar", async () => {

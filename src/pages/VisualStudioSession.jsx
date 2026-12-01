@@ -19,7 +19,7 @@ import SceneElementsPanel from "@/components/visualstudio/scene/SceneElementsPan
 import BeforeAfter from "@/components/visualstudio/BeforeAfter";
 import ProgressPanel from "@/components/visualstudio/ProgressPanel";
 import {
-  renderMaskDataUrl, dataUrlToFile, regionSummary, measureMaskCoverage, normalizeShape,
+  renderMaskDataUrl, dataUrlToFile, regionSummary, normalizeShape,
   OPERATION_LABELS, OPERATION_BY_REGION, REGION_BY_OPERATION,
   operationForRegion, interventionForOperation,
 } from "@/lib/visualStudio";
@@ -30,11 +30,13 @@ import { designFields, loadPhotoDesign, proposalTargetRegions, savePhotoDesign, 
 import ProposalScopeReview from "@/components/visualstudio/ProposalScopeReview";
 import ApprovedVisualResult from "@/components/visualstudio/ApprovedVisualResult";
 import {
-  defaultVisualDescription, getInterventionElement, mergeSuggestedMeasures, summarizeIntervention, visualMeasures,
+  defaultVisualDescription, getInterventionElement, mergeSuggestedMeasures, requestedFurnitureTypology,
+  summarizeIntervention, visualMeasures, visualObjectTextDetails,
 } from "../../base44/shared/visualIntervention.js";
-import { barraMaterialFromInstruction, barraMeasuresFromInstruction, resolveBarraStorage } from "../../base44/shared/visualBarra.js";
+import { resolveBarraStorage } from "../../base44/shared/visualBarra.js";
 
 const STORAGE_LABEL = { abierto: "Abierto", puertas: "Con puertas", cajones: "Con cajones" };
+const DESIGN_FURNITURE = { barra: "Barra", mueble_tablaroca: "Mueble de tablaroca" };
 
 function imageSize(url) {
   return new Promise((resolve) => {
@@ -191,22 +193,27 @@ export default function VisualStudioSession() {
     selectedRegion && selectedRegion.type !== "conservar" ? selectedRegion.localKey || selectedRegion.id : "");
   const activeTargets = proposalTargets.filter((region) => region.type !== "conservar");
   const proposalElementId = activeTargets.length === 1 ? configured?.elementId || activeTargets[0].elementId || undefined : undefined;
-  const needsBarSelection = activeTargets.length > 1 && activeTargets.some((region) => (
-    objectTypologyFromRegion(region) === "barra"
-    || photoElements.some((element) => element.id === region.elementId && element.typology_key === "barra")
+  const actionRegions = regions.filter((region) => region.type === REGION_BY_OPERATION[operation]);
+  const containsFurniture = actionRegions.some((region) => (
+    Object.hasOwn(DESIGN_FURNITURE, objectTypologyFromRegion(region))
+    || photoElements.some((element) => element.id === region.elementId && Object.hasOwn(DESIGN_FURNITURE, element.typology_key))
   ));
-  const proposalIsBarra = activeTargets.length === 1 && (configured?.typology === "barra"
-    || objectTypologyFromRegion(activeTargets[0]) === "barra");
-  const selectedStorage = proposalIsBarra
-    ? resolveBarraStorage(configured?.storage, instructions)
-    : "";
-  const proposalMeasurements = proposalIsBarra
-    ? mergeSuggestedMeasures(measurements, barraMeasuresFromInstruction(instructions))
-    : measurements;
-  const statedBarMaterial = proposalIsBarra && barraMaterialFromInstruction(instructions);
-  const proposalMaterials = statedBarMaterial && !configured?.material && (configured || !materials.length)
-    ? [{ name: statedBarMaterial, finish: configured?.finish }]
+  const requestedTypology = operation === "construct" ? requestedFurnitureTypology(instructions) : "";
+  const needsSingleFigure = activeTargets.length > 1 && (containsFurniture || !!requestedTypology);
+  const mark = activeTargets.length === 1 ? activeTargets[0] : null;
+  const markedTypology = mark ? configured?.typology || objectTypologyFromRegion(mark) : "";
+  const typologyConflict = !!(markedTypology && requestedTypology && markedTypology !== requestedTypology);
+  const proposalTypology = markedTypology || (mark && !mark.elementId ? requestedTypology : "");
+  const textDetails = visualObjectTextDetails(proposalTypology, instructions);
+  const proposalMeasurements = mergeSuggestedMeasures(measurements, textDetails.measurements);
+  const proposalMaterials = textDetails.material && !configured?.material && (configured || !materials.length)
+    ? [{ name: textDetails.material, finish: configured?.finish }]
     : materials;
+  const selectedStorage = proposalTypology === "barra" ? resolveBarraStorage(configured?.storage, instructions) : "";
+  const scopeDetails = DESIGN_FURNITURE[proposalTypology] ? {
+    label: DESIGN_FURNITURE[proposalTypology], measurements: proposalMeasurements,
+    storageLabel: STORAGE_LABEL[selectedStorage], reachesCeiling: textDetails.reachesCeiling,
+  } : null;
   const storageForRegion = (region) => {
     if (objectTypologyFromRegion(region) !== "barra") return undefined;
     const key = region.localKey || region.id;
@@ -509,9 +516,10 @@ export default function VisualStudioSession() {
         session_id: sessionId,
         source_image_id: photoId,
         element_id: configured?.elementId || undefined,
+        region_id: workRegion?.id || undefined,
         instructions,
         intervention_type: interventionForOperation(operation),
-        has_region: regions.length > 0,
+        has_region: activeTargets.length > 0,
         measurements,
         materials,
         preserve,
@@ -574,12 +582,20 @@ export default function VisualStudioSession() {
       setError("Sube una fotografía antes de generar.");
       return;
     }
+    if (!activeImage.width || !activeImage.height) {
+      setError("La fotografía guardada no tiene resolución registrada. Sube de nuevo la foto para marcarla a escala.");
+      return;
+    }
     if (!proposalTargets.length) {
       setError("Marca al menos una zona sobre la fotografía.");
       return;
     }
-    if (needsBarSelection) {
-      setError("Selecciona una sola barra en Diseñar para generar con sus propias medidas y materiales.");
+    if (needsSingleFigure) {
+      setError("Selecciona una sola figura de barra o mueble para conservar su alcance y sus medidas.");
+      return;
+    }
+    if (typologyConflict) {
+      setError("La figura y la descripción indican elementos distintos. Revisa el alcance en Diseñar.");
       return;
     }
     if (!instructions.trim()) {
@@ -592,28 +608,15 @@ export default function VisualStudioSession() {
     setError("");
     try {
       const saved = await saveRegions();
+      if (livePhoto.current !== saved.image.id || liveWork.current !== workKey) {
+        throw new Error("Cambió la fotografía o la zona. Revisa el alcance antes de confirmar la generación.");
+      }
 
       const summary = regionSummary(regions);
       const variantLabel = `Propuesta ${String.fromCharCode(65 + variants.length)}`;
 
-      // Máscara binaria de la operación activa, a la medida exacta de la foto.
-      const maskWidth = activeImage.width || 1200;
-      const maskHeight = activeImage.height || 900;
       const targetKeys = new Set(proposalTargets.map((region) => region.localKey || region.id));
       const targetRegions = saved.regions.filter((region) => targetKeys.has(region.localKey || region.id));
-      const operationMask = renderMaskDataUrl(targetRegions, maskWidth, maskHeight, { operation });
-
-      // Salvaguarda: una máscara vacía no tiene nada que reconstruir. Se detiene
-      // antes de subir el archivo y antes de consumir créditos del proveedor.
-      const maskCoverage = await measureMaskCoverage(operationMask);
-      if (maskCoverage <= 0) {
-        throw new Error(
-          "La acción elegida necesita una marca del mismo tipo. Revisa la zona en Diseñar.",
-        );
-      }
-
-      const maskFile = dataUrlToFile(operationMask, `mascara-${operation}-${sessionId}.png`);
-      const maskUp = await base44.integrations.Core.UploadPrivateFile({ file: maskFile });
 
       const res = await base44.functions.invoke("visualStudioGenerar", {
         session_id: sessionId,
@@ -622,11 +625,9 @@ export default function VisualStudioSession() {
         source_image_id: activeImage.id,
         source_image_uri: activeImage.file_uri || "",
         source_image_url: activeImage.file_url || "",
-        mask_uri: maskUp.file_uri,
-        mask_url: "",
         mask_operation: operation,
-        mask_width: maskWidth,
-        mask_height: maskHeight,
+        mask_width: saved.image.width,
+        mask_height: saved.image.height,
         target_regions: targetRegions.map(({ id, type, shape, points, label, elementId }) => ({ id, type, shape, points, label, elementId })),
         target_element_id: proposalElementId,
         operation,
@@ -984,16 +985,22 @@ export default function VisualStudioSession() {
                 {proposalTargets.length ? <ProposalScopeReview
                   url={pickFile(fileMap, "source", activeImage?.id, activeImage?.file_url)} regions={proposalTargets}
                   getRegionStorage={(region) => selectedStorage || storageForRegion(region)}
-                  barra={selectedStorage ? { storageLabel: STORAGE_LABEL[selectedStorage], measurements: proposalMeasurements } : null}
+                  details={scopeDetails}
                 /> : <p className="text-sm text-slate-600">Marca las zonas que quieres intervenir en Diseñar.</p>}
-                {needsBarSelection && <p className="text-sm text-slate-700">Selecciona una sola barra en Diseñar para generar con sus propias medidas y materiales.</p>}
+                {needsSingleFigure && <p className="text-sm text-slate-700">Selecciona una sola figura de barra o mueble para conservar su alcance y sus medidas.</p>}
+                {typologyConflict && <p role="alert" className="text-sm text-red-700">La figura y la descripción indican elementos distintos. Revisa el alcance en Diseñar.</p>}
+                {activeTargets.length === 1 && actionRegions.length > 1 && !containsFurniture && !requestedTypology && (
+                  <button type="button" onClick={useAllZones} className="min-h-11 text-sm font-semibold text-[#013144] underline">
+                    Incluir las {actionRegions.length} zonas marcadas para esta acción
+                  </button>
+                )}
                 {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
                 <button type="button" onClick={() => setActiveStep(activeImage ? "disenar" : "foto")}
                   className="block min-h-11 text-sm font-semibold text-[#013144] underline">
                   Ajustar zona o instrucciones
                 </button>
                 <button type="button" onClick={() => { setError(""); setProposalConfirm(true); }}
-                  disabled={!proposalTargets.length || needsBarSelection || !instructions.trim() || savingRegions || generating}
+                  disabled={!proposalTargets.length || needsSingleFigure || typologyConflict || !instructions.trim() || savingRegions || generating}
                   className="min-h-11 rounded-md bg-[#013144] px-4 text-sm font-semibold text-white disabled:opacity-50">
                   {generating ? "Generando propuesta…" : scopedVariants.length ? "Generar otra propuesta" : "Generar propuesta"}
                 </button>
@@ -1027,6 +1034,7 @@ export default function VisualStudioSession() {
                     afterUrl: imageUrl || v.image_url,
                     beforeLabel: "Original",
                     afterLabel: v.variant_label,
+                    scopeRegions: v.design_scope?.target_regions,
                   })}
                 />
               </div>
@@ -1106,8 +1114,15 @@ export default function VisualStudioSession() {
               afterUrl={compare.afterUrl}
               beforeLabel={compare.beforeLabel}
               afterLabel={compare.afterLabel}
+              initialMode={compare.scopeRegions?.length ? "side" : "slider"}
             />
           )}
+          {!!compare?.scopeRegions?.length && <section aria-label="Intervención usada en esta propuesta" className="mt-4 space-y-2">
+            <h3 className="text-sm font-semibold text-[#013144]">Marcas usadas para generar</h3>
+            <ProposalScopeReview url={compare.beforeUrl} regions={compare.scopeRegions} />
+            <button type="button" onClick={() => { setCompare(null); setActiveStep("disenar"); }}
+              className="min-h-11 text-sm font-semibold text-[#013144] underline">Modificar diseño</button>
+          </section>}
         </DialogContent>
       </Dialog>
 
@@ -1121,7 +1136,8 @@ export default function VisualStudioSession() {
           </DialogHeader>
           <ProposalScopeReview url={pickFile(fileMap, "source", activeImage?.id, activeImage?.file_url)} regions={proposalTargets}
             getRegionStorage={(region) => selectedStorage || storageForRegion(region)}
-            barra={selectedStorage ? { storageLabel: STORAGE_LABEL[selectedStorage], measurements: proposalMeasurements } : null} />
+            details={scopeDetails} />
+          {scopeDetails && <p className="text-sm text-slate-700">Si algún objeto dentro de la zona debe permanecer o reubicarse, indícalo en Diseñar antes de generar.</p>}
           {operation === "construct" && needsRailingReview && <p className="text-sm text-slate-700">
             Si la foto incluye un barandal u otro elemento de protección contra caídas, pide una revisión profesional del uso exterior, anclaje y normativa antes de cotizar o ejecutar.
           </p>}

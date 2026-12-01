@@ -2,12 +2,19 @@
 // resultado en almacenamiento privado y construir la variante visual con el
 // mismo contrato que ya usa el editor.
 
+function imageFormat(bytes) {
+  if (bytes.length >= 33 && [137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value)) return ["image/png", "png"];
+  if (bytes.length >= 12 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return ["image/jpeg", "jpg"];
+  if (bytes.length >= 20 && [82, 73, 70, 70, 87, 69, 66, 80]
+    .every((value, index) => bytes[index < 4 ? index : index + 4] === value)) return ["image/webp", "webp"];
+  throw new Error("El proveedor no devolvió una imagen PNG, JPEG o WebP reconocible.");
+}
+
 export async function storePrivateImage(base44, sourceUrl, name, { headers = {} } = {}) {
   const resp = await fetch(sourceUrl, { headers, signal: AbortSignal.timeout(90000) });
   if (!resp.ok) throw new Error(`No se pudo descargar el render generado (${resp.status})`);
   const buf = await resp.arrayBuffer();
-  const type = resp.headers.get("content-type") || "image/png";
-  const ext = type.includes("jpeg") ? "jpg" : type.includes("webp") ? "webp" : "png";
+  const [type, ext] = imageFormat(new Uint8Array(buf));
   const up = await base44.integrations.Core.UploadPrivateFile({
     file: new File([buf], `${name}.${ext}`, { type }),
   });

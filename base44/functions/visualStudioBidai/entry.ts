@@ -1,8 +1,10 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
 import { resolveVisualTarget, sanitizeMessage } from '../../shared/visualStudioAccess.js';
 import { describeBarraStorage, resolveBarraStorage } from '../../shared/visualBarra.js';
+import { proposalTypologyForMark } from '../../shared/visualProposalScope.js';
 import {
-  hasVisualMeasureConflict, interventionOperation, mergeSuggestedMeasures, missingVisualInputs, summarizeIntervention, visualMeasures,
+  hasVisualMeasureConflict, interventionOperation, mergeSuggestedMeasures, missingVisualInputs, requestedFurnitureTypology,
+  summarizeIntervention, visualMeasures, visualObjectTextDetails,
 } from '../../shared/visualIntervention.js';
 
 // BIDAI → parámetros estructurados para el editor visual.
@@ -39,7 +41,18 @@ export default async function (req) {
     }
     const context = summarizeIntervention(element);
     const operation = context.operation || interventionOperation(body.intervention_type);
-    const measures = element ? visualMeasures(context.measurements, context.typology) : mergeSuggestedMeasures(body.measurements, {});
+    const region = body.region_id && await sr.entities.EditRegion.get(body.region_id).catch(() => null);
+    if (body.region_id && (!region || region.is_deleted || region.visual_session_id !== session.id || region.source_image_id !== image.id
+      || (element && region.element_id && region.element_id !== element.id))) {
+      return Response.json({ error: 'La marca no pertenece a esta fotografía.' }, { status: 404 });
+    }
+    const typology = context.typology || (operation === 'construccion' && (
+      region ? proposalTypologyForMark(region, instructions) : requestedFurnitureTypology(instructions)
+    )) || '';
+    const typedFurniture = typology === 'barra' || typology === 'mueble_tablaroca';
+    const typedDetails = visualObjectTextDetails(typology, instructions);
+    const measures = mergeSuggestedMeasures(element ? visualMeasures(context.measurements, typology) : body.measurements,
+      typedDetails.measurements);
     const recordedMaterials = Array.isArray(body.materials) ? body.materials.slice(0, 6)
       .flatMap((material) => typeof material?.name === 'string' ? [material.name.slice(0, 120)] : []) : [];
     const recordedPreserve = typeof body.preserve === 'string' ? body.preserve.slice(0, 500) : '';
@@ -79,11 +92,11 @@ El usuario describe una intervención visual sobre una fotografía de un inmuebl
 
 Instrucción del usuario: ${JSON.stringify(instructions)}
 Tipo de intervención actual: ${operation}
-Trabajo de la fotografía seleccionada: ${JSON.stringify(context)}
+Trabajo de la fotografía seleccionada: ${JSON.stringify({ ...context, typology })}
 Medidas ya registradas en metros: ${JSON.stringify(measures)}
 Materiales elegidos: ${JSON.stringify(recordedMaterials)}
 Partes a conservar: ${JSON.stringify(recordedPreserve)}
-${context.typology === 'barra' ? describeBarraStorage(resolveBarraStorage(context.storage, instructions)) : ''}
+${typology === 'barra' ? describeBarraStorage(resolveBarraStorage(context.storage, instructions)) : ''}
 
 Reglas:
 - intervention_type: construccion (agregar muros, bardas, techumbres, pérgolas, habitaciones), demolicion (quitar o demoler algo), remodelacion (cambiar acabados, pintura, pisos, recubrimientos) o reparacion (corregir daños visibles).
@@ -103,9 +116,9 @@ Esta tarea es una propuesta visual conceptual. La ubicación, el diagnóstico es
     return Response.json({
       intervention_type: operation,
       work_description: data?.work_description || instructions,
-      materials: data?.materials || [],
+      materials: !element && !recordedMaterials.length && typedDetails.material ? [{ name: typedDetails.material }] : data?.materials || [],
       preserve: data?.preserve || [],
-      measurements: mergeSuggestedMeasures(measures, element ? {} : data?.measurements),
+      measurements: mergeSuggestedMeasures(measures, element || typedFurniture ? {} : data?.measurements),
       aesthetic_preferences: data?.aesthetic_preferences || [],
       construction_specs: data?.construction_specs || [],
       missing_info: [

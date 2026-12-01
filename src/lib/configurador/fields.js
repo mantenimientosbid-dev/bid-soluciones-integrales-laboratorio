@@ -71,8 +71,8 @@ export const CONFIGURATOR_FIELDS = [
   // ── Mueble de tablaroca / Durock ────────────────────────────────────────
   { key: "ancho", label: "Ancho total", type: FIELD_TYPES.MEDIDA, unit: "m", required: true, typologies: ["mueble_tablaroca"] },
   { key: "alto", label: "Alto", type: FIELD_TYPES.MEDIDA, unit: "m", required: true, typologies: ["mueble_tablaroca"] },
-  { key: "profundidad", label: "Profundidad", type: FIELD_TYPES.MEDIDA, unit: "m", required: true, typologies: ["mueble_tablaroca"] },
-  { key: "entrepanos", label: "Entrepaños", type: FIELD_TYPES.NUMERO, unit: "pza", required: true, typologies: ["mueble_tablaroca"], help: "0 si es un cuerpo sin divisiones." },
+  { key: "profundidad", label: "Profundidad", type: FIELD_TYPES.MEDIDA, unit: "m", required: false, typologies: ["mueble_tablaroca"] },
+  { key: "entrepanos", label: "Entrepaños", type: FIELD_TYPES.NUMERO, unit: "pza", required: false, typologies: ["mueble_tablaroca"], help: "Déjalo vacío si está por definir. Escribe 0 para un cuerpo sin divisiones." },
   { key: "espesor_panel", label: "Espesor del panel", type: FIELD_TYPES.MEDIDA, unit: "m", required: false, typologies: ["mueble_tablaroca"] },
   {
     key: "fijacion",

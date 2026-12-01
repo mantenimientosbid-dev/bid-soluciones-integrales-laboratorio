@@ -61,7 +61,7 @@ export function describeContour(region) {
   return `${SHAPE_LABELS[region.shape]} ${points.map(({ x, y }) => `(${percentage(x)}, ${percentage(y)})`).join(" → ")}`;
 }
 
-function describeProposalScope(scope) {
+function describeProposalScope(scope, buildingFurniture) {
   const active = scope.target_regions.filter((region) => region.type !== "conservar");
   const protectedRegions = scope.target_regions.filter((region) => region.type === "conservar");
   const element = scope.element;
@@ -69,18 +69,19 @@ function describeProposalScope(scope) {
     active.length === 1
       ? "La máscara identifica 1 zona de intervención."
       : `La máscara identifica ${active.length} zonas de intervención. Aplica la misma instrucción a todas las superficies señaladas sin dejar ninguna sin atender.`,
-    "Si se solicita cerrar, cubrir o tapar una superficie, cubre cada contorno completo de borde a borde. No dejes una franja sin cubrir ni fragmentos visibles de la superficie que se pidió ocultar.",
+    !buildingFurniture ? "Si se solicita cerrar, cubrir o tapar una superficie, cubre cada contorno completo de borde a borde. No dejes una franja sin cubrir ni fragmentos visibles de la superficie que se pidió ocultar." : "",
     "Fuera de las zonas de intervención deja la fotografía intacta, incluidas las separaciones entre zonas. Dentro de las zonas, respeta las áreas protegidas por la máscara.",
     "Las coordenadas son porcentajes de ancho y alto de la fotografía original desde la esquina superior izquierda y no representan metros ni una escala física.",
     ...active.map((region, index) => `Zona ${index + 1}${region.label ? ` (${region.label})` : ""}: ${describeContour(region)}.`),
     ...protectedRegions.map((region, index) => `Zona protegida ${index + 1}${region.label ? ` (${region.label})` : ""}: ${describeContour(region)}.`),
     ...(element ? [`Objeto seleccionado: ${element.label || "elemento constructivo"}${element.typology_key ? ` (${element.typology_key})` : ""}. Geometría 2D del objeto: ${describeContour(element.geometry)}.`] : []),
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 }
 
 export function buildVisualPrompt({ operation, intervention_type, instructions, materials, preserve, measurements, zone, designScope, elementConfiguration }) {
   const op = resolveOperation(operation, intervention_type);
   const isBarra = designScope?.element?.typology_key === "barra";
+  const isMueble = designScope?.element?.typology_key === "mueble_tablaroca";
   const blocks = [];
 
   blocks.push(
@@ -100,9 +101,22 @@ export function buildVisualPrompt({ operation, intervention_type, instructions, 
   if (zone) blocks.push(`Zona del inmueble: ${zone}.`);
   blocks.push(`Tipo de intervención: ${OPERATION_LABEL[op]}.`);
   if (instructions) blocks.push(`Instrucción del usuario: ${instructions}`);
-  if (designScope) blocks.push(describeProposalScope(designScope));
-  if (isBarra && op === "construct") {
-    blocks.push(describeBarraStorage(resolveBarraStorage(elementConfiguration?.distribution?.almacenamiento, instructions)));
+  if (designScope) blocks.push(describeProposalScope(designScope, isBarra || isMueble));
+  if (op === "construct" && (isBarra || isMueble)) {
+    if (isBarra) {
+      blocks.push(describeBarraStorage(resolveBarraStorage(elementConfiguration?.distribution?.almacenamiento, instructions)));
+    } else {
+      blocks.push("Representa un mueble funcional con frente y volumen conceptual reconocibles dentro del contorno. Conserva su identidad de mobiliario y evita convertirlo en un muro o cerramiento plano.");
+      if (!measurements?.depth_m) blocks.push("La profundidad física queda por definir. Usa la perspectiva para mostrar volumen conceptual sin asignar un fondo numérico.");
+      const shelves = elementConfiguration?.distribution?.entrepanos;
+      blocks.push(shelves === 0 ? "El mueble se especificó sin entrepaños."
+        : shelves ? `Respeta los entrepaños declarados: ${shelves}.`
+          : "Incluye entrepaños, divisiones o cierres únicamente cuando estén indicados.");
+      if (elementConfiguration?.distribution?.hasta_plafon) {
+        blocks.push("Lleva conceptualmente la parte superior al plafón solo si el encuentro es visible y compatible con la perspectiva y el encuadre originales. Conserva el plafón y su entorno.");
+      }
+    }
+    blocks.push("Conserva los objetos existentes dentro de la zona si el usuario no indicó retirarlos o reubicarlos. Si alguno interfiere con el objeto propuesto, conserva el existente y representa solo el alcance compatible.");
   }
 
   // En eliminación los materiales y acabados son contradictorios: se omiten.
