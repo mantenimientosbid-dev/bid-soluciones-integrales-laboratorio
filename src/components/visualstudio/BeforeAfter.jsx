@@ -13,9 +13,9 @@ function loadImage(url) {
 
 // Comparador antes / después con deslizador horizontal (táctil y escritorio),
 // vista lado a lado y descarga de la composición.
-export default function BeforeAfter({ beforeUrl, afterUrl, beforeLabel = "Original", afterLabel = "Propuesta" }) {
+export default function BeforeAfter({ beforeUrl, afterUrl, beforeLabel = "Original", afterLabel = "Propuesta", initialMode = "slider" }) {
   const [pos, setPos] = useState(50);
-  const [mode, setMode] = useState("slider");
+  const [mode, setMode] = useState(initialMode);
   const [busy, setBusy] = useState(false);
 
   const compose = async () => {
@@ -100,7 +100,7 @@ export default function BeforeAfter({ beforeUrl, afterUrl, beforeLabel = "Origin
             <img
               src={beforeUrl}
               alt={beforeLabel}
-              className="block h-full object-cover max-w-none"
+              className="block h-full object-contain max-w-none"
               style={{ width: `${10000 / Math.max(pos, 1)}%` }}
               draggable={false}
             />
@@ -125,11 +125,11 @@ export default function BeforeAfter({ beforeUrl, afterUrl, beforeLabel = "Origin
       ) : (
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <img src={beforeUrl} alt={beforeLabel} className="w-full rounded-xl object-cover" />
+            <img src={beforeUrl} alt={beforeLabel} className="w-full rounded-xl object-contain" />
             <p className="text-[10px] font-bold text-gray-500 mt-1 text-center">{beforeLabel}</p>
           </div>
           <div>
-            <img src={afterUrl} alt={afterLabel} className="w-full rounded-xl object-cover" />
+            <img src={afterUrl} alt={afterLabel} className="w-full rounded-xl object-contain" />
             <p className="text-[10px] font-bold text-gray-500 mt-1 text-center">{afterLabel}</p>
           </div>
         </div>

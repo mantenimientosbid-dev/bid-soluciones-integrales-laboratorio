@@ -1,7 +1,9 @@
 import { createClientFromRequest } from 'npm:@base44/sdk@0.8.54';
+import { secrets } from 'base44:runtime';
 import {
-  buildProposalGeneration, buildProposalScope, proposalGuideTypologyKey,
+  buildProposalGeneration, buildProposalScope, proposalTypologyForMark,
 } from '../../shared/visualProposalScope.js';
+import { proposalMaskPng } from '../../shared/visualProposalMask.js';
 import {
   loadAccessProfile, canAccessVisual, signVisualFile, sanitizeMessage,
 } from '../../shared/visualStudioAccess.js';
@@ -28,7 +30,11 @@ import { downloadHeaders, estimateCost } from '../../shared/visualEngine/replica
 //    URL firmada de 10 minutos. En base44_native viaja solo como imagen de
 //    referencia: la plataforma no recibe máscaras reales.
 
-const VALID_TYPES = ['construccion', 'demolicion', 'remodelacion', 'reparacion'];
+function logProposalInTest(correlationId: string, boundary: string, summary: object) {
+  if (secrets?.get?.('BID_ENVIRONMENT') === 'test' && secrets?.get?.('BID_VISUAL_TRACE') === '1') {
+    console.info('[BID visual proposal]', { correlation_id: correlationId, boundary, ...summary });
+  }
+}
 
 export default async function (req) {
   let admin = false;
@@ -39,17 +45,16 @@ export default async function (req) {
     admin = user.role === 'admin';
 
     const body = await req.json().catch(() => ({}));
+    const correlationId = crypto.randomUUID();
     const {
-      session_id, visual_project_id, client_email,
-      source_image_url, source_image_uri, source_image_id,
-      mask_url, mask_uri, mask_width, mask_height, mask_operation,
+      session_id, visual_project_id, source_image_id,
+      mask_width, mask_height, mask_operation,
       target_regions, target_element_id,
       intervention_type, instructions, variant_label, model, operation: rawOperation,
     } = body;
 
-    const structuredDesign = target_regions !== undefined || target_element_id !== undefined;
-    if (!(structuredDesign ? source_image_id && session_id : source_image_uri || source_image_url)) {
-      return Response.json({ error: 'La fotografía original es obligatoria' }, { status: 400 });
+    if (!session_id || !source_image_id || !Array.isArray(target_regions)) {
+      return Response.json({ error: 'Abre la fotografía y revisa sus zonas guardadas en Diseñar antes de generar.' }, { status: 400 });
     }
     if (!instructions || !String(instructions).trim()) {
       return Response.json({ error: 'Escribe qué quieres cambiar antes de generar' }, { status: 400 });
@@ -58,9 +63,7 @@ export default async function (req) {
     const operation = OPERATIONS.includes(rawOperation)
       ? rawOperation
       : OPERATION_BY_INTERVENTION[intervention_type] || '';
-    const interventionType = !structuredDesign && VALID_TYPES.includes(intervention_type)
-      ? intervention_type
-      : INTERVENTION_BY_OPERATION[operation] || '';
+    const interventionType = INTERVENTION_BY_OPERATION[operation] || '';
 
     if (!operation || !interventionType) {
       return Response.json({ error: 'Operación inválida' }, { status: 400 });
@@ -99,9 +102,9 @@ export default async function (req) {
     let designScope = null;
     let proposalElement = null;
     let storedRegions = [];
-    let originalUri = source_image_uri || '';
-    let originalUrl = source_image_url || '';
-    if (structuredDesign) {
+    let originalUri = '';
+    let originalUrl = '';
+    {
       const getElement = (id: string) => sr.entities.BuildingElement.get(id)
         .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
       const getScene = (id: string) => sr.entities.VisualScene.get(id)
@@ -121,12 +124,12 @@ export default async function (req) {
         if (active.length > 1) {
           const otherIds = [...new Set(active.map(({ element_id }) => element_id).filter((id) => id && id !== target_element_id))];
           const linked = await Promise.all(otherIds.map(getElement));
-          if (linked.some((item) => !item?.is_deleted && item?.typology_key === 'barra')) {
-            throw new Error('Selecciona una sola barra para generar con sus propias medidas y materiales.');
+          if (linked.some((item) => !item?.is_deleted && ['barra', 'mueble_tablaroca'].includes(item?.typology_key))) {
+            throw new Error('Selecciona una sola figura de barra o mueble para generar con sus propias medidas y materiales.');
           }
         } else if (!designScope.element && active[0].element_id) {
           const linked = await getElement(active[0].element_id);
-          if (linked?.typology_key === 'barra') {
+          if (['barra', 'mueble_tablaroca'].includes(linked?.typology_key)) {
             designScope = buildProposalScope({ ...scopeInput,
               body: { ...body, target_element_id: linked.id },
               element: linked, scene: await getScene(linked.visual_scene_id),
@@ -138,15 +141,23 @@ export default async function (req) {
         return Response.json({ error: error.message }, { status: 400 });
       }
       const active = designScope.target_regions.filter((region) => region.type !== 'conservar');
-      const guideKey = !designScope.element && active.length === 1 ? proposalGuideTypologyKey(active[0]) : '';
+      const guideKey = !designScope.element && active.length === 1 ? proposalTypologyForMark(active[0], instructions) : '';
       if (guideKey) {
         const rows = await sr.entities.ConstructionTypology.filter({ key: guideKey, active: true }, { limit: 1 });
         const typologies = Array.isArray(rows) ? rows : rows?.items || [];
         designScope = buildProposalScope({ ...scopeInput, typologies });
+        if (!designScope.element && ['barra', 'mueble_tablaroca'].includes(guideKey)) {
+          return Response.json({ error: 'La tipología solicitada no está activa en la biblioteca. Revisa el alcance en Diseñar.' }, { status: 409 });
+        }
       }
       originalUri = source.file_uri || '';
       originalUrl = source.file_url || '';
     }
+    logProposalInTest(correlationId, 'alcance_guardado', {
+      operation, width: designScope.mask_size.width, height: designScope.mask_size.height,
+      regions: designScope.target_regions.map(({ type, shape, points }) => ({ type, shape, vertices: points.length })),
+      typology: designScope.element?.typology_key || null,
+    });
 
     const engine = await loadEngineConfig(base44);
     if (!engine.enabled) {
@@ -203,25 +214,27 @@ export default async function (req) {
       );
     }
 
-    // El motor externo necesita la máscara real; sin ella no hay inpainting.
-    if (route.provider !== 'base44_native' && !mask_uri && !mask_url) {
-      return Response.json({ error: 'La máscara binaria es obligatoria para el motor externo.' }, { status: 400 });
-    }
-
     // Al proveedor solo se le entrega acceso temporal a los archivos privados.
     // 15 minutos: suficiente para que el proveedor descargue al iniciar el trabajo.
-    const providerSourceUrl = structuredDesign && originalUri
+    const providerSourceUrl = originalUri
       ? await signVisualFile(base44, originalUri, 900)
-      : originalUrl || await signVisualFile(base44, originalUri, 900);
+      : originalUrl;
     if (!providerSourceUrl) {
       return Response.json({ error: 'No se pudo preparar la fotografía original' }, { status: 400 });
     }
 
-    let providerMaskUrl = mask_url || '';
-    if (!providerMaskUrl && mask_uri) {
-      providerMaskUrl = await signVisualFile(base44, mask_uri, 900);
+    let mask;
+    try {
+      mask = await proposalMaskPng(designScope);
+    } catch (error) {
+      return Response.json({ error: error.message }, { status: 400 });
     }
-    if ((structuredDesign || route.provider !== 'base44_native') && !providerMaskUrl) {
+    const uploaded = await sr.integrations.Core.UploadPrivateFile({
+      file: new File([mask], `mascara-${crypto.randomUUID()}.png`, { type: mask.type }),
+    });
+    const savedMaskUri = uploaded?.file_uri || uploaded?.data?.file_uri || '';
+    const providerMaskUrl = savedMaskUri ? await signVisualFile(base44, savedMaskUri, 900) : '';
+    if (!providerMaskUrl) {
       return Response.json({ error: 'No se pudo preparar la máscara de la intervención.' }, { status: 400 });
     }
 
@@ -229,6 +242,11 @@ export default async function (req) {
       body, operation, scope: designScope, element: proposalElement, storedRegions,
     });
     const { prompt } = generation;
+    logProposalInTest(correlationId, 'solicitud_preparada', {
+      mask_bytes: mask.size, source_ready: !!providerSourceUrl, mask_ready: !!providerMaskUrl,
+      measurement_count: Object.keys(generation.measurements).length,
+      material_count: generation.materials.length, protected_item_count: generation.preserve.length,
+    });
 
     const modelForOperation = route.provider === 'replicate_api'
       ? engine.models?.[operation] || engine.replicate_model || model || ''
@@ -281,7 +299,7 @@ export default async function (req) {
 
     const job = await sr.entities.AIProcessingJob.create({
       visual_session_id: session_id,
-      client_email: structuredDesign ? session.client_email || project?.client_email || '' : client_email,
+      client_email: session.client_email || project?.client_email || '',
       status: 'procesando',
       provider: route.provider,
       model: modelForOperation,
@@ -289,7 +307,7 @@ export default async function (req) {
       operation,
       prompt,
       input_image_url: originalUri || originalUrl,
-      mask_url: mask_uri || mask_url || '',
+      mask_url: savedMaskUri,
       attempts: 1,
       started_at: startedAt,
       engine_meta: { ...engineMeta, usage_event_id: usageEventId },
@@ -311,6 +329,9 @@ export default async function (req) {
         projectId: visualProjectId,
         sessionId: session_id || '',
       },
+    });
+    logProposalInTest(correlationId, 'respuesta_proveedor', {
+      status: outcome.status, has_image: !!outcome.result_url,
     });
 
     const duration = Math.max(0, Date.now() - new Date(startedAt).getTime());
@@ -352,12 +373,19 @@ export default async function (req) {
     }
 
     // Motor síncrono: el resultado ya está listo.
-    const imageUri = await storePrivateImage(
-      base44,
-      outcome.result_url,
-      `render-${session_id || Date.now()}`,
-      { headers: route.provider === 'replicate_api' ? downloadHeaders() : {} },
-    );
+    let imageUri;
+    try {
+      imageUri = await storePrivateImage(base44, outcome.result_url, `render-${session_id}`, {
+        headers: route.provider === 'replicate_api' ? downloadHeaders() : {},
+      });
+    } catch (error) {
+      const message = sanitizeMessage(error?.message, 400);
+      await sr.entities.AIProcessingJob.update(job.id, {
+        status: 'error', error_message: message, duration_ms: duration, finished_at: new Date().toISOString(),
+      });
+      await markFailed(sr, usageEventId, { message, billable: true }).catch(() => null);
+      return Response.json({ error: 'El proveedor respondió, pero la imagen no se pudo guardar.' }, { status: 502 });
+    }
     const variant = await base44.entities.VisualVariant.create(
       variantPayloadFromJob({ ...job, model: outcome.model || modelForOperation, engine_meta: engineMeta }, imageUri),
     );

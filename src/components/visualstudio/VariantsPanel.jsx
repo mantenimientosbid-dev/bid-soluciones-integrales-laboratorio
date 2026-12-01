@@ -4,7 +4,7 @@ import { TYPE_LABEL } from "@/lib/visualStudio";
 import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 
 const STATUS_STYLE = {
-  pendiente: { label: "Pendiente", bg: "#FEF3C7", color: "#92400E" },
+  pendiente: { label: "Por revisar", bg: "#FEF3C7", color: "#92400E" },
   aprobada: { label: "Aprobada", bg: "#DCFCE7", color: "#166534" },
   rechazada: { label: "Rechazada", bg: "#FEE2E2", color: "#991B1B" },
   archivada: { label: "Archivada", bg: "#E5E7EB", color: "#374151" },
@@ -91,7 +91,7 @@ export default function VariantsPanel({ variants, onApprove, onOpenProcess, onVi
                 <button
                   type="button"
                   onClick={() => approved ? onOpenProcess(v) : onApprove(v)}
-                  disabled={busy || v.status === "rechazada" || v.status === "archivada"}
+                  disabled={busy || (!approved && (!imageUrl || v.status !== "pendiente"))}
                   className="flex min-h-11 items-center justify-center gap-1 rounded-lg px-2 text-xs font-bold text-white disabled:opacity-50"
                   style={{ backgroundColor: approved ? "#013144" : "#237744" }}
                 >

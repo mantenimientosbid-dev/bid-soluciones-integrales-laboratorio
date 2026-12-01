@@ -21,6 +21,8 @@ export async function saveProposalApproval({ entities, variant, sessionId, proje
   if (project && current.visual_project_id !== project.id) {
     throw new Error("La propuesta ya no pertenece a este proyecto.");
   }
+  if (!current.image_uri && !current.image_url) throw new Error("La propuesta todavía no tiene una imagen disponible para aprobar.");
+  if (!["pendiente", "aprobada"].includes(current.status)) throw new Error("Esta propuesta ya no está disponible para aprobar.");
   const visualProject = project || (current.visual_project_id
     ? await entities.VisualProject.get(current.visual_project_id)
     : null);

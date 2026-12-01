@@ -12,7 +12,8 @@
 // - La fotografía nunca recibe escala física verificada: las dimensiones son
 //   declaradas y así se registran.
 
-import { barraMeasure, barraMeasureInMeters, resolveBarraStorage } from '../visualBarra.js';
+import { barraMeasure, resolveBarraStorage } from '../visualBarra.js';
+import { measureInMeters } from '../visualDeclaredMeasures.js';
 
 export const CONFIG_CONTRACT_VERSION = 'bid.config.v1';
 
@@ -76,6 +77,8 @@ const DISTRIBUTION_BY_CLASS = {
 };
 
 const BARRA_FUNCTIONAL = { width_m: 'width_m', depth_m: 'depth_m', counter_height_m: 'height_m' };
+const MUEBLE_FUNCTIONAL = { ...FUNCTIONAL_BY_CLASS.mueble, composition_height_m: 'alto' };
+const MUEBLE_LEGACY_MEASURES = { ancho: 'ancho_total', alto: 'altura_total' };
 
 export function geometryClassFor(typologyKey) {
   const key = String(typologyKey || '').trim();
@@ -101,16 +104,21 @@ export function buildFunctionalGeometry({ typologyKey = '', measurements = [], t
 
   const functional = {};
   const trace = [];
-  const functionalFields = typologyKey === 'barra' ? BARRA_FUNCTIONAL : typologyKey === 'mueble_tablaroca'
-    ? { ...FUNCTIONAL_BY_CLASS.mueble, composition_height_m: 'alto' }
-    : FUNCTIONAL_BY_CLASS[className] || {};
+  const isBarra = typologyKey === 'barra';
+  const isMueble = typologyKey === 'mueble_tablaroca';
+  const functionalFields = isBarra ? BARRA_FUNCTIONAL : isMueble ? MUEBLE_FUNCTIONAL : FUNCTIONAL_BY_CLASS[className] || {};
   Object.entries(functionalFields).forEach(([slot, measureKey]) => {
-    const measure = typologyKey === 'barra' ? barraMeasure(byKey, measureKey) : byKey.get(measureKey);
-    if (!measure || !Number.isFinite(Number(measure.value))) return;
-    functional[slot] = typologyKey === 'barra' ? barraMeasureInMeters(measure) : Number(measure.value);
+    const measure = isBarra ? barraMeasure(byKey, measureKey) : isMueble
+      ? [byKey.get(measureKey), byKey.get(MUEBLE_LEGACY_MEASURES[measureKey])]
+        .find((entry) => entry?.unit && measureInMeters(entry) !== undefined)
+      : byKey.get(measureKey);
+    if (!measure) return;
+    const value = isBarra || isMueble ? measureInMeters(measure) : Number(measure.value);
+    if (!Number.isFinite(value)) return;
+    functional[slot] = value;
     trace.push({
       slot,
-      key: typologyKey === 'barra' ? measure.key : measureKey,
+      key: measure.key,
       value: Number(measure.value),
       unit: String(measure.unit || ''),
       source: String(measure.source || 'declarada'),
@@ -184,6 +192,13 @@ export function deriveDimensions(geometry) {
   const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
   const className = geometry?.geometry_class;
 
+  if (geometry.typology_key === 'mueble_tablaroca') {
+    return Object.fromEntries(Object.entries({
+      width_m: functional.width_m,
+      height_m: functional.composition_height_m ?? functional.work_height_m ?? functional.counter_height_m,
+      depth_m: functional.depth_m,
+    }).filter(([, value]) => Number.isFinite(value) && value > 0));
+  }
   if (className === 'mueble') {
     return {
       width_m: num(functional.width_m),

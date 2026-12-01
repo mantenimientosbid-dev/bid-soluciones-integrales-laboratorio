@@ -3,8 +3,8 @@ import { stageRange } from "./sceneEngine/states.js";
 import { RELATION_TYPES } from "./sceneEngine/relations.js";
 import { buildVisualPrompt, OPERATION_BY_INTERVENTION } from "./visualStudioPrompt.js";
 import { projectElementConfiguration } from "./renderEngine/elementConfiguration.js";
-import { mergeSuggestedMeasures, summarizeIntervention, visualMeasures } from "./visualIntervention.js";
-import { BARRA_MEASURE_KEYS, barraMaterialFromInstruction, barraMeasuresFromInstruction, resolveBarraStorage } from "./visualBarra.js";
+import { MUEBLE_MEASURE_KEYS, mergeSuggestedMeasures, requestedFurnitureTypology, summarizeIntervention, visualMeasures, visualObjectTextDetails } from "./visualIntervention.js";
+import { BARRA_MEASURE_KEYS, resolveBarraStorage } from "./visualBarra.js";
 
 const MAX_REGIONS = 100;
 const MAX_POINTS = 8192;
@@ -68,13 +68,20 @@ function placedTypologyKey(region) {
   return /^Elemento · ([-a-zA-Z0-9_]{1,80})$/.exec(region.label || "")?.[1] || "";
 }
 
-function matchedGuide(active, typologies) {
+export function proposalTypologyForMark(region, instructions) {
+  const guide = proposalGuideTypologyKey(region);
+  if (guide || region?.type !== "construccion" || region.element_id || (region.label || "").startsWith("Elemento · ")) return guide;
+  return requestedFurnitureTypology(instructions);
+}
+
+function matchedGuide(active, typologies, instructions) {
   if (active.length !== 1) return null;
   const [region] = active;
-  const key = proposalGuideTypologyKey(region);
+  const key = proposalTypologyForMark(region, instructions);
   const typology = key && typologies.find((item) => item.key === key && item.active === true);
   return typology ? {
     guide_region_id: region.id,
+    ...(key !== proposalGuideTypologyKey(region) ? { typology_from_instruction: true } : {}),
     label: safeLabel(typology.label) || key,
     typology_key: key,
     geometry: { shape: region.shape, points: region.points },
@@ -93,10 +100,11 @@ export function buildProposalScope({ source, session, body, operation, storedReg
 
   const width = Number(body.mask_width);
   const height = Number(body.mask_height);
-  if (typeof body.mask_uri !== "string" || !body.mask_uri.trim() || body.mask_url
-    || body.mask_operation !== operation || !validSize(width) || !validSize(height)
-    || (Number(source.width) > 0 && Number(source.width) !== width)
-    || (Number(source.height) > 0 && Number(source.height) !== height)) {
+  if (!validSize(Number(source.width)) || !validSize(Number(source.height))) {
+    throw new Error("La fotografía guardada no tiene resolución registrada. Sube de nuevo la foto para marcarla a escala.");
+  }
+  if (body.mask_url || body.mask_operation !== operation || !validSize(width) || !validSize(height)
+    || Number(source.width) !== width || Number(source.height) !== height) {
     throw new Error("La máscara debe corresponder a la acción y al tamaño de la fotografía original.");
   }
 
@@ -130,7 +138,7 @@ export function buildProposalScope({ source, session, body, operation, storedReg
   });
 
   const active = targetRegions.filter((region) => region.type !== "conservar");
-  if (!active.length || active.reduce((total, region) => total + region.points.length, 0) > MAX_POINTS) {
+  if (!active.length || targetRegions.reduce((total, region) => total + region.points.length, 0) > MAX_POINTS) {
     throw new Error("Selecciona al menos una zona válida para la acción elegida.");
   }
   if (ownRegions.some((region) => region.type === "conservar" && !matchedIds.has(region.id))) {
@@ -141,8 +149,20 @@ export function buildProposalScope({ source, session, body, operation, storedReg
   const elementRegion = elementId && active.find((region) => region.element_id === elementId)
     || (elementId && active.find((region) => !region.element_id && matchesProposalContour(region, element?.geometry, 0.00001)));
   const selectedElement = matchedElement({ region: elementRegion, element, scene, source, session, elementId });
+  const statedTypology = operation === "construct" ? requestedFurnitureTypology(body.instructions) : "";
+  const markedTypology = active.length === 1 ? selectedElement?.typology_key || placedTypologyKey(active[0]) : "";
+  if (markedTypology && statedTypology && markedTypology !== statedTypology) {
+    throw new Error("La figura y la descripción indican elementos distintos. Revisa el alcance en Diseñar.");
+  }
   if (active.length > 1 && (selectedElement?.typology_key === "barra" || active.some((region) => placedTypologyKey(region) === "barra"))) {
     throw new Error("Selecciona una sola barra para generar con sus propias medidas y materiales.");
+  }
+  if (active.length > 1 && (selectedElement?.typology_key === "mueble_tablaroca"
+    || active.some((region) => placedTypologyKey(region) === "mueble_tablaroca"))) {
+    throw new Error("Selecciona un solo mueble para generar con sus propias medidas y materiales.");
+  }
+  if (active.length > 1 && statedTypology) {
+    throw new Error("Selecciona una sola figura de barra o mueble para conservar su alcance y sus medidas.");
   }
   if (selectedElement) elementRegion.element_id = selectedElement.id;
 
@@ -152,8 +172,40 @@ export function buildProposalScope({ source, session, body, operation, storedReg
     operation,
     mask_size: { width, height },
     target_regions: targetRegions,
-    element: selectedElement || matchedGuide(active, typologies),
+    element: selectedElement || matchedGuide(active, typologies, body.instructions),
   };
+}
+
+function projectFurnitureProposal({ typology, registered, guideWork, instructions }) {
+  const recorded = summarizeIntervention(registered);
+  const details = visualObjectTextDetails(typology, instructions);
+  const isBarra = typology === "barra";
+  const keys = isBarra ? BARRA_MEASURE_KEYS : MUEBLE_MEASURE_KEYS;
+  const registeredMeasures = visualMeasures(recorded.measurements, typology);
+  const measurements = mergeSuggestedMeasures(registered ? registeredMeasures : guideWork?.measurements, details.measurements);
+  const declaredMeasures = Object.entries(keys).flatMap(([slot, key]) => (
+    measurements[slot] && !registeredMeasures[slot]
+      ? [{ key, value: measurements[slot], unit: "m", source: "declarada", verified: false }] : []
+  ));
+  const elementConfiguration = projectElementConfiguration({
+    ...registered,
+    typology_key: typology,
+    measurements: [...recorded.measurements, ...declaredMeasures],
+    technical_meta: {
+      ...registered?.technical_meta,
+      functional_geometry: undefined,
+      ...(isBarra ? { almacenamiento: resolveBarraStorage(recorded.storage, instructions) } : {}),
+    },
+  });
+  if (details.reachesCeiling) elementConfiguration.distribution.hasta_plafon = true;
+
+  const material = recorded.material || details.material;
+  const materials = registered
+    ? material ? [{ name: material, ...(recorded.finish ? { finish: recorded.finish } : {}) }]
+      : recorded.finish ? [{ name: recorded.finish }] : []
+    : Array.isArray(guideWork?.materials) && guideWork.materials.length ? guideWork.materials
+      : material ? [{ name: material }] : [];
+  return { measurements, materials, elementConfiguration };
 }
 
 export function buildProposalGeneration({ body, operation, scope, element, storedRegions = [] }) {
@@ -164,37 +216,15 @@ export function buildProposalGeneration({ body, operation, scope, element, store
     : null;
   const instructions = String(body.instructions || "").trim();
   const preserve = Array.isArray(body.preserve) ? body.preserve : [];
-  let materials = Array.isArray(body.materials) ? body.materials : [];
-  let measurements = body.measurements || {};
-  let elementConfiguration = registered ? projectElementConfiguration(registered) : null;
+  const typology = selected?.typology_key;
   const elementStage = registered ? projectProposalElementStage(registered) : null;
-
-  if (selected?.typology_key === "barra") {
-    const recorded = summarizeIntervention(registered);
-    const storage = resolveBarraStorage(recorded.storage, instructions);
-    const explicitMeasures = barraMeasuresFromInstruction(instructions);
-    const explicitMaterial = barraMaterialFromInstruction(instructions);
-    if (registered) {
-      const material = recorded.material || explicitMaterial;
-      materials = material ? [{ name: material, ...(recorded.finish ? { finish: recorded.finish } : {}) }]
-        : recorded.finish ? [{ name: recorded.finish }] : [];
-      measurements = mergeSuggestedMeasures(visualMeasures(recorded.measurements, "barra"), explicitMeasures);
-      elementConfiguration = projectElementConfiguration({
-        ...registered, technical_meta: { ...registered.technical_meta, almacenamiento: storage },
-      });
-    } else {
-      materials = Array.isArray(guideWork?.materials) ? guideWork.materials : [];
-      measurements = mergeSuggestedMeasures(guideWork?.measurements, explicitMeasures);
-      elementConfiguration = projectElementConfiguration({
-        typology_key: "barra",
-        technical_meta: { almacenamiento: storage },
-        measurements: Object.entries(measurements).map(([key, value]) => ({
-          key: BARRA_MEASURE_KEYS[key], value, unit: "m", source: "declarada", verified: false,
-        })),
-      });
-    }
-    if (!materials.length && explicitMaterial) materials = [{ name: explicitMaterial }];
-  }
+  const { materials, measurements, elementConfiguration } = typology === "barra" || typology === "mueble_tablaroca"
+    ? projectFurnitureProposal({ typology, registered, guideWork, instructions })
+    : {
+      materials: Array.isArray(body.materials) ? body.materials : [],
+      measurements: body.measurements || {},
+      elementConfiguration: registered ? projectElementConfiguration(registered) : null,
+    };
 
   const prompt = buildVisualPrompt({
     operation, instructions, materials, preserve, measurements, zone: body.zone,
@@ -223,11 +253,12 @@ export function projectProposalElementStage(element) {
   };
 }
 
-export function approvedProposalElementIssue(element, { scope, elementStage } = {}) {
+export function approvedProposalElementIssue(element, { scope, elementStage, instructions } = {}) {
   if (!scope?.element) return "";
   if (scope.element.guide_region_id && !scope.element.id) {
     const guide = scope.target_regions.find((region) => region.id === scope.element.guide_region_id);
-    return proposalGuideTypologyKey(guide) === scope.element.typology_key && matchesProposalContour(guide, scope.element.geometry)
+    const key = scope.element.typology_from_instruction ? proposalTypologyForMark(guide, instructions) : proposalGuideTypologyKey(guide);
+    return key === scope.element.typology_key && matchesProposalContour(guide, scope.element.geometry)
       ? "" : "La guía de la propuesta no coincide con el contorno aprobado.";
   }
   if (!elementStage) return "La propuesta aprobada requiere revisión porque no conserva las etapas del objeto.";

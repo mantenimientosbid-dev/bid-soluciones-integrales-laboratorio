@@ -132,12 +132,19 @@ export default async function (req) {
 
     // El resultado se guarda de inmediato en almacenamiento privado. La salida
     // de Replicate exige el token solo para descargarla, nunca después.
-    const imageUri = await storePrivateImage(
-      base44,
-      outcome.result_url,
-      `render-${job.visual_session_id || job.id}`,
-      { headers: job.provider === 'replicate_api' ? downloadHeaders() : {} },
-    );
+    let imageUri;
+    try {
+      imageUri = await storePrivateImage(base44, outcome.result_url, `render-${job.visual_session_id || job.id}`, {
+        headers: job.provider === 'replicate_api' ? downloadHeaders() : {},
+      });
+    } catch (error) {
+      const message = sanitizeMessage(error?.message || error, 400);
+      await sr.entities.AIProcessingJob.update(job.id, {
+        status: 'error', error_message: message, finished_at: new Date().toISOString(),
+      });
+      await markFailed(sr, usageEventId, { message, billable: true }).catch(() => null);
+      return Response.json({ job_id: job.id, status: 'error', error: 'La imagen de la propuesta no se pudo guardar.' });
+    }
     const variant = await base44.entities.VisualVariant.create(
       variantPayloadFromJob({ ...job, model: outcome.model || job.model }, imageUri),
     );

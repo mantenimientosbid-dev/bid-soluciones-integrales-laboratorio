@@ -1,5 +1,8 @@
 import { geometryClassFor } from "./sceneEngine/functionalGeometry.js";
-import { BARRA_MEASURE_KEYS, barraMeasure, barraMeasureInMeters } from "./visualBarra.js";
+import {
+  BARRA_MEASURE_KEYS, barraMaterialFromInstruction, barraMeasure, barraMeasuresFromInstruction,
+} from "./visualBarra.js";
+import { furnitureMeasurePair, interventionClauses, measureInMeters, namedVisualMeasures } from "./visualDeclaredMeasures.js";
 
 const VISUAL_DIMENSIONS = {
   width_m: ["longitud", "ancho_total", "ancho", "width_m"],
@@ -18,6 +21,42 @@ const positive = (value) => (typeof value === "number" || (typeof value === "str
   && Number.isFinite(Number(value)) && Number(value) > 0;
 const clean = (value, max = 120) => typeof value === "string" ? value.trim().slice(0, max) : "";
 const list = (value) => Array.isArray(value) ? value : [];
+
+export const MUEBLE_MEASURE_KEYS = { width_m: "ancho", height_m: "alto", depth_m: "profundidad" };
+
+export function requestedFurnitureTypology(instructions) {
+  const types = new Set();
+  for (const clause of interventionClauses(instructions)) {
+    const match = /^(?:(?:por favor|quiero que|necesito que)\s+)?(?:construye|construyas|agrega|agregues|instala|instales)\s+(?:(?:un|una|el|la)\s+)?(barra|mueble)\s+(?:de|en)\s+tabla\s*roca\b/.exec(clause);
+    if (!match) continue;
+    if (/\b(?:y|o)\s+(?:(?:construye|agrega|instala|coloca)\s+)?(?:un|una|el|la)\s+(?:barra|mueble|muro|gabinete)\b/.test(clause.slice(match[0].length))) return "";
+    types.add(match[1] === "barra" ? "barra" : "mueble_tablaroca");
+  }
+  return types.size === 1 ? [...types][0] : "";
+}
+
+export function visualObjectTextDetails(typology, instructions) {
+  if (typology === "barra") return {
+    measurements: barraMeasuresFromInstruction(instructions),
+    material: barraMaterialFromInstruction(instructions),
+    reachesCeiling: false,
+  };
+  if (typology !== "mueble_tablaroca") return { measurements: {}, material: "", reachesCeiling: false };
+
+  const clauses = interventionClauses(instructions);
+  const named = namedVisualMeasures(clauses);
+  const measures = {
+    width_m: named.get("ancho") ?? named.get("largo") ?? named.get("longitud"),
+    height_m: named.get("alto") ?? named.get("altura"),
+    depth_m: named.get("profundidad") ?? named.get("fondo"),
+  };
+  return {
+    measurements: mergeSuggestedMeasures(measures, furnitureMeasurePair(clauses)),
+    material: clauses.some((clause) => /\bmueble\s+(?:de|en)\s+tabla\s*roca\b/.test(clause)) ? "Tablaroca" : "",
+    reachesCeiling: clauses.some((clause) => /\b(?:hasta\s+|to(?:ca|que|car)\s+(?:con\s+)?)(?:el\s+)?(?:techo|plafon)\b/.test(clause)
+      && !/\b(?:no|sin|evita)\b/.test(clause)),
+  };
+}
 
 export function getInterventionElement(elements, regions, selectedIndex) {
   if (selectedIndex < 0 && regions.length === 1) return getInterventionElement(elements, regions, 0);
@@ -66,7 +105,7 @@ export function visualMeasures(measurements, typology) {
   if (typology === "barra") {
     return Object.fromEntries(Object.keys(BARRA_MEASURE_KEYS).flatMap((key) => {
       const measure = barraMeasure(registered, key);
-      return measure ? [[key, barraMeasureInMeters(measure)]] : [];
+      return measure ? [[key, measureInMeters(measure)]] : [];
     }));
   }
   const dimensions = typology === "mueble_tablaroca"

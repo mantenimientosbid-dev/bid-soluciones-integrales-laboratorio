@@ -5,7 +5,7 @@ import { proposalStageSequence, pendingVisualStages, executableVisualPlans, prep
 
 test("la aprobación termina después de guardar variante, auditoría y estado de sesión", async () => {
   const writes = [];
-  const variant = { id: "proposal-1", visual_session_id: "session-1", status: "pendiente" };
+  const variant = { id: "proposal-1", visual_session_id: "session-1", status: "pendiente", image_uri: "private:result-a" };
   const entities = {
     VisualVariant: { get: async () => variant, update: async (_, patch) => { writes.push("variant"); Object.assign(variant, patch); return variant; } },
     VisualApproval: { filter: async () => [], create: async () => writes.push("history") },
@@ -18,7 +18,7 @@ test("la aprobación termina después de guardar variante, auditoría y estado d
 
 test("una aprobación interrumpida reusa la auditoría al reintentar", async () => {
   const records = [];
-  const variant = { id: "proposal-2", visual_session_id: "session-1", status: "pendiente" };
+  const variant = { id: "proposal-2", visual_session_id: "session-1", status: "pendiente", image_uri: "private:result-b" };
   let sessionWrites = 0;
   const entities = {
     VisualVariant: { get: async () => ({ ...variant }), update: async (_, patch) => { Object.assign(variant, patch); return variant; } },
@@ -31,6 +31,18 @@ test("una aprobación interrumpida reusa la auditoría al reintentar", async () 
   await saveProposalApproval(request);
   assert.equal(variant.status, "aprobada");
   assert.equal(records.length, 1);
+});
+
+test("una propuesta sin imagen no puede aprobarse ni registrar una decisión", async () => {
+  const writes = [];
+  const variant = { id: "proposal-empty", visual_session_id: "session-1", status: "pendiente" };
+  const entities = {
+    VisualVariant: { get: async () => variant, update: async () => writes.push("variant") },
+    VisualApproval: { filter: async () => [], create: async () => writes.push("history") },
+    VisualSession: { update: async () => writes.push("session") },
+  };
+  await assert.rejects(saveProposalApproval({ entities, variant, sessionId: "session-1", user: {} }), /imagen disponible/);
+  assert.deepEqual(writes, []);
 });
 
 test("una secuencia incompleta se repara antes de compilar y conserva las imágenes listas", async () => {
