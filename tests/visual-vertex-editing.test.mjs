@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { editableRegionAtPoint, hitRegionVertex, isObjectRegion, moveRegion, moveRegionVertex } from "../src/lib/visualObjectPlacement.js";
+import { editableRegionAtPoint, hitRegionVertex, isObjectRegion, mergeRegionGesture, moveRegion, moveRegionVertex } from "../src/lib/visualObjectPlacement.js";
 
 const polygon = {
   id: "opening-a",
@@ -48,4 +48,15 @@ test("selection uses the trapezoid interior and reaches a mark underneath", () =
   assert.equal(editableRegionAtPoint([underlying, polygon], { x: 0.2, y: 0.7 }), 0);
   assert.equal(editableRegionAtPoint([underlying, polygon], { x: 0.5, y: 0.7 }), 1);
   assert.equal(editableRegionAtPoint([polygon], { x: 0.2, y: 0.7 }), -1);
+});
+
+test("completar un arrastre conserva la asociación guardada mientras los vértices siguen vigentes", () => {
+  const original = { ...polygon, id: undefined, localKey: "new-object" };
+  const duringSave = { ...original, id: "saved", elementId: "building-element" };
+  const edited = moveRegionVertex(original, 1, { x: .75, y: .31 });
+  assert.deepEqual(mergeRegionGesture(duringSave, original, edited), { ...duringSave, points: edited.points });
+  const anotherEdit = moveRegionVertex(duringSave, 0, { x: .04, y: .48 });
+  assert.equal(mergeRegionGesture(anotherEdit, original, edited), anotherEdit);
+  const anotherObject = { ...duringSave, localKey: "another" };
+  assert.equal(mergeRegionGesture(anotherObject, original, edited), anotherObject);
 });

@@ -22,6 +22,19 @@ export function proposalTargetRegions(regions, type, selectedKey) {
   return targets.length ? [...targets, ...regions.filter((region) => region.type === "conservar")] : [];
 }
 
+export function scrollOnPhaseChange(viewport, previous, next) {
+  if (previous !== next) viewport.scrollTo(0, 0);
+  return next;
+}
+
+export async function loadPhotoDesign(entity, scope, saving) {
+  if (saving && saving.scope.visual_session_id === scope.visual_session_id && saving.scope.source_image_id === scope.source_image_id) {
+    // The save reports its own error. Reload whatever was persisted if it failed.
+    await saving.regionsReady.catch(() => undefined);
+  }
+  return entity.filter(scope, "order_index");
+}
+
 export async function updateDesignRegions(entity, scope, regions, workForRegion, clientEmail = "", loadedIds = []) {
   const known = await entity.filter(scope, "order_index");
   const matched = new Set();
@@ -49,5 +62,12 @@ export async function updateDesignRegions(entity, scope, regions, workForRegion,
     if (ownedSnapshot.has(old.id) && !matched.has(old.id)) await entity.delete(old.id);
   }
   return saved;
+}
+
+export async function savePhotoDesign({ entity, scope, regions, workForRegion, clientEmail, loadedIds, uploadMask }) {
+  const idsAtSave = [...loadedIds];
+  const upload = await uploadMask();
+  const saved = await updateDesignRegions(entity, scope, regions, workForRegion, clientEmail, idsAtSave);
+  return { maskUri: upload.file_uri, regions: saved };
 }
 
