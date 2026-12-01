@@ -27,6 +27,14 @@ export function scrollOnPhaseChange(viewport, previous, next) {
   return next;
 }
 
+export async function loadPhotoDesign(entity, scope, saving) {
+  if (saving && saving.scope.visual_session_id === scope.visual_session_id && saving.scope.source_image_id === scope.source_image_id) {
+    // The save reports its own error. Reload whatever was persisted if it failed.
+    await saving.regionsReady.catch(() => undefined);
+  }
+  return entity.filter(scope, "order_index");
+}
+
 export async function updateDesignRegions(entity, scope, regions, workForRegion, clientEmail = "", loadedIds = []) {
   const known = await entity.filter(scope, "order_index");
   const matched = new Set();

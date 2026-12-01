@@ -26,7 +26,7 @@ import {
 import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
 import { usePhotoInterventionElements } from "@/lib/usePhotoInterventionElements";
 import { approvedProposalForPhoto, proposalMatchesPhoto, saveProposalApproval } from "@/lib/visualApproval";
-import { designFields, proposalTargetRegions, savePhotoDesign, scrollOnPhaseChange } from "@/lib/visualDesign";
+import { designFields, loadPhotoDesign, proposalTargetRegions, savePhotoDesign, scrollOnPhaseChange } from "@/lib/visualDesign";
 import ProposalScopeReview from "@/components/visualstudio/ProposalScopeReview";
 import ApprovedVisualResult from "@/components/visualstudio/ApprovedVisualResult";
 import {
@@ -76,7 +76,7 @@ export default function VisualStudioSession() {
   const [uploadingSource, setUploadingSource] = useState(false);
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [savingRegions, setSavingRegions] = useState(false);
-  const savingDesign = useRef(false);
+  const savingDesign = useRef(null);
   const [savedAt, setSavedAt] = useState("");
 
   const [workDrafts, setWorkDrafts] = useState({});
@@ -260,7 +260,7 @@ export default function VisualStudioSession() {
     setElementEditId("");
     setUndoStack([]);
     setRedoStack([]);
-    base44.entities.EditRegion.filter({ visual_session_id: sessionId, source_image_id: photoId }, "order_index")
+    loadPhotoDesign(base44.entities.EditRegion, { visual_session_id: sessionId, source_image_id: photoId }, savingDesign.current)
       .then((rows) => {
         if (!current) return;
         loadedRegionIds.current = rows.map(({ id }) => id);
@@ -418,7 +418,6 @@ export default function VisualStudioSession() {
     if (!activeImage) return { maskUri: session?.mask_file_uri || "", image: null };
     if (loadedPhoto !== photoId) throw new Error("Espera a que se carguen las zonas de la fotografía.");
     if (savingDesign.current) throw new Error("El diseño se está guardando.");
-    savingDesign.current = true;
     setSavingRegions(true);
     try {
       const maskWidth = activeImage.width || 1200;
@@ -427,9 +426,10 @@ export default function VisualStudioSession() {
       const maskFile = dataUrlToFile(maskData, `mascara-${sessionId}.png`);
       // La máscara también es privada: solo se comparte por URL firmada.
       const currentWork = designFields({ operation, instructions, materials, measurements, preserve });
-      const { maskUri, regions: persisted } = await savePhotoDesign({
+      const scope = { visual_session_id: sessionId, source_image_id: activeImage.id };
+      const regionsReady = savePhotoDesign({
         entity: base44.entities.EditRegion,
-        scope: { visual_session_id: sessionId, source_image_id: activeImage.id },
+        scope,
         regions: regions.map((region) => ({ ...region, shape: normalizeShape(region.shape) })),
         workForRegion: (region) => {
           const key = workPrefix + (region.localKey || region.id);
@@ -440,6 +440,8 @@ export default function VisualStudioSession() {
         loadedIds: loadedRegionIds.current,
         uploadMask: () => base44.integrations.Core.UploadPrivateFile({ file: maskFile }),
       });
+      savingDesign.current = { scope, regionsReady };
+      const { maskUri, regions: persisted } = await regionsReady;
       if (livePhoto.current === photoId) loadedRegionIds.current = persisted.map(({ id }) => id);
       const editedLinks = persisted.filter((region) => {
         const current = photoElements.find((element) => element.id === region.elementId);
@@ -483,7 +485,7 @@ export default function VisualStudioSession() {
       queryClient.invalidateQueries({ queryKey: ["visual-session", sessionId] });
       return { maskUri, image: activeImage, regions: persisted };
     } finally {
-      savingDesign.current = false;
+      savingDesign.current = null;
       setSavingRegions(false);
     }
   };
