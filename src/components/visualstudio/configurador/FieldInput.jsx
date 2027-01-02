@@ -49,14 +49,15 @@ function MaterialField({ field, value, onChange, id }) {
 
 // Renderiza un campo según su tipo. Un solo componente cubre los cinco tipos:
 // no hay un control a medida por tipología.
-export default function FieldInput({ field, value, onChange, id }) {
+export default function FieldInput({ field, value, onChange, id, showMeasureMetadata = true }) {
+  const control = showMeasureMetadata ? fieldCls : "w-full min-h-11 px-3 rounded-lg border border-gray-300 bg-white text-base text-slate-900";
   if (field.type === FIELD_TYPES.MEDIDA) {
-    return <MeasureField field={field} value={value} onChange={onChange} id={id} />;
+    return <MeasureField field={field} value={value} onChange={onChange} id={id} showMetadata={showMeasureMetadata} />;
   }
 
   if (field.type === FIELD_TYPES.OPCION) {
     return (
-      <select id={id} value={value || ""} onChange={(e) => onChange(e.target.value)} className={fieldCls}>
+      <select id={id} value={value || ""} onChange={(e) => onChange(e.target.value)} className={control}>
         <option value="">Elige…</option>
         {(field.options || []).map((option) => (
           <option key={option.value} value={option.value}>{option.label}</option>
@@ -77,7 +78,7 @@ export default function FieldInput({ field, value, onChange, id }) {
           value={value ?? ""}
           onChange={(e) => onChange(e.target.value === "" ? "" : Number(e.target.value))}
           placeholder="0"
-          className={`${fieldCls} flex-1 min-w-0`}
+          className={`${control} flex-1 min-w-0`}
         />
         {field.unit && <span className="text-[11px] font-bold text-gray-500 shrink-0">{field.unit}</span>}
       </div>
@@ -94,7 +95,7 @@ export default function FieldInput({ field, value, onChange, id }) {
       value={value || ""}
       onChange={(e) => onChange(e.target.value)}
       placeholder={field.help || ""}
-      className={fieldCls}
+      className={control}
     />
   );
 }

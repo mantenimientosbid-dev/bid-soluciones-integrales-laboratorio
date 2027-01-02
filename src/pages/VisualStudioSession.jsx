@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { base44 } from "@/api/base44Client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
-import { ChevronLeft, Loader2, Save, AlertTriangle, CheckCircle2, ExternalLink, Layers } from "lucide-react";
+import { ChevronLeft, Loader2, Save, AlertTriangle, CheckCircle2, ExternalLink } from "lucide-react";
 import CanvasEditor from "@/components/visualstudio/CanvasEditor";
 import ObjectPlacementToolbar from "@/components/visualstudio/ObjectPlacementToolbar";
 import {makeObjectRegion,isObjectRegion,transformObjectRegion} from "@/lib/visualObjectPlacement";
@@ -24,6 +24,10 @@ import {
   operationForRegion, interventionForOperation,
 } from "@/lib/visualStudio";
 import { useVisualFiles, pickFile } from "@/lib/visualStudioFiles";
+import { usePhotoInterventionElements } from "@/lib/usePhotoInterventionElements";
+import {
+  defaultVisualDescription, getInterventionElement, mergeSuggestedMeasures, regionsForVisualProposal, summarizeIntervention, visualMeasures,
+} from "../../base44/shared/visualIntervention.js";
 
 function imageSize(url) {
   return new Promise((resolve) => {
@@ -42,9 +46,11 @@ export default function VisualStudioSession() {
   const [activeStep, setActiveStep] = useState("foto");
   const [tool, setTool] = useState("pincel");
   const [regionType, setRegionType] = useState("remodelacion");
-  const [regions, setRegions] = useState([]);
+  const [photoRegions, setRegions] = useState([]);
+  const [loadedPhoto, setLoadedPhoto] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [elementOpenRequest,setElementOpenRequest]=useState(0);
+  const [elementEditId, setElementEditId] = useState("");
   const [configuringObject,setConfiguringObject]=useState(false);
   const [canEditObjects,setCanEditObjects]=useState(false);
   useEffect(()=>{
@@ -60,13 +66,8 @@ export default function VisualStudioSession() {
   const [savingRegions, setSavingRegions] = useState(false);
   const [savedAt, setSavedAt] = useState("");
 
-  const [operation, setOperation] = useState("finish");
-  const [instructions, setInstructions] = useState("");
-  const [materials, setMaterials] = useState([]);
-  const [measurements, setMeasurements] = useState({ width_m: 0, height_m: 0, depth_m: 0 });
-  const [preserve, setPreserve] = useState("");
+  const [workDrafts, setWorkDrafts] = useState({});
   const [bidaiLoading, setBidaiLoading] = useState(false);
-  const [hints, setHints] = useState([]);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState("");
 
@@ -89,7 +90,8 @@ export default function VisualStudioSession() {
     if (mapped) setRegionType(mapped);
   };
 
-  const loadedImageRef = useRef("");
+  const liveWork = useRef("");
+  const livePhoto = useRef("");
 
   const { data: session } = useQuery({
     queryKey: ["visual-session", sessionId],
@@ -121,7 +123,39 @@ export default function VisualStudioSession() {
     enabled: !!project?.id,
   });
 
-  const activeImage = images.find((i) => i.id === activeImageId) || images[0];
+  const activeImage = images.find((i) => i.id === (activeImageId || session?.active_source_image_id)) || images[0];
+  const photoId = activeImage?.id || "";
+  livePhoto.current = photoId;
+  const regions = loadedPhoto === photoId ? photoRegions : [];
+  const { elements: photoElements } = usePhotoInterventionElements(sessionId, photoId);
+  const registeredElement = loadedPhoto === photoId ? getInterventionElement(photoElements, regions, selectedIndex) : null;
+  const configured = registeredElement ? summarizeIntervention(registeredElement) : null;
+  const registeredOperation = OPERATION_BY_REGION[configured?.operation];
+  const selectedRegion = regions[selectedIndex];
+  const workRegion = selectedRegion || (regions.length === 1 ? regions[0] : null);
+  const workKey = `${sessionId}/${photoId}/${workRegion?.id || workRegion?.localKey || configured?.elementId || "general"}`;
+  liveWork.current = workKey;
+  const work = workDrafts[workKey] || {};
+  const operation = registeredOperation || work.operation || OPERATION_BY_REGION[selectedRegion?.type]
+    || (photoId === session?.active_source_image_id ? OPERATION_BY_REGION[session.intervention_type] : "") || "finish";
+  const instructions = work.instructions ?? (defaultVisualDescription(configured) || (
+    selectedIndex < 0 && photoId === session?.active_source_image_id ? (session.instructions || "") : ""
+  ));
+  const hasConfigured = !!configured;
+  const measurements = hasConfigured ? visualMeasures(configured.measurements, configured.typology) : (work.measurements || {});
+  const materials = hasConfigured
+    ? [...new Set([configured.material, configured.finish].filter(Boolean))].map((name) => ({ name }))
+    : (work.materials || []);
+  const preserve = work.preserve || "";
+  const setWorkField = (key, value) => setWorkDrafts((current) => {
+    const previous = current[workKey] || {};
+    return { ...current, [workKey]: { ...previous, [key]: typeof value === "function" ? value(previous[key]) : value } };
+  });
+  const setMaterials = (value) => setWorkField("materials", (previous) => typeof value === "function" ? value(previous || []) : value);
+  const setMeasurements = (value) => setWorkField("measurements", (previous) => typeof value === "function" ? value(previous || {}) : value);
+  const setPreserve = (value) => setWorkField("preserve", value);
+  const setInstructions = (value) => setWorkField("instructions", value);
+  const setOperation = (value) => setWorkField("operation", value);
   const approvedVariant = variants.find((v) => v.status === "aprobada");
   const finalVariant = approvedVariant || variants[0];
 
@@ -134,39 +168,42 @@ export default function VisualStudioSession() {
 
   useEffect(() => {
     if (!session) return;
-    setOperation(OPERATION_BY_REGION[session.intervention_type] || "finish");
-    setInstructions((prev) => prev || session.instructions || "");
     if (!activeImageId) {
       setActiveImageId(session.active_source_image_id || "");
     }
   }, [session]);
 
   useEffect(() => {
-    if (activeImage && activeImage.id !== loadedImageRef.current) {
-      loadedImageRef.current = activeImage.id;
-      setActiveImageId(activeImage.id);
-      base44.entities.EditRegion
-        .filter({ visual_session_id: sessionId, source_image_id: activeImage.id }, "order_index")
-        .then((rows) => {
-          setRegions(rows.map((r) => ({ type: r.type, shape: r.shape, points: r.points || [], label: r.label || "" })));
-          setUndoStack([]);
-          setRedoStack([]);
-          setSelectedIndex(-1);
-        });
-    }
-  }, [activeImage, sessionId]);
+    if (!photoId) return;
+    let current = true;
+    setLoadedPhoto("");
+    setSelectedIndex(-1);
+    setElementOpenRequest(0);
+    setElementEditId("");
+    setUndoStack([]);
+    setRedoStack([]);
+    base44.entities.EditRegion.filter({ visual_session_id: sessionId, source_image_id: photoId }, "order_index")
+      .then((rows) => {
+        if (!current) return;
+        setRegions(rows.map((r) => ({ id: r.id, type: r.type, shape: r.shape, points: r.points || [], label: r.label || "" })));
+        setLoadedPhoto(photoId);
+      })
+      .catch(() => { if (current) setError("No se pudieron cargar las zonas de esta fotografía."); });
+    return () => { current = false; };
+  }, [photoId, sessionId]);
 
   const applyRegions = (next, live = false) => {
+    if (!photoId || loadedPhoto !== photoId) return;
     if (!live) {
       setUndoStack((s) => [...s, regions]);
       setRedoStack([]);
       setSelectedIndex(-1);
     }
-    setRegions(next);
+    setRegions(next.map((region) => region.id || region.localKey ? region : { ...region, localKey: crypto.randomUUID() }));
   };
 
   const addObject = (key) => {
-    if(!activeImage || !canEditObjects)return;
+    if (!activeImage || loadedPhoto !== photoId || !canEditObjects) return;
     applyRegions([...regions,makeObjectRegion(key)]);
     setSelectedIndex(regions.length);
     setTool("objeto");
@@ -186,10 +223,29 @@ export default function VisualStudioSession() {
     setConfiguringObject(true);
     try {
       await saveRegions();
+      if (livePhoto.current !== photoId) return;
+      setElementEditId(configured?.elementId || "");
       setElementOpenRequest(n=>n+1);
       window.setTimeout(()=>document.getElementById("bid-advanced-scene")?.scrollIntoView({behavior:"smooth",block:"start"}),150);
     } catch(e) {setError(e?.message||"No se pudo guardar la zona.");}
     finally {setConfiguringObject(false);}
+  };
+
+  const editRegisteredWork = () => {
+    setActiveStep("disenar");
+    if (!configured?.elementId || !canEditObjects) return;
+    setElementEditId(configured.elementId);
+    setElementOpenRequest((request) => request + 1);
+    requestAnimationFrame(() => document.getElementById("bid-advanced-scene")?.scrollIntoView({ block: "start" }));
+  };
+
+  const linkSavedRegion = (elementId, original, imageId) => {
+    if (!original || livePhoto.current !== imageId) return;
+    setRegions((current) => current.map((region) => (
+      region === original || (original.localKey && region.localKey === original.localKey)
+        ? { ...region, elementId }
+        : region
+    )));
   };
 
   const beginDrag = () => {
@@ -249,7 +305,6 @@ export default function VisualStudioSession() {
       if (first) {
         setActiveImageId(first.id);
         setActiveStep("disenar");
-        loadedImageRef.current = "";
         await base44.entities.VisualSession.update(sessionId, {
           active_source_image_id: first.id,
           active_source_image_uri: first.file_uri,
@@ -319,34 +374,59 @@ export default function VisualStudioSession() {
   };
 
   const handleBidai = async () => {
+    if (!photoId || bidaiLoading) return;
+    const requestWork = workKey;
     setBidaiLoading(true);
     setError("");
     try {
       const res = await base44.functions.invoke("visualStudioBidai", {
+        session_id: sessionId,
+        source_image_id: photoId,
+        element_id: configured?.elementId || undefined,
         instructions,
         intervention_type: interventionForOperation(operation),
+        has_region: regions.length > 0,
+        measurements,
+        materials,
+        preserve,
       });
       const data = res?.data ?? res;
+      if (liveWork.current !== requestWork) return;
       if (data?.error) throw new Error(data.error);
-      applyOperation(OPERATION_BY_REGION[data.intervention_type] || operation);
-      if (data.materials?.length) {
-        setMaterials(data.materials.map((m) => ({ name: m.name, color_hex: m.color_hex || "#9CA3AF", finish: m.finish || "" })));
-      }
-      if (data.preserve?.length) setPreserve(data.preserve.join(", "));
-      setMeasurements({
-        width_m: data.measurements?.width_m || 0,
-        height_m: data.measurements?.height_m || 0,
-        depth_m: data.measurements?.depth_m || 0,
+      setWorkDrafts((current) => {
+        const existing = current[requestWork] || {};
+        return { ...current, [requestWork]: {
+          ...existing,
+          hints: data?.missing_info || [],
+          summary: data?.work_description || "",
+          suggestions: hasConfigured ? null : {
+            measurements: mergeSuggestedMeasures({}, data?.measurements),
+            materials: Array.isArray(data?.materials) ? data.materials.filter((item) => item?.name) : [],
+            preserve: Array.isArray(data?.preserve) ? data.preserve.filter((item) => typeof item === "string").join(", ") : "",
+          },
+        } };
       });
-      setHints(data.missing_info || []);
-      if (data.work_description && data.work_description !== instructions) {
-        setInstructions((prev) => (prev.trim() ? prev : data.work_description));
-      }
     } catch (e) {
-      setError(e?.response?.data?.error || e?.message || "BIDAI no pudo interpretar la instrucción.");
+      if (liveWork.current === requestWork) setError(e?.response?.data?.error || e?.message || "BIDAI no pudo interpretar la instrucción.");
     } finally {
       setBidaiLoading(false);
     }
+  };
+
+  const applyBidaiSuggestions = () => {
+    if (hasConfigured || !work.suggestions) return;
+    setWorkDrafts((current) => {
+      const previous = current[workKey] || {};
+      const suggestions = previous.suggestions;
+      if (!suggestions) return current;
+      return { ...current, [workKey]: {
+        ...previous,
+        measurements: mergeSuggestedMeasures(previous.measurements, suggestions.measurements),
+        materials: previous.materials?.length ? previous.materials : suggestions.materials,
+        preserve: previous.preserve?.trim() ? previous.preserve : suggestions.preserve,
+        suggestions: null,
+      } };
+    });
   };
 
   // Motor externo: el trabajo se completa en el servidor de inferencia.
@@ -386,14 +466,15 @@ export default function VisualStudioSession() {
       // Máscara binaria de la operación activa, a la medida exacta de la foto.
       const maskWidth = activeImage.width || 1200;
       const maskHeight = activeImage.height || 900;
-      const operationMask = renderMaskDataUrl(regions, maskWidth, maskHeight, { operation });
+      const targetRegions = regionsForVisualProposal(regions, selectedIndex, registeredElement);
+      const operationMask = renderMaskDataUrl(targetRegions, maskWidth, maskHeight, { operation });
 
       // Salvaguarda: una máscara vacía no tiene nada que reconstruir. Se detiene
       // antes de subir el archivo y antes de consumir créditos del proveedor.
       const maskCoverage = await measureMaskCoverage(operationMask);
-      if (operation === "remove" && maskCoverage <= 0) {
+      if (maskCoverage <= 0) {
         throw new Error(
-          "La marca no generó máscara: dibuja la zona a intervenir con Pincel, Rectángulo o Polígono antes de generar.",
+          "La acción elegida necesita una marca del mismo tipo. Revisa la zona en Diseñar.",
         );
       }
 
@@ -414,7 +495,12 @@ export default function VisualStudioSession() {
         mask_height: maskHeight,
         operation,
         intervention_type: interventionForOperation(operation),
-        instructions,
+        instructions: [
+          instructions,
+          configured?.frame === "retirar" ? "El retiro de puerta y marco está previsto en la ficha." : "",
+          configured?.frame === "retirado" ? "El hueco ya está libre de puerta y marco." : "",
+          configured?.jointTreatment ? `Tratamiento de juntas: ${configured.jointTreatment}.` : "",
+        ].filter(Boolean).join("\n"),
         materials,
         preserve: preserve.split(",").map((s) => s.trim()).filter(Boolean),
         measurements,
@@ -699,13 +785,15 @@ export default function VisualStudioSession() {
                     </div>
                   </div>
                 </div>
-                {canEditObjects && <AdvancedSection allowed title="Elementos y propiedades de la escena" openRequest={elementOpenRequest}>
+                {canEditObjects && <AdvancedSection key={photoId} allowed title="Elementos y propiedades de la escena" openRequest={elementOpenRequest}>
                   <SceneElementsPanel
                     sessionId={sessionId}
                     activeImage={activeImage}
                     regions={regions}
                     selectedIndex={selectedIndex}
                     openRequest={elementOpenRequest}
+                    editElementId={elementEditId}
+                    onElementSaved={linkSavedRegion}
                   />
                 </AdvancedSection>}
                 <button type="button" onClick={() => setActiveStep("visualizar")}
@@ -735,11 +823,17 @@ export default function VisualStudioSession() {
                 setMaterials={setMaterials}
                 measurements={measurements}
                 setMeasurements={setMeasurements}
+                configured={configured}
+                modeIsRegistered={!!registeredOperation}
+                onEditWork={editRegisteredWork}
+                bidaiSummary={work.summary}
+                bidaiSuggestions={work.suggestions}
+                onApplySuggestions={applyBidaiSuggestions}
                 preserve={preserve}
                 setPreserve={setPreserve}
                 onBidai={handleBidai}
                 bidaiLoading={bidaiLoading}
-                bidaiHints={hints}
+                bidaiHints={work.hints}
                 onGenerate={handleGenerate}
                 generating={generating}
                 canGenerate={!!activeImage && regions.length > 0 && instructions.trim().length > 0}
@@ -778,6 +872,7 @@ export default function VisualStudioSession() {
           <section id="bid-panel-etapas" role="tabpanel" aria-labelledby="bid-tab-etapas"
             className={activeStep === "etapas" ? "space-y-3" : "hidden"}>
             <ConstructionFlowPanel
+              key={workKey}
               sessionId={sessionId}
               session={session}
               activeImage={activeImage}
@@ -787,6 +882,8 @@ export default function VisualStudioSession() {
               materials={materials}
               preserve={preserve}
               measurements={measurements}
+              registeredSystem={configured}
+              workScope={workKey}
               sourceUrl={pickFile(fileMap, "source", activeImage?.id, activeImage?.file_url)}
               finalUrl={pickFile(fileMap, "variant", finalVariant?.id, finalVariant?.image_url)}
               onCompare={setCompare}

@@ -248,6 +248,31 @@ export function fieldsForTypology(typologyKey) {
   };
 }
 
+export function fieldsForIntervention(typologyKey, kind) {
+  const base = fieldsForTypology(typologyKey);
+  if (typologyKey !== "muro_divisorio" || kind !== "cerrar_vano") return base;
+  const labels = { longitud: "Ancho del hueco", altura_libre: "Altura del hueco", espesor: "Espesor previsto" };
+  const dimensions = base.fields.filter((field) => Object.hasOwn(labels, field.key))
+    .map((field) => ({ ...field, label: labels[field.key], required: false, help: "" }));
+  return {
+    generic: false,
+    fields: [
+      ...dimensions,
+      { key: "visual_material", label: "Material del cierre", type: FIELD_TYPES.OPCION, options: [
+        { value: "Tablaroca", label: "Tablaroca" },
+        { value: "Panel cementicio", label: "Panel cementicio" },
+        { value: "Mampostería", label: "Mampostería" },
+      ] },
+      { key: "retirar_marco", label: "Puerta y marco", type: FIELD_TYPES.OPCION, options: [
+        { value: "retirar", label: "Requiere retiro" },
+        { value: "retirado", label: "El hueco ya está libre" },
+      ] },
+      { key: "tratamiento_juntas", label: "Tratamiento de juntas", type: FIELD_TYPES.TEXTO },
+      { key: "acabado", label: "Acabado previsto", type: FIELD_TYPES.TEXTO, help: "Ej. pintura negra mate." },
+    ],
+  };
+}
+
 export function emptyValue(field) {
   if (field.type === FIELD_TYPES.MEDIDA) {
     return {

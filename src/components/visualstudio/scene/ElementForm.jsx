@@ -4,7 +4,7 @@ import { ELEMENT_TYPES } from "@/lib/buildingElements";
 import { REGION_TYPES } from "@/lib/visualStudio";
 import { useDataEnvironment } from "../EnvironmentBadge";
 import {
-  fieldsForTypology, emptyValues, pruneValues, missingRequired, valuesFromElement,
+  FIELD_TYPES, fieldsForTypology, fieldsForIntervention, emptyValues, pruneValues, missingRequired, valuesFromElement,
   measurementsFromValues, technicalMetaFromValues, coherenceWarnings, ELEMENT_TYPE_BY_TYPOLOGY,
 } from "@/lib/configurador/fields";
 import TypologyPicker from "../configurador/TypologyPicker";
@@ -30,17 +30,19 @@ const STATUS_UI = {
 // verificación; ninguna nace verificada. El borrador local es solo un respaldo:
 // al guardar, la fuente de verdad es el registro del backend.
 export default function ElementForm({
-  sessionId, regions = [], defaultRegion = 0, element = null, suggestedTypology="", busy, onCancel, onSubmit, onSaved,
+  sessionId, sourceImageId, regions = [], defaultRegion = 0, element = null, suggestedTypology="", busy, onCancel, onSubmit, onSaved,
 }) {
   const { code: envCode } = useDataEnvironment();
-  const draftKey = envCode && envCode !== "unknown" && sessionId
-    ? `bid:visual:element-draft:${envCode}:${sessionId}:${element?.id || "nuevo"}`
+  const draftKey = envCode && envCode !== "unknown" && sessionId && sourceImageId
+    ? `bid:visual:element-draft:${envCode}:${sessionId}:${sourceImageId}:${regions[defaultRegion]?.id || defaultRegion}:${element?.id || "nuevo"}`
     : "";
 
   const initialTypology = element?.typology_key || suggestedTypology || "";
+  const [interventionKind, setInterventionKind] = useState(element?.technical_meta?.intervention_kind || "");
+  const [showTechnical, setShowTechnical] = useState(false);
   const [typologyKey, setTypologyKey] = useState(initialTypology);
   const [values, setValues] = useState(
-    () => valuesFromElement(element, fieldsForTypology(initialTypology).fields),
+    () => valuesFromElement(element, fieldsForIntervention(initialTypology, interventionKind).fields),
   );
   const [regionIndex, setRegionIndex] = useState(
     Number.isInteger(Number(element?.technical_meta?.region_index))
@@ -72,7 +74,10 @@ export default function ElementForm({
   // El cliente puede visualizar sin medir. La geometría visual no equivale a escala física.
   const [conceptual, setConceptual] = useState(!element || element?.technical_meta?.measurement_pending === true);
 
-  const { fields, generic } = fieldsForTypology(typologyKey);
+  const isClosingOpening = typologyKey === "muro_divisorio" && interventionKind === "cerrar_vano";
+  const { fields, generic } = fieldsForIntervention(typologyKey, interventionKind);
+  const canChooseWallWork = typologyKey === "muro_divisorio"
+    && (regions[regionIndex]?.type === "construccion" || isClosingOpening);
 
   // El borrador local solo se recupera al crear un elemento. Al editar, manda
   // siempre el registro del backend.
@@ -82,8 +87,10 @@ export default function ElementForm({
       const saved = JSON.parse(window.localStorage.getItem(draftKey) || "null");
       if (!saved) return;
       const key = saved.typology_key || "";
+      const kind = saved.intervention_kind || "";
       setTypologyKey(key);
-      setValues({ ...emptyValues(fieldsForTypology(key).fields), ...(saved.values || {}) });
+      setInterventionKind(kind);
+      setValues({ ...emptyValues(fieldsForIntervention(key, kind).fields), ...(saved.values || {}) });
       setConceptual(saved.conceptual !== false);
       setSystem(saved.system || null);
       setComponents(Array.isArray(saved.components) ? saved.components : []);
@@ -101,6 +108,7 @@ export default function ElementForm({
     if (status === "borrador" || status === "guardado") return;
     window.localStorage.setItem(draftKey, JSON.stringify({
       typology_key: typologyKey,
+      intervention_kind: interventionKind,
       values,
       system,
       components,
@@ -109,7 +117,7 @@ export default function ElementForm({
       conceptual,
       updated_at: new Date().toISOString(),
     }));
-  }, [draftKey, typologyKey, values, system, components, label, elementType, conceptual, status]);
+  }, [draftKey, typologyKey, interventionKind, values, system, components, label, elementType, conceptual, status]);
 
   const touch = () => setStatus((current) => (current === "guardando" ? current : "sucio"));
 
@@ -117,6 +125,7 @@ export default function ElementForm({
     const nextFields = fieldsForTypology(key).fields;
     setValues(pruneValues(nextFields, { ...emptyValues(nextFields), ...values }));
     setTypologyKey(key);
+    setInterventionKind("");
     setSystem(null);
     setComponents([]);
     if (!element && ELEMENT_TYPE_BY_TYPOLOGY[key]) setElementType(ELEMENT_TYPE_BY_TYPOLOGY[key]);
@@ -129,6 +138,11 @@ export default function ElementForm({
   };
 
   const warnings = coherenceWarnings(fields, values);
+  const chooseWallWork = (kind) => {
+    setInterventionKind(kind);
+    setValues((previous) => ({ ...emptyValues(fieldsForIntervention(typologyKey, kind).fields), ...previous }));
+    touch();
+  };
 
   const submit = async (event) => {
     event.preventDefault();
@@ -155,12 +169,26 @@ export default function ElementForm({
       && storedRegion === Number(regionIndex);
 
     const measurements = conceptual ? [] : measurementsFromValues(fields, values);
+    const workMeasurements = isClosingOpening
+      ? measurementsFromValues(fields, values).filter(({ value }) => value > 0)
+      : measurements;
+    const measurementPending = isClosingOpening ? workMeasurements.length < 3 : conceptual;
     const meta = conceptual
       ? { measurement_pending: true, configuration_status: "conceptual" }
       : { ...technicalMetaFromValues(fields, values), measurement_pending: false, configuration_status: "detallada" };
-    const derivedSource = measurements.some((item) => item.source === "calibrada")
+    if (isClosingOpening) {
+      for (const field of fields) {
+        if (field.type !== FIELD_TYPES.MEDIDA) meta[field.key] = values[field.key] || "";
+      }
+      meta.measurement_pending = measurementPending;
+      meta.configuration_status = measurementPending ? "conceptual" : "detallada";
+    }
+    meta.intervention_kind = canChooseWallWork ? interventionKind : "";
+    meta.intervention_type = region.type === "conservar" ? "" : region.type;
+    const useCatalog = !conceptual || isClosingOpening;
+    const derivedSource = workMeasurements.some((item) => item.source === "calibrada")
       ? "calibrada"
-      : (measurements.length ? "declarada" : "sin_escala");
+      : (workMeasurements.length ? "declarada" : "sin_escala");
 
     setStatus("guardando");
     try {
@@ -171,18 +199,19 @@ export default function ElementForm({
           ? { shape: element.geometry.shape, points: element.geometry.points || [] }
           : { shape: region.shape, points: region.points || [] },
         elementType,
-        label: label || region.label || "",
+        label: label || (isClosingOpening ? "Cierre de vano" : region.label) || "",
         typologyKey,
-        componentKey: conceptual ? "" : (components[0]?.component_key || ""),
-        systemKey: conceptual ? "" : (system?.key || ""),
-        systemLabel: conceptual ? "" : (system?.label || ""),
+        componentKey: useCatalog ? (components[0]?.component_key || "") : "",
+        systemKey: useCatalog ? (system?.key || "") : "",
+        systemLabel: useCatalog ? (system?.label || "") : "",
         appearsStage: Number(appearsStage) || 1,
         closesStage: Number(closesStage) || 0,
         measurementSource: derivedSource,
-        measurements,
+        measurements: workMeasurements,
         technicalMeta: {
           ...meta,
-          ...(!conceptual && system
+          ...(isClosingOpening ? { system: {}, components: [] } : {}),
+          ...(useCatalog && system
             ? {
               system: {
                 id: system.id || "",
@@ -192,7 +221,7 @@ export default function ElementForm({
               },
             }
             : {}),
-          ...(!conceptual && components.length
+          ...(useCatalog && components.length
             ? {
               components: components.map((item) => ({
                 component_key: item.component_key,
@@ -217,10 +246,10 @@ export default function ElementForm({
   const statusUi = STATUS_UI[status] || STATUS_UI.borrador;
 
   return (
-    <form onSubmit={submit} className="space-y-2.5 rounded-xl border border-gray-200 bg-[#F8FAFC] p-2.5">
+    <form onSubmit={submit} className="space-y-4 rounded-xl border border-slate-300 border-t-4 border-t-[#013144] bg-white p-4">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-          {element ? `Editar ${element.element_code || "elemento"}` : "Nuevo elemento"}
+        <p className="text-base font-extrabold text-[#013144]">
+          {isClosingOpening ? "Ficha de cierre de vano" : element ? `Editar ${element.element_code || "elemento"}` : "Ficha del trabajo"}
         </p>
         <span className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold ${statusUi.cls}`}>
           {statusUi.label}
@@ -264,15 +293,39 @@ export default function ElementForm({
         )}
       </div>
 
-      <div className="space-y-2 rounded-xl border border-[#B7D6DD] bg-white p-3">
+      {canChooseWallWork && (
+        <div>
+          <label htmlFor="el-wall-work" className="mb-1 block text-sm font-semibold text-[#013144]">Trabajo en el muro</label>
+          <select id="el-wall-work" value={interventionKind} onChange={(event) => chooseWallWork(event.target.value)}
+            className="min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-base">
+            <option value="">Seleccionar trabajo</option>
+            <option value="cerrar_vano">Cerrar un hueco existente</option>
+            <option value="muro_nuevo">Construir un muro divisorio</option>
+          </select>
+        </div>
+      )}
+
+      {isClosingOpening ? (
+        <section className="space-y-3 border-t border-slate-200 pt-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#013144]">Medidas y acabado</h3>
+            <button type="button" aria-expanded={showTechnical} onClick={() => setShowTechnical(!showTechnical)}
+              className="min-h-11 text-sm font-semibold text-[#013144] underline underline-offset-4">
+              {showTechnical ? "Ocultar datos técnicos" : "Datos técnicos"}
+            </button>
+          </div>
+          <p className="text-sm text-slate-600">Si todavía no tienes medidas, puedes completar el levantamiento más adelante.</p>
+          <FieldGroup fields={fields} values={values} onChange={setValue} idPrefix="el" showMeasureMetadata={showTechnical} />
+        </section>
+      ) : <div className="space-y-2 rounded-xl border border-[#B7D6DD] bg-white p-3">
         <p className="text-xs font-extrabold text-[#013144]">¿Tienes medidas?</p>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={() => { setConceptual(true); touch(); }} className={`rounded-lg border p-2 text-xs font-bold ${conceptual ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}>No, por ahora</button>
           <button type="button" onClick={() => { setConceptual(false); touch(); }} className={`rounded-lg border p-2 text-xs font-bold ${!conceptual ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}>Sí, las tengo</button>
         </div>
         {conceptual && <p className="text-[11px] text-gray-600">Se guardará un borrador visual con medidas pendientes, sin inventar dimensiones ni calcular materiales. Podrás completarlas más adelante.</p>}
-      </div>
-      {!conceptual && fields.length > 0 && (
+      </div>}
+      {!isClosingOpening && !conceptual && fields.length > 0 && (
         <FieldGroup fields={fields} values={values} onChange={setValue} idPrefix="el" dense />
       )}
 
@@ -282,7 +335,7 @@ export default function ElementForm({
         </p>
       ))}
 
-      {!conceptual && <SystemPicker
+      {((isClosingOpening && showTechnical) || (!isClosingOpening && !conceptual)) && <SystemPicker
         typologyKey={typologyKey}
         useScope={values.uso_previsto || ""}
         system={system}
@@ -291,8 +344,8 @@ export default function ElementForm({
         onComponentsChange={(next) => { setComponents(next); touch(); }}
       />}
 
-      <div className="grid grid-cols-2 gap-2">
-        <div>
+      <div className={isClosingOpening ? "" : "grid grid-cols-2 gap-2"}>
+        {!isClosingOpening && <div>
           <label className={labelCls} htmlFor="el-type">Tipo de elemento</label>
           <select
             id="el-type"
@@ -302,20 +355,20 @@ export default function ElementForm({
           >
             {ELEMENT_TYPES.map((type) => <option key={type.key} value={type.key}>{type.label}</option>)}
           </select>
-        </div>
+        </div>}
         <div>
           <label className={labelCls} htmlFor="el-label">Nombre (opcional)</label>
           <input
             id="el-label"
             value={label}
             onChange={(e) => { setLabel(e.target.value); touch(); }}
-            placeholder="Tocador de la recámara"
+            placeholder={isClosingOpening ? "Ej. Hueco de la entrada" : "Ej. Tocador de la recámara"}
             className={fieldCls}
           />
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      {(!isClosingOpening || showTechnical) && <div className="grid grid-cols-2 gap-2">
         <div>
           <label className={labelCls} htmlFor="el-appears">Aparece en etapa</label>
           <input
@@ -341,7 +394,7 @@ export default function ElementForm({
           />
           <p className="text-[9px] text-gray-400 mt-0.5">0 = permanece hasta el final</p>
         </div>
-      </div>
+      </div>}
 
       {error && (
         <p className="text-[10px] leading-snug text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">{error}</p>
@@ -369,7 +422,7 @@ export default function ElementForm({
           style={{ backgroundColor: "#013144" }}
         >
           {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-          {saving ? "Guardando…" : (conceptual ? "Guardar propuesta sin medidas" : "Guardar elemento")}
+          {saving ? "Guardando…" : (isClosingOpening ? "Guardar trabajo" : conceptual ? "Guardar propuesta sin medidas" : "Guardar elemento")}
         </button>
       </div>
     </form>

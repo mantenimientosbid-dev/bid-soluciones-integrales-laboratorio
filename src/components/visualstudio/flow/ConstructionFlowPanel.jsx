@@ -10,7 +10,8 @@ import AdvancedSection from "./AdvancedSection";
 import { FLOW_STATUS } from "./labels";
 import { ensureStageSequence } from "@/lib/stageSequence";
 import { useRenderResume } from "@/hooks/useRenderResume";
-import EnvironmentBadge, { useDataEnvironment } from "../EnvironmentBadge";
+import { useDataEnvironment } from "../EnvironmentBadge";
+import { registeredConstructionSystem } from "../../../../base44/shared/visualIntervention.js";
 
 const byOrder = (list) => (list || []).slice().sort((a, b) => Number(a.stage_order || 0) - Number(b.stage_order || 0));
 
@@ -21,7 +22,7 @@ const byOrder = (list) => (list || []).slice().sort((a, b) => Number(a.stage_ord
 // preparar: la generación solo ocurre al pulsar "Generar seleccionadas".
 export default function ConstructionFlowPanel({
   sessionId, session, activeImage, regions, finalVariant,
-  instructions, materials, preserve, measurements,
+  instructions, materials, preserve, measurements, registeredSystem, workScope,
   sourceUrl, finalUrl, onCompare, onSaveRegions,
 }) {
   const queryClient = useQueryClient();
@@ -54,9 +55,23 @@ export default function ConstructionFlowPanel({
     },
   });
 
+  const typologyKey = registeredSystem?.typology;
+  const { data: systemCatalog, isPending: catalogPending } = useQuery({
+    queryKey: ["configurator-catalog", typologyKey, ""],
+    queryFn: async () => {
+      const res = await base44.functions.invoke("constructionLibrary", {
+        action: "configurator_catalog", typology_key: typologyKey, use_scope: "",
+      });
+      const data = res?.data ?? res;
+      if (data?.error) throw new Error(data.error);
+      return data;
+    },
+    enabled: !!typologyKey,
+  });
   const systems = useMemo(
     () => (library?.systems || [])
-      .filter((system) => system.status === "publicado")
+      .filter((system) => system.status === "publicado" && system.is_test !== true)
+      .filter((system) => !typologyKey || systemCatalog?.compatible?.published?.some((item) => item.id === system.id))
       .map((system) => ({
         key: system.system_key,
         label: system.name,
@@ -65,7 +80,7 @@ export default function ConstructionFlowPanel({
         stages: Number(system.stages_count) || 0,
         elements: Number(system.elements_count) || 0,
       })),
-    [library],
+    [library, typologyKey, systemCatalog],
   );
 
   // La elección es siempre explícita: nunca se toma el primer sistema de la
@@ -75,8 +90,9 @@ export default function ConstructionFlowPanel({
   // nada y tampoco se recuperan claves antiguas sin entorno.
   const { code: envCode } = useDataEnvironment();
   const projectId = session?.visual_project_id || "";
-  const choiceKey = envCode && envCode !== "unknown" && sessionId
-    ? `bid:visual:system:${envCode}:${projectId}:${sessionId}`
+  const photoId = activeImage?.id || "";
+  const choiceKey = envCode && envCode !== "unknown" && sessionId && photoId
+    ? `bid:visual:system:${envCode}:${projectId}:${workScope}`
     : "";
 
   useEffect(() => {
@@ -92,7 +108,8 @@ export default function ConstructionFlowPanel({
     if (choiceKey) window.localStorage.setItem(choiceKey, key);
   };
 
-  const selectedSystem = systems.find((system) => system.key === systemKey) || null;
+  const fromWork = registeredConstructionSystem(systems, registeredSystem);
+  const selectedSystem = fromWork || systems.find((system) => system.key === systemKey) || null;
   // Elegido antes y ya no disponible: archivado, retirado o de prueba.
   const chosenMissing = !!systemKey && !selectedSystem;
 
@@ -101,7 +118,9 @@ export default function ConstructionFlowPanel({
     queryFn: () => base44.entities.StageSequence.filter({ visual_session_id: sessionId }, "-created_date"),
     enabled: !!sessionId,
   });
-  const sequence = (sequences || [])[0] || null;
+  const sequence = sequences.find((item) => item.source_image_id === photoId)
+    || (session?.active_source_image_id === photoId ? sequences.find((item) => !item.source_image_id) : null)
+    || null;
   const sequenceId = sequence?.id || createdSequenceId;
   // Secuencia anterior a las versiones de sistema: se muestra igual, marcada.
   const legacySequence = !!sequence && !sequence.system_id;
@@ -381,7 +400,12 @@ export default function ConstructionFlowPanel({
         </p>
       ) : (
         <>
-          {!sequence && systems.length > 0 && (
+          {!sequence && fromWork && (
+            <p className="border-l-2 border-[#013144] bg-slate-50 px-3 py-2 text-sm text-slate-700">
+              <strong className="text-[#013144]">Sistema de la ficha</strong> · {fromWork.label}
+            </p>
+          )}
+          {!sequence && !fromWork && systems.length > 0 && (
             <div>
               <p className="text-[11px] font-bold uppercase tracking-wider text-gray-400 mb-1.5">Sistema constructivo</p>
               <div className="flex flex-wrap gap-1.5">
@@ -436,7 +460,7 @@ export default function ConstructionFlowPanel({
             </button>
           )}
 
-          {!sequence && !systems.length && (
+          {!sequence && !systems.length && !(typologyKey && catalogPending) && (
             <p className="text-[10px] leading-snug text-gray-600 bg-[#F8FAFC] border border-gray-200 rounded-lg p-2">
               No hay versiones publicadas de sistemas constructivos. Publica una en Biblioteca constructiva para poder preparar las etapas.
             </p>
