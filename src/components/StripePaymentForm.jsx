@@ -220,51 +220,68 @@ export default function StripePaymentForm({ totalPrice, selectedServices, onSucc
   const [loadingIntent, setLoadingIntent] = useState(true);
   const [intentError, setIntentError] = useState(null);
   const [discountCode, setDiscountCode] = useState(null);
+  const [intentAttempt, setIntentAttempt] = useState(0);
+  const [initializedRequest, setInitializedRequest] = useState(null);
+  const paymentRequest = JSON.stringify({
+    amount: totalPrice,
+    services: selectedServices?.map(s => ({ id: s.id, name: s.name })) || [],
+    concepto: concepto || "pago_total",
+    cotizacion_id: cotizacion_id || "",
+    order_id: order_id || "",
+    client_email: clientEmail || "",
+  });
 
   useEffect(() => {
+    let active = true;
     const initPayment = async () => {
       setLoadingIntent(true);
       setIntentError(null);
-      const res = await base44.functions.invoke("createPaymentIntent", {
-        amount: totalPrice,
-        services: selectedServices?.map((s) => ({ id: s.id, name: s.name })) || [],
-        concepto: concepto || "pago_total",
-        cotizacion_id: cotizacion_id || "",
-        order_id: order_id || "",
-        client_email: clientEmail || "",
-      });
-
-      const { clientSecret, publishableKey, error } = res.data;
-
-      if (error || !clientSecret) {
-        setIntentError(error || "No se pudo inicializar el pago.");
-        setLoadingIntent(false);
-        return;
+      setClientSecret(null);
+      setDiscountCode(null);
+      try {
+        const res = await base44.functions.invoke("createPaymentIntent", JSON.parse(paymentRequest));
+        if (!active) return;
+        const { clientSecret, publishableKey, error } = res?.data || {};
+        const stripeKey = publishableKey || import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY;
+        if (error || !clientSecret || !stripeKey) {
+          setIntentError(error || "No se pudo preparar el pago. Vuelve a intentarlo.");
+          return;
+        }
+        setStripePromise(loadStripe(stripeKey));
+        setClientSecret(clientSecret);
+      } catch {
+        if (active) setIntentError("No pudimos conectar con el servicio de pago. Revisa tu conexión y vuelve a intentarlo.");
+      } finally {
+        if (active) {
+          setInitializedRequest(paymentRequest);
+          setLoadingIntent(false);
+        }
       }
-
-      setStripePromise(loadStripe(publishableKey || import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY));
-      setClientSecret(clientSecret);
-      setLoadingIntent(false);
     };
 
     initPayment();
-  }, [totalPrice]);
+    return () => { active = false; };
+  }, [paymentRequest, intentAttempt]);
 
-  if (loadingIntent) {
+  if (loadingIntent || initializedRequest !== paymentRequest) {
     return (
       <div className="flex flex-col items-center justify-center py-12 gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-[#1E3A8A]" />
-        <p className="text-sm text-gray-500">Preparando pago seguro...</p>
+        <Loader2 aria-hidden="true" className="w-8 h-8 animate-spin text-[#1E3A8A]" />
+        <p role="status" className="text-sm text-gray-500">Preparando pago seguro...</p>
+        <Button type="button" variant="outline" onClick={onBack} disabled={Boolean(discountCode)}>Volver</Button>
       </div>
     );
   }
 
   if (intentError) {
     return (
-      <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-5 mb-4">
+      <div role="alert" className="bg-red-50 border border-red-200 text-red-700 rounded-xl p-5 mb-4">
         <p className="font-semibold mb-1">Error al inicializar el pago</p>
         <p className="text-sm">{intentError}</p>
-        <Button variant="outline" onClick={onBack} className="mt-4">Volver</Button>
+        <div className="flex flex-wrap gap-3 mt-4">
+          <Button type="button" variant="outline" onClick={onBack}>Volver</Button>
+          <Button type="button" onClick={() => setIntentAttempt(attempt => attempt + 1)}>Reintentar pago</Button>
+        </div>
       </div>
     );
   }
@@ -284,6 +301,7 @@ export default function StripePaymentForm({ totalPrice, selectedServices, onSucc
 
   return (
     <Elements
+      key={clientSecret}
       stripe={stripePromise}
       options={{
         clientSecret,
