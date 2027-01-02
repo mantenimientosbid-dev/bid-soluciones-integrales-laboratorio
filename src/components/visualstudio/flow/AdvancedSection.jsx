@@ -6,7 +6,7 @@ import { ChevronDown, ChevronUp, Lock, Settings2 } from "lucide-react";
 // cada escritura, esto solo evita ofrecer herramientas que no corresponden.
 export default function AdvancedSection({ allowed, children, openRequest=0, id="bid-advanced-scene", title="Edición constructiva avanzada" }) {
   const [open, setOpen] = useState(false);
-  useEffect(()=>{if(allowed && openRequest>0)setOpen(true)},[allowed,openRequest]);
+  useEffect(() => { if (allowed && openRequest) setOpen(true); }, [allowed, openRequest]);
 
   return (
     <div id={id} className="rounded-2xl border border-gray-200 bg-white">

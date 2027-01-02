@@ -30,10 +30,10 @@ const STATUS_UI = {
 // verificación; ninguna nace verificada. El borrador local es solo un respaldo:
 // al guardar, la fuente de verdad es el registro del backend.
 export default function ElementForm({
-  sessionId, regions = [], defaultRegion = 0, element = null, suggestedTypology="", busy, onCancel, onSubmit, onSaved,
+  sessionId, regions = [], defaultRegion = 0, element = null, suggestedTypology = "", photoObject, busy, onCancel, onSubmit, onSaved,
 }) {
   const { code: envCode } = useDataEnvironment();
-  const draftKey = envCode && envCode !== "unknown" && sessionId
+  const draftKey = !photoObject && envCode && envCode !== "unknown" && sessionId
     ? `bid:visual:element-draft:${envCode}:${sessionId}:${element?.id || "nuevo"}`
     : "";
 
@@ -141,7 +141,7 @@ export default function ElementForm({
       return;
     }
 
-    const region = regions[regionIndex] || regions[0];
+    const region = photoObject?.region || regions[regionIndex] || regions[0];
     if (!region) {
       setError("Marca primero la zona sobre la fotografía.");
       setStatus("error");
@@ -150,7 +150,7 @@ export default function ElementForm({
 
     // Si se edita sin mover la marca, se conserva la geometría guardada.
     const storedRegion = Number(element?.technical_meta?.region_index);
-    const keepGeometry = element?.geometry
+    const keepGeometry = !photoObject && element?.geometry
       && Number.isInteger(storedRegion)
       && storedRegion === Number(regionIndex);
 
@@ -164,43 +164,39 @@ export default function ElementForm({
 
     setStatus("guardando");
     try {
+      const linkCatalog = !!photoObject || !conceptual;
       await onSubmit({
         elementId: element?.id || "",
-        regionIndex: Number(regionIndex) || 0,
+        regionIndex: photoObject ? undefined : Number(regionIndex) || 0,
+        photoObject: photoObject ? { id: photoObject.photoObjectId, legacy_region_id: region.id || undefined } : undefined,
         geometry: keepGeometry
           ? { shape: element.geometry.shape, points: element.geometry.points || [] }
           : { shape: region.shape, points: region.points || [] },
         elementType,
         label: label || region.label || "",
         typologyKey,
-        componentKey: conceptual ? "" : (components[0]?.component_key || ""),
-        systemKey: conceptual ? "" : (system?.key || ""),
-        systemLabel: conceptual ? "" : (system?.label || ""),
+        componentKey: linkCatalog ? (components[0]?.component_key || "") : "",
+        systemKey: linkCatalog ? (system?.key || "") : "",
+        systemLabel: linkCatalog ? (system?.label || "") : "",
         appearsStage: Number(appearsStage) || 1,
         closesStage: Number(closesStage) || 0,
         measurementSource: derivedSource,
         measurements,
         technicalMeta: {
           ...meta,
-          ...(!conceptual && system
-            ? {
-              system: {
-                id: system.id || "",
-                key: system.key,
-                label: system.label || "",
-                version: system.version || null,
-              },
-            }
-            : {}),
-          ...(!conceptual && components.length
-            ? {
-              components: components.map((item) => ({
-                component_key: item.component_key,
-                required: typeof item.required === "boolean" ? item.required : null,
-                system_id: item.system_id || system?.id || "",
-              })),
-            }
-            : {}),
+          ...(linkCatalog ? {
+            system: system ? {
+              id: system.id || "",
+              key: system.key || "",
+              label: system.label || "",
+              version: system.version || null,
+            } : {},
+            components: components.map((item) => ({
+              component_key: item.component_key,
+              required: typeof item.required === "boolean" ? item.required : null,
+              system_id: item.system_id || system?.id || "",
+            })),
+          } : {}),
         },
       });
       if (draftKey) window.localStorage.removeItem(draftKey);
@@ -233,7 +229,7 @@ export default function ElementForm({
         </p>
       )}
 
-      <div>
+      {!photoObject && <div>
         <label className={labelCls} htmlFor="el-region">Marca de la fotografía</label>
         <select
           id="el-region"
@@ -247,11 +243,15 @@ export default function ElementForm({
             </option>
           ))}
         </select>
-      </div>
+      </div>}
 
       <div>
         <p className={labelCls}>Tipología</p>
-        <TypologyPicker value={typologyKey} onChange={chooseTypology} disabled={saving} />
+        {photoObject ? (
+          <p className="text-sm font-semibold text-[#013144]">{typologyKey.replaceAll("_", " ")}</p>
+        ) : (
+          <TypologyPicker value={typologyKey} onChange={chooseTypology} disabled={saving} />
+        )}
         {!!typologyKey && generic && (
           <p className="text-[9px] leading-snug text-amber-800 mt-1">
             Esta tipología todavía no tiene campos propios: se usan los genéricos.
@@ -270,8 +270,9 @@ export default function ElementForm({
           <button type="button" onClick={() => { setConceptual(true); touch(); }} className={`rounded-lg border p-2 text-xs font-bold ${conceptual ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}>No, por ahora</button>
           <button type="button" onClick={() => { setConceptual(false); touch(); }} className={`rounded-lg border p-2 text-xs font-bold ${!conceptual ? "bg-[#013144] text-white border-[#013144]" : "bg-white text-gray-600 border-gray-200"}`}>Sí, las tengo</button>
         </div>
-        {conceptual && <p className="text-[11px] text-gray-600">Se guardará un borrador visual con medidas pendientes, sin inventar dimensiones ni calcular materiales. Podrás completarlas más adelante.</p>}
+        {conceptual && <p className="text-[11px] text-gray-600">Puedes guardar la posición y completar las medidas más adelante.</p>}
       </div>
+      {photoObject && !conceptual && <p className="text-[11px] text-gray-600">Las medidas son declaradas. El contorno conserva su escala visual en la fotografía.</p>}
       {!conceptual && fields.length > 0 && (
         <FieldGroup fields={fields} values={values} onChange={setValue} idPrefix="el" dense />
       )}
@@ -282,7 +283,7 @@ export default function ElementForm({
         </p>
       ))}
 
-      {!conceptual && <SystemPicker
+      {(photoObject || !conceptual) && <SystemPicker
         typologyKey={typologyKey}
         useScope={values.uso_previsto || ""}
         system={system}

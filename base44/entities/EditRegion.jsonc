@@ -64,6 +64,10 @@
       "type": "string",
       "description": "Nombre de la zona o elemento marcado"
     },
+    "photo_object_id": {
+      "type": "string",
+      "description": "Identificador que vincula una marca o un borrador con su objeto visual."
+    },
     "material": {
       "type": "string"
     },

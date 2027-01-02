@@ -16,6 +16,9 @@ import {
 import { buildFunctionalGeometry, deriveDimensions, filterClassOnlyKeys } from '../../shared/sceneEngine/functionalGeometry.js';
 import { measurementErrors, MEASUREMENT_SOURCES as MEASURE_SOURCES } from '../../shared/constructionCore.js';
 import { prepareSceneFromProposal as runPrepareScene } from '../../shared/sceneEngine/prepareScene.js';
+import {
+  isObjectRegion, isPhotoObjectId, matchesLegacyPhotoObject, mergePhotoRegions, objectRegionLabel, photoObjectTarget,
+} from '../../shared/sceneEngine/photoObjects.js';
 
 // BID Scene Engine — Fase 2.
 //
@@ -38,6 +41,20 @@ const ELEMENT_TYPES = [
 ];
 const MEASUREMENT_SOURCES = ['sin_escala', 'declarada', 'calibrada'];
 const SYNC_MODES = ['regiones', 'geometria', 'conservar'];
+const photoSaves = new Map();
+
+// Serializa escrituras de esta foto dentro de la misma instancia de función.
+async function lockPhotoSave(key) {
+  const previous = photoSaves.get(key);
+  let done;
+  const pending = new Promise<void>((resolve) => { done = resolve; });
+  photoSaves.set(key, pending);
+  await previous;
+  return () => {
+    if (photoSaves.get(key) === pending) photoSaves.delete(key);
+    done();
+  };
+}
 
 function asList(rows) {
   if (Array.isArray(rows)) return rows;
@@ -73,7 +90,7 @@ function historyEntry(user, action, detail) {
 
 async function sceneForImage(sr, sessionId, sourceImageId) {
   const rows = await sr.entities.VisualScene
-    .filter({ visual_session_id: sessionId, source_image_id: sourceImageId })
+    .filter({ visual_session_id: sessionId, source_image_id: sourceImageId }, '-created_date')
     .catch(() => []);
   return asList(rows).filter((s) => !s.is_deleted)[0] || null;
 }
@@ -100,6 +117,11 @@ async function editorRegions(sr, sessionId, sourceImageId) {
     .filter({ visual_session_id: sessionId, source_image_id: sourceImageId }, 'order_index')
     .catch(() => []);
   const list = asList(rows);
+  const scene = await sceneForImage(sr, sessionId, sourceImageId);
+  const positioned = scene ? asList(await sr.entities.BuildingElement
+    .filter({ visual_scene_id: scene.id }, { sort: 'created_date', limit: 200 })) : [];
+  const composed = mergePhotoRegions(list, positioned);
+  const intervention = composed.filter((region) => region.type !== 'conservar');
   const toRegion = (r) => ({
     label: r.label || '',
     type: r.type || '',
@@ -108,7 +130,8 @@ async function editorRegions(sr, sessionId, sourceImageId) {
   });
   return {
     all: list,
-    intervention: list.filter((r) => r.type !== 'conservar').map(toRegion),
+    intervention: intervention.map(toRegion),
+    occupiedRegionIndexes: intervention.flatMap((region, index) => region.photoObjectId && region.elementId ? [index] : []),
     protected: list.filter((r) => r.type === 'conservar').map(toRegion),
   };
 }
@@ -233,7 +256,7 @@ function sanitizeTechnicalMeta(raw) {
   return out;
 }
 
-function elementPayload({ scene, session, user, element, summary }) {
+function elementPayload({ scene, session, user, element, summary, photoObject }) {
   const source = MEASUREMENT_SOURCES.includes(element?.measurement_source)
     ? element.measurement_source
     : 'sin_escala';
@@ -251,8 +274,15 @@ function elementPayload({ scene, session, user, element, summary }) {
     }));
 
   const technical = sanitizeTechnicalMeta(element?.technical_meta);
+  delete technical.photo_object_id;
+  delete technical.photo_object_legacy_region_id;
   if (Number.isInteger(Number(element?.region_index)) && Number(element?.region_index) >= 0) {
     technical.region_index = Number(element.region_index);
+  }
+  if (photoObject) {
+    delete technical.region_index;
+    technical.photo_object_id = photoObject.id;
+    if (photoObject.legacyRegionId) technical.photo_object_legacy_region_id = photoObject.legacyRegionId;
   }
 
   // La geometría funcional se deriva en el servidor: la clase nunca la decide
@@ -314,10 +344,10 @@ function elementPayload({ scene, session, user, element, summary }) {
 }
 
 // Marca como desactualizadas (sin borrar) las etapas afectadas de la secuencia.
-async function markStagesStale(base44, sr, sessionId, orders, reason) {
+async function markStagesStale(base44, sr, scope, orders, reason) {
   if (!orders.length) return 0;
   const rows = await sr.entities.VisualStage
-    .filter({ visual_session_id: sessionId }, { sort: 'stage_order', limit: 60 })
+    .filter(scope, { sort: 'stage_order', limit: 60 })
     .catch(() => []);
   const stages = asList(rows).filter((s) => orders.includes(Number(s.stage_order)) && s.image_uri);
   for (const stage of stages) {
@@ -338,6 +368,7 @@ const prepareSceneFromProposal = (args) => runPrepareScene({
 });
 
 export default async function (req) {
+  let releasePhotoSave;
   try {
     const base44 = createClientFromRequest(req);
     const user = await base44.auth.me().catch((e) => (e.status === 401 ? null : Promise.reject(e)));
@@ -365,42 +396,69 @@ export default async function (req) {
       const invalid = validateGeometry(element?.geometry?.shape, element?.geometry?.points);
       if (invalid) return Response.json({ error: invalid }, { status: 400 });
 
-      const scene = await ensureScene(base44, user, session, sourceImage);
-      const siblings = await sceneElements(sr, scene.id);
-
-      const relationErrors = validateRelations(element?.relations || [], {
-        elementIds: siblings.map((e) => e.id),
-        selfId: body?.element_id || '',
-      });
-      if (relationErrors.length) {
-        return Response.json({ error: 'Revisa las relaciones del elemento', detail: relationErrors.join(' ') }, { status: 400 });
+      const requestedObject = body?.photo_object;
+      if (requestedObject && !isPhotoObjectId(requestedObject.id)) {
+        return Response.json({ error: 'Identificador de objeto inválido.' }, { status: 400 });
       }
-
-      const stageErrors = validateElementStageRules([{
-        label: element?.label || 'Elemento',
-        appears_stage: element?.appears_stage,
-        partial_stage: element?.partial_stage,
-        closes_stage: element?.closes_stage,
-        removed_stage: element?.removed_stage,
-      }]);
-      if (stageErrors.length) {
-        return Response.json({ error: 'Revisa las etapas del elemento', detail: stageErrors.map((e) => e.message).join(' ') }, { status: 400 });
+      if (requestedObject && !isObjectRegion({
+        ...element.geometry, type: 'construccion', label: objectRegionLabel(element.typology_key || ''),
+      })) {
+        return Response.json({ error: 'El objeto necesita un contorno de cuatro esquinas y una tipología.' }, { status: 400 });
       }
+      releasePhotoSave = await lockPhotoSave(`${session.id}/${sourceImage.id}`);
+
+      let scene = await sceneForImage(sr, session.id, sourceImage.id);
+      if (!scene && body?.element_id) {
+        return Response.json({ error: 'Elemento no encontrado' }, { status: 404 });
+      }
+      const siblings = scene ? await sceneElements(sr, scene.id) : [];
 
       // El elemento existente se carga ANTES de armar el payload: un guardado
       // parcial no puede borrar medidas, tipología ni configuración guardadas.
       let current = null;
-      if (body?.element_id) {
+      if (requestedObject && scene) {
+        const rows = asList(await sr.entities.BuildingElement
+          .filter({ visual_scene_id: scene.id }, { sort: 'created_date', limit: 200 }));
+        try {
+          current = photoObjectTarget(rows, requestedObject.id, body?.element_id, requestedObject.legacy_region_id);
+        } catch (error) {
+          return Response.json({ error: error.message }, { status: 409 });
+        }
+        if (current?.is_deleted) return Response.json({ error: 'El elemento está archivado.' }, { status: 409 });
+      } else if (body?.element_id) {
         current = await sr.entities.BuildingElement
           .get(body.element_id)
           .catch((e) => (e.status === 404 ? null : Promise.reject(e)));
-        if (!current || current.visual_scene_id !== scene.id) {
+        if (!current || current.is_deleted || current.visual_scene_id !== scene.id) {
           return Response.json({ error: 'Elemento no encontrado' }, { status: 404 });
         }
       }
 
+      let photoObject = current?.technical_meta?.photo_object_id ? {
+        id: current.technical_meta.photo_object_id,
+        legacyRegionId: current.technical_meta.photo_object_legacy_region_id,
+      } : null;
+      if (requestedObject && !photoObject) {
+        const legacyRegionId = String(requestedObject.legacy_region_id || '');
+        if (legacyRegionId || current) {
+          const legacy = legacyRegionId ? await sr.entities.EditRegion.get(legacyRegionId).catch(() => null) : null;
+          const inPhoto = isObjectRegion(legacy)
+            && legacy.visual_session_id === session.id && legacy.source_image_id === sourceImage.id;
+          if (!inPhoto) return Response.json({ error: 'La marca original del elemento ya no está disponible.' }, { status: 409 });
+          if (current && !matchesLegacyPhotoObject(legacy, current)) {
+            const rows = asList(await sr.entities.EditRegion.filter({
+              visual_session_id: session.id, source_image_id: sourceImage.id,
+            }, 'order_index'));
+            const linked = mergePhotoRegions(rows, siblings).some((row) => row.id === legacy.id && row.elementId === current.id);
+            if (!linked) return Response.json({ error: 'No se pudo vincular la marca al elemento existente.' }, { status: 409 });
+          }
+        }
+        photoObject = { id: requestedObject.id, legacyRegionId };
+      }
+
       const effective = current
         ? {
+          ...current,
           ...element,
           typology_key: element?.typology_key ?? current.typology_key ?? '',
           component_key: element?.component_key ?? current.component_key ?? '',
@@ -411,9 +469,22 @@ export default async function (req) {
             ...(current.technical_meta && typeof current.technical_meta === 'object' ? current.technical_meta : {}),
             ...(element?.technical_meta && typeof element.technical_meta === 'object' ? element.technical_meta : {}),
           },
-          dimensions: element?.dimensions || current.dimensions || {},
+          dimensions: element?.dimensions || (photoObject && Array.isArray(element?.measurements) ? {} : current.dimensions) || {},
         }
         : element;
+
+      const relationErrors = validateRelations(effective?.relations || [], {
+        elementIds: siblings.map((e) => e.id),
+        selfId: current?.id || '',
+      });
+      if (relationErrors.length) {
+        return Response.json({ error: 'Revisa las relaciones del elemento', detail: relationErrors.join(' ') }, { status: 400 });
+      }
+
+      const stageErrors = validateElementStageRules([effective]);
+      if (stageErrors.length) {
+        return Response.json({ error: 'Revisa las etapas del elemento', detail: stageErrors.map((e) => e.message).join(' ') }, { status: 400 });
+      }
 
       // ── Configuración constructiva del elemento ───────────────────────────
       // Medidas: valor numérico, unidad reconocida, procedencia declarada y
@@ -480,14 +551,15 @@ export default async function (req) {
         }
       }
 
+      scene ||= await ensureScene(base44, user, session, sourceImage);
       const summary = geometrySummary({
         shape: element?.geometry?.shape,
         points: element?.geometry?.points,
         imageWidth: scene.image_width,
         imageHeight: scene.image_height,
-        pixelsPerMeter: scene?.scale?.pixels_per_meter,
+        pixelsPerMeter: photoObject && scene?.scale?.source !== 'calibrada' ? undefined : scene?.scale?.pixels_per_meter,
       });
-      const payload = elementPayload({ scene, session, user, element: effective, summary });
+      const payload = elementPayload({ scene, session, user, element: effective, summary, photoObject });
 
       let saved = null;
       let changeType = 'elemento_agregado';
@@ -666,6 +738,7 @@ export default async function (req) {
       const siblings = scene ? await sceneElements(sr, scene.id) : [];
       const proposal = buildAutoProposal({
         regions: regions.intervention,
+        occupiedRegionIndexes: regions.occupiedRegionIndexes,
         systemElements: definitions,
         templates,
         existingElements: siblings,
@@ -861,6 +934,7 @@ export default async function (req) {
 
       const proposal = buildAutoProposal({
         regions: regions.intervention,
+        occupiedRegionIndexes: regions.occupiedRegionIndexes,
         systemElements: definitions,
         templates,
         existingElements: siblings,
@@ -1058,6 +1132,7 @@ export default async function (req) {
       const siblings = scene ? await sceneElements(sr, scene.id) : [];
       const proposal = buildAutoProposal({
         regions: regions.intervention,
+        occupiedRegionIndexes: regions.occupiedRegionIndexes,
         systemElements: definitions,
         templates,
         existingElements: siblings,
@@ -1131,7 +1206,8 @@ export default async function (req) {
       if (access.error) return Response.json({ error: access.error }, { status: access.status });
       const { session } = access;
 
-      const scene = await latestScene(sr, session.id);
+      const photoId = body?.source_image_id;
+      const scene = photoId ? await sceneForImage(sr, session.id, photoId) : await latestScene(sr, session.id);
       if (!scene) return Response.json({ error: 'Esta sesión todavía no tiene escena' }, { status: 404 });
 
       const current = await editorRegions(sr, session.id, scene.source_image_id);
@@ -1147,7 +1223,7 @@ export default async function (req) {
       const elements = await sceneElements(sr, scene.id);
       const outdated = outdatedElements(elements, current.intervention);
       const sequences = await sr.entities.StageSequence
-        .filter({ visual_session_id: session.id }, { sort: '-created_date', limit: 1 })
+        .filter({ visual_session_id: session.id, ...(photoId ? { source_image_id: photoId } : {}) }, { sort: '-created_date', limit: 1 })
         .catch(() => []);
       const sequence = asList(sequences)[0] || null;
       const stagesAffected = affectedStageOrders(outdated, sequence?.stages_total || 0);
@@ -1189,7 +1265,8 @@ export default async function (req) {
       if (access.error) return Response.json({ error: access.error }, { status: access.status });
       const { session } = access;
 
-      const scene = await latestScene(sr, session.id);
+      const photoId = body?.source_image_id;
+      const scene = photoId ? await sceneForImage(sr, session.id, photoId) : await latestScene(sr, session.id);
       if (!scene) return Response.json({ error: 'Esta sesión todavía no tiene escena' }, { status: 404 });
 
       // Control de versión optimista: no se pisa un cambio de otro usuario.
@@ -1208,7 +1285,7 @@ export default async function (req) {
       const elements = await sceneElements(sr, scene.id);
       const outdated = outdatedElements(elements, current.intervention);
       const sequences = await sr.entities.StageSequence
-        .filter({ visual_session_id: session.id }, { sort: '-created_date', limit: 1 })
+        .filter({ visual_session_id: session.id, ...(photoId ? { source_image_id: photoId } : {}) }, { sort: '-created_date', limit: 1 })
         .catch(() => []);
       const sequence = asList(sequences)[0] || null;
       const stagesAffected = affectedStageOrders(outdated, sequence?.stages_total || 0);
@@ -1264,8 +1341,8 @@ export default async function (req) {
         extra,
       );
 
-      const staleMarked = mode === 'conservar' ? 0 : await markStagesStale(
-        base44, sr, session.id, stagesAffected,
+      const staleMarked = mode === 'conservar' || (photoId && !sequence) ? 0 : await markStagesStale(
+        base44, sr, photoId ? { stage_sequence_id: sequence.id } : { visual_session_id: session.id }, stagesAffected,
         `Cambio de región en la escena v${updatedScene.version}`,
       );
 
@@ -1304,7 +1381,10 @@ export default async function (req) {
       const access = await resolveVisualTarget(base44, user, sequence.visual_session_id);
       if (access.error) return Response.json({ error: access.error }, { status: access.status });
 
-      const scene = await latestScene(sr, sequence.visual_session_id);
+      const photoId = sequence.source_image_id || body?.source_image_id;
+      const scene = photoId
+        ? await sceneForImage(sr, sequence.visual_session_id, photoId)
+        : await latestScene(sr, sequence.visual_session_id);
       const elements = scene ? await sceneElements(sr, scene.id) : [];
       const stageRows = await sr.entities.VisualStage
         .filter({ stage_sequence_id: sequenceId }, { sort: 'stage_order', limit: 50 })
@@ -1438,5 +1518,7 @@ export default async function (req) {
     return Response.json({ scene, elements, versions: asList(versionRows) });
   } catch (error) {
     return Response.json({ error: sanitizeMessage(error?.message || error, 400) }, { status: 500 });
+  } finally {
+    releasePhotoSave?.();
   }
 }

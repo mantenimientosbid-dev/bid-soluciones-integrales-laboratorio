@@ -1,30 +1,45 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Minus, Plus, Maximize2, Check } from "lucide-react";
 import { drawRegions, regionAtPoint, translateRegion } from "@/lib/visualStudio";
-import {isObjectRegion,moveObjectRegion,transformObjectRegion,objectCenter,hitObjectHandle,drawObjectHandles} from "@/lib/visualObjectPlacement";
+import {
+  isObjectRegion, moveObjectRegion, resizeObjectFromCorner, transformObjectRegion,
+  objectCenter, objectRegionAtPoint, hitObjectHandle, drawObjectHandles,
+} from "@/lib/visualObjectPlacement";
 
 // Lienzo interactivo del editor visual. Todas las regiones viven en coordenadas
 // normalizadas (0-1) sobre la imagen original, de modo que el zoom, el tamaño de
 // pantalla y la rotación del dispositivo no alteran la máscara.
 export default function CanvasEditor({
-  imageUrl, regions, tool, regionType, selectedIndex, onSelect, onChange, onBeginDrag, className = "",
+  imageUrl, regions, tool, regionType, selectedIndex, onSelect, onChange, onBeginDrag,
+  disabled = false, className = "",
 }) {
   const canvasRef = useRef(null);
   const wrapRef = useRef(null);
   const dragRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
+  const [displaySize, setDisplaySize] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [draft, setDraft] = useState(null);
   const [polygonPts, setPolygonPts] = useState([]);
 
   useEffect(() => {
+    dragRef.current = null;
     setDraft(null);
     setPolygonPts([]);
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setSize({ w: 0, h: 0 });
   }, [imageUrl]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const observer = new ResizeObserver(() => {
+      setDisplaySize({ width: canvas.clientWidth, height: canvas.clientHeight });
+    });
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, []);
 
   const polygonDraft = polygonPts.length
     ? { type: regionType, shape: "polygon", points: polygonPts }
@@ -38,8 +53,10 @@ export default function CanvasEditor({
       draft: draft || polygonDraft,
       selectedIndex,
     });
-    if(tool==="objeto" && selectedIndex>=0)drawObjectHandles(ctx,regions[selectedIndex],size.w,size.h);
-  }, [regions, draft, polygonPts, selectedIndex, size, tool]);
+    if (tool === "objeto" && selectedIndex >= 0) {
+      drawObjectHandles(ctx, regions[selectedIndex], size.w, size.h, displaySize.width * zoom, displaySize.height * zoom);
+    }
+  }, [regions, draft, polygonPts, selectedIndex, size, tool, displaySize, zoom]);
 
   const handleImageLoad = (e) => {
     const img = e.target;
@@ -51,12 +68,11 @@ export default function CanvasEditor({
     });
   };
 
-  const pointFromEvent = (e) => {
+  const pointFromEvent = (e, clampToPhoto = true) => {
     const rect = canvasRef.current.getBoundingClientRect();
-    return {
-      x: Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)),
-      y: Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height)),
-    };
+    const x = (e.clientX - rect.left) / rect.width;
+    const y = (e.clientY - rect.top) / rect.height;
+    return clampToPhoto ? { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) } : { x, y };
   };
 
   const commitRegion = (region) => {
@@ -65,29 +81,24 @@ export default function CanvasEditor({
   };
 
   const handlePointerDown = (e) => {
-    if (!size.w) return;
+    if (!size.w || disabled || dragRef.current || !e.isPrimary || e.button !== 0) return;
     const p = pointFromEvent(e);
 
     if (tool === "objeto") {
-      const selected=regions[selectedIndex];
-      const hit=selected&&hitObjectHandle(selected,p,canvasRef.current.clientWidth,canvasRef.current.clientHeight);
-      if(hit){
-        onBeginDrag?.();
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        dragRef.current={...hit,idx:selectedIndex,original:selected,start:p};
-        return;
-      }
-      const idx=regionAtPoint(regions,p);
+      const rect = canvasRef.current.getBoundingClientRect();
+      const hit = hitObjectHandle(regions[selectedIndex], p, rect.width, rect.height);
+      const idx = hit ? selectedIndex : objectRegionAtPoint(regions, p);
       onSelect(idx);
-      if(idx>=0 && isObjectRegion(regions[idx])){
-        onBeginDrag?.();
+      if (idx >= 0) {
         e.currentTarget.setPointerCapture?.(e.pointerId);
-        dragRef.current={mode:"object-move",idx,last:p};
+        dragRef.current = {
+          mode: "object-move", ...hit, idx, original: regions[idx], start: p, pointerId: e.pointerId,
+        };
       }
       return;
     }
     if (tool === "mover") {
-      dragRef.current = { mode: "pan", clientX: e.clientX, clientY: e.clientY, startPan: pan };
+      dragRef.current = { mode: "pan", clientX: e.clientX, clientY: e.clientY, startPan: pan, pointerId: e.pointerId };
       return;
     }
     if (tool === "seleccionar") {
@@ -95,13 +106,13 @@ export default function CanvasEditor({
       onSelect(idx);
       if (idx >= 0) {
         onBeginDrag?.();
-        dragRef.current = { mode: "move", idx, last: p };
+        dragRef.current = { mode: "move", idx, last: p, pointerId: e.pointerId };
       }
       return;
     }
     if (tool === "borrar") {
       const idx = regionAtPoint(regions, p);
-      if (idx >= 0) onChange(regions.filter((_, i) => i !== idx));
+      if (idx >= 0 && !regions[idx].elementId) onChange(regions.filter((_, i) => i !== idx));
       return;
     }
     if (tool === "poligono") {
@@ -110,33 +121,38 @@ export default function CanvasEditor({
     }
 
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    dragRef.current = { mode: "draw", start: p };
+    dragRef.current = { mode: "draw", start: p, pointerId: e.pointerId };
     setDraft({ type: regionType, shape: tool, points: [p, p] });
   };
 
   const handlePointerMove = (e) => {
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag || drag.pointerId !== e.pointerId || disabled) return;
     const p = pointFromEvent(e);
 
-    if(drag.mode==="object-move"){
-      dragRef.current={...drag,last:p};
-      onChange(regions.map((r,i)=>i===drag.idx?moveObjectRegion(r,p.x-drag.last.x,p.y-drag.last.y):r),true);
-      return;
-    }
-    if(drag.mode==="object-resize"){
-      const c=objectCenter(drag.original);
-      const from=Math.hypot((drag.start.x-c.x)*size.w,(drag.start.y-c.y)*size.h);
-      const to=Math.hypot((p.x-c.x)*size.w,(p.y-c.y)*size.h);
-      const scale=from>0.001?to/from:1;
-      onChange(regions.map((r,i)=>i===drag.idx?transformObjectRegion(drag.original,{scaleX:scale,scaleY:scale}):r),true);
-      return;
-    }
-    if(drag.mode==="object-rotate"){
-      const c=objectCenter(drag.original);
-      const angle=(pt)=>Math.atan2((pt.y-c.y)*size.h,(pt.x-c.x)*size.w);
-      const degrees=(angle(p)-angle(drag.start))*180/Math.PI;
-      onChange(regions.map((r,i)=>i===drag.idx?transformObjectRegion(drag.original,{degrees}):r),true);
+    if (drag.mode.startsWith("object-")) {
+      const pointer = pointFromEvent(e, false);
+      const photo = { width: size.w, height: size.h };
+      let next;
+      if (drag.mode === "object-resize") {
+        const corner = drag.original.points[drag.index];
+        const target = { x: corner.x + pointer.x - drag.start.x, y: corner.y + pointer.y - drag.start.y };
+        const display = canvasRef.current.getBoundingClientRect();
+        next = resizeObjectFromCorner(drag.original, drag.index, target, photo, 16 * size.w / display.width);
+      } else if (drag.mode === "object-rotate") {
+        const center = objectCenter(drag.original);
+        const angle = (pos) => Math.atan2((pos.y - center.y) * size.h, (pos.x - center.x) * size.w);
+        const degrees = (angle(pointer) - angle(drag.start)) * 180 / Math.PI;
+        next = transformObjectRegion(drag.original, { degrees }, photo);
+      } else {
+        next = moveObjectRegion(drag.original, pointer.x - drag.start.x, pointer.y - drag.start.y);
+      }
+      if (!drag.changed && Math.hypot(pointer.x - drag.start.x, pointer.y - drag.start.y) < 0.001) return;
+      if (!drag.changed) {
+        onBeginDrag?.();
+        drag.changed = true;
+      }
+      onChange(regions.map((region, index) => index === drag.idx ? next : region), true);
       return;
     }
     if (drag.mode === "pan") {
@@ -150,7 +166,10 @@ export default function CanvasEditor({
       const dx = p.x - drag.last.x;
       const dy = p.y - drag.last.y;
       dragRef.current = { ...drag, last: p };
-      onChange(regions.map((r, i) => (i === drag.idx ? translateRegion(r, dx, dy) : r)), true);
+      onChange(regions.map((region, index) => {
+        if (index !== drag.idx) return region;
+        return isObjectRegion(region) ? moveObjectRegion(region, dx, dy) : translateRegion(region, dx, dy);
+      }), true);
       return;
     }
     if (drag.mode === "draw") {
@@ -167,12 +186,23 @@ export default function CanvasEditor({
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e) => {
     const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
     dragRef.current = null;
     if (drag?.mode === "draw" && draft) {
       commitRegion(draft);
       setDraft(null);
+    }
+  };
+
+  const handlePointerCancel = (e) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    setDraft(null);
+    if (drag.changed) {
+      onChange(regions.map((region, index) => index === drag.idx ? drag.original : region), true);
     }
   };
 
@@ -190,7 +220,7 @@ export default function CanvasEditor({
         style={{ touchAction: "pan-y" }}
       >
         <div
-          className="relative origin-center transition-transform duration-150"
+          className="relative min-w-0 max-w-full origin-center transition-transform duration-150"
           style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}
         >
           <img
@@ -207,7 +237,11 @@ export default function CanvasEditor({
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            onPointerLeave={handlePointerUp}
+            onPointerLeave={(event) => {
+              if (!event.currentTarget.hasPointerCapture?.(event.pointerId)) handlePointerUp(event);
+            }}
+            onPointerCancel={handlePointerCancel}
+            onLostPointerCapture={handlePointerCancel}
             onDoubleClick={() => { if (tool === "poligono") closePolygon(); }}
             className="absolute inset-0 w-full h-full"
             style={{

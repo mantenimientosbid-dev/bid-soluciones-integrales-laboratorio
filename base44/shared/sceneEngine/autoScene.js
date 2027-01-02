@@ -51,16 +51,17 @@ function interventionOf(region) {
 
 // Regiones compatibles con el tipo de elemento: la misma marca recibe varios
 // elementos del sistema (canal, panel, pintura) porque es la misma zona.
-function compatibleRegions(elementType, regions) {
+function compatibleRegions(elementType, regions, occupied) {
   return asArray(regions)
     .map((region, index) => ({ region, index }))
-    .filter(({ region }) => elementFitsIntervention(elementType, interventionOf(region)));
+    .filter(({ region, index }) => !occupied.has(index) && elementFitsIntervention(elementType, interventionOf(region)));
 }
 
 export function buildAutoProposal({
-  regions = [], systemElements = [], templates = [], existingElements = [],
+  regions = [], systemElements = [], templates = [], existingElements = [], occupiedRegionIndexes = [],
 }) {
   const orders = stageOrderMap(templates);
+  const occupied = new Set(occupiedRegionIndexes);
   const alive = asArray(existingElements).filter((element) => element && !element.is_deleted);
 
   const autoKeys = new Set();
@@ -80,7 +81,7 @@ export function buildAutoProposal({
     if (!elementKey) return;
 
     const elementType = String(definition?.element_type || "otro");
-    const candidates = compatibleRegions(elementType, regions);
+    const candidates = compatibleRegions(elementType, regions, occupied);
 
     if (!candidates.length) {
       ambiguities.push({
